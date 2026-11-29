@@ -1,4 +1,4 @@
-# Changelog
+# Changelog snapshot · November 7, 2026
 
 Notable changes are grouped by release, newest first. The workspace version is
 `0.1.0`; no release has been tagged yet. The changes below are unreleased and
@@ -35,7 +35,7 @@ include backend milestones 1–4 ([#2](https://github.com/Team-WICKED/vessel/pul
   with scoped credentials and limits.
 - **Access controls:** Token authentication for local connections, revocable
   device credentials, relay admission limits and trusted-proxy configuration.
-- The project is licensed under [PolyForm Strict 1.0.0](LICENSE.md).
+- The project is licensed under [PolyForm Strict 1.0.0](../../LICENSE.md).
 
 ### Fixed
 
@@ -43,5 +43,5 @@ include backend milestones 1–4 ([#2](https://github.com/Team-WICKED/vessel/pul
   WebSocket close code even when unread data remains, including on Windows.
   ([#4](https://github.com/Team-WICKED/vessel/pull/4))
 
-See the [README](README.md) for usage and limitations, and the
-[roadmap](docs/ROADMAP.md) for milestone history and planned work.
+See the [README](../../README.md) for usage and limitations, and the
+[roadmap](../ROADMAP.md) for milestone history and planned work.

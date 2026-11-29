@@ -1395,6 +1395,11 @@ with its standard-library XML/plist parser. It runs in isolated, no-site
 mode and reads only synthetic test data from stdin; Python is not used by
 the installed service or product binary.
 
+## Contributors
+
+[@flyingsquirrel0419](https://github.com/flyingsquirrel0419) contributed project
+guides, issue templates, and the [November 7, 2026 changelog](docs/history/2026-11-07-changelog.md).
+
 ## License
 
 Vessel is **source-available, not open source.** It is licensed under the
