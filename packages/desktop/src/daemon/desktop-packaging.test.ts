@@ -120,7 +120,11 @@ describe("desktop packaging", () => {
   });
 
   it("ships the license and the Vessel NOTICE with the packaged app", () => {
-    const config = readFileSync(join(packageRoot, "electron-builder.yml"), "utf8");
+    // Windows runners check out with CRLF.
+    const config = readFileSync(join(packageRoot, "electron-builder.yml"), "utf8").replace(
+      /\r\n/g,
+      "\n",
+    );
 
     expect(config).toContain("- from: ../../LICENSE\n    to: LICENSE");
     expect(config).toContain("- from: ../../NOTICE\n    to: NOTICE");
