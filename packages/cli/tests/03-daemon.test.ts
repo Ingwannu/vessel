@@ -352,7 +352,9 @@ try {
     const config = JSON.parse(await readFile(configPath, "utf-8"));
     config.daemon = {
       ...config.daemon,
-      relay: { ...config.daemon?.relay, enabled: false },
+      // Vessel runs a relay only with an endpoint of the user's own (no Paseo default); the
+      // daemon stays stopped here, so this address is never dialled.
+      relay: { ...config.daemon?.relay, enabled: false, endpoint: "relay.example.invalid:443" },
     };
     await writeFile(configPath, `${JSON.stringify(config, null, 2)}\n`, "utf-8");
 
