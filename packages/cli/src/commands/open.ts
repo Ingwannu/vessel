@@ -4,11 +4,13 @@ import path from "node:path";
 import { spawnProcess } from "@getpaseo/server/process";
 import { buildAgentDeepLink, type AgentDeepLinkTarget } from "@getpaseo/protocol/agent-deep-link";
 
+// Vessel desktop install locations (electron-builder.yml: productName Vessel, executable
+// vessel-app). Never fall back to a Paseo install.
 function findDesktopApp(): string | null {
   if (process.platform === "darwin") {
     const candidates = [
-      "/Applications/Paseo.app",
-      path.join(homedir(), "Applications", "Paseo.app"),
+      "/Applications/Vessel.app",
+      path.join(homedir(), "Applications", "Vessel.app"),
     ];
 
     for (const candidate of candidates) {
@@ -22,9 +24,9 @@ function findDesktopApp(): string | null {
 
   if (process.platform === "linux") {
     const candidates = [
-      "/usr/bin/Paseo",
-      "/opt/Paseo/Paseo",
-      path.join(homedir(), "Applications", "Paseo.AppImage"),
+      "/usr/bin/vessel-app",
+      "/opt/Vessel/vessel-app",
+      path.join(homedir(), "Applications", "Vessel.AppImage"),
     ];
 
     for (const candidate of candidates) {
@@ -42,7 +44,7 @@ function findDesktopApp(): string | null {
       return null;
     }
 
-    const candidate = path.join(localAppData, "Programs", "Paseo", "Paseo.exe");
+    const candidate = path.join(localAppData, "Programs", "Vessel", "vessel-app.exe");
     return existsSync(candidate) ? candidate : null;
   }
 
@@ -70,13 +72,13 @@ function spawnDetached(command: string, args: string[]): void {
 
 function launchDesktop(args: string[]): void {
   if (process.env.PASEO_DESKTOP_CLI === "1") {
-    throw new Error("Cannot open Paseo Desktop while running in desktop CLI passthrough mode.");
+    throw new Error("Cannot open Vessel Desktop while running in desktop CLI passthrough mode.");
   }
 
   const desktopApp = findDesktopApp();
   if (!desktopApp) {
     throw new Error(
-      "Paseo desktop app not found. Install it from https://github.com/getpaseo/paseo/releases",
+      "Vessel desktop app not found. Install the Vessel desktop app on this machine first.",
     );
   }
 

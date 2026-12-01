@@ -383,7 +383,7 @@ export const ar: TranslationResources = {
       details: "تفاصيل",
     },
     dictation: {
-      insecureContext: "افتح Paseo عبر HTTPS أو localhost لاستخدام الميكروفون.",
+      insecureContext: "افتح Vessel عبر HTTPS أو localhost لاستخدام الميكروفون.",
       unsupported: "الإملاء غير متاح في هذا المتصفح.",
       noMicrophone: "صِل ميكروفونًا وحاول مرة أخرى.",
       permissionDenied: "اسمح بالوصول إلى الميكروفون وحاول مرة أخرى.",
@@ -953,7 +953,7 @@ export const ar: TranslationResources = {
           updateCurrent: "التحديث غير متاح لأن هذا الفرع محدث بالفعل باستخدام{{baseRef}}",
           mergePrNoGithub: "دمج PR غير متاح الآن لأن GitHub غير متصل",
           archiveNotWorktree:
-            "الأرشيف غير متاح هنا لأنه لم يتم إنشاء مساحة العمل هذه كشجرة عمل Paseo",
+            "الأرشيف غير متاح هنا لأنه لم يتم إنشاء مساحة العمل هذه كشجرة عمل Vessel",
           mergePrNoForge: "دمج {{noun}} غير متاح الآن لأن {{brand}} غير متصل",
           mergePrMissing: "دمج PR غير متاح لأنه لا يوجد طلب سحب حتى الآن",
           mergePrDraft: "دمج PR غير متاح لأن طلب السحب لا يزال مسودة",
@@ -1324,7 +1324,7 @@ export const ar: TranslationResources = {
       discord: "Discord",
       github: "إنشاء مشكلة على GitHub",
       whatsNew: "ما الجديد",
-      appName: "Paseo",
+      appName: "Vessel",
     },
     sections: {
       sessions: "السجل",
@@ -1511,7 +1511,7 @@ export const ar: TranslationResources = {
       close: "إغلاق النافذة",
     },
     quitting: {
-      title: "جارٍ إنهاء Paseo...",
+      title: "جارٍ إنهاء Vessel...",
       detail: "إيقاف البرنامج الخفي المحلي.",
     },
     daemon: {
@@ -1526,20 +1526,20 @@ export const ar: TranslationResources = {
       },
       management: {
         title: "إدارة البرنامج الخفي المدمج",
-        hint: "اسمح لـ Paseo ببدء تشغيل البرنامج الخفي المدمج وإيقافه",
+        hint: "اسمح لـ Vessel ببدء تشغيل البرنامج الخفي المدمج وإيقافه",
         pauseTitle: "وقفة المدمج في البرنامج الخفي",
         pauseMessage:
           "سيؤدي هذا إلى إيقاف البرنامج الخفي المدمج على الفور. سيتم إيقاف تشغيل الوكلاء والمحطات الطرفية المتصلة بالبرنامج الخفي المدمج.",
         pauseAndStop: "وقفة وتوقف",
         registrationFailed:
-          "Built-in daemon started, but Paseo could not save the localhost connection. Toggle daemon management off and on again, or add localhost manually.",
+          "Built-in daemon started, but Vessel could not save the localhost connection. Toggle daemon management off and on again, or add localhost manually.",
         pausedStopFailed:
-          "تم إيقاف إدارة البرنامج الخفي المضمنة مؤقتًا، لكن لم يتمكن Paseo من إيقاف البرنامج الخفي.",
+          "تم إيقاف إدارة البرنامج الخفي المضمنة مؤقتًا، لكن لم يتمكن Vessel من إيقاف البرنامج الخفي.",
         updateFailed: "غير قادر على تحديث إدارة البرنامج الخفي المضمنة.",
       },
       keepRunning: {
         title: "استمر في تشغيل البرنامج الخفي بعد الإقلاع عن التدخين",
-        hint: "يستمر تشغيل Daemon عند إنهاء Paseo",
+        hint: "يستمر تشغيل Daemon عند إنهاء Vessel",
       },
       logs: {
         title: "ملف السجل",
@@ -1554,7 +1554,7 @@ export const ar: TranslationResources = {
       fullStatus: {
         title: "الوضع الكامل",
         modalTitle: "حالة Daemon",
-        hint: "يقوم بتشغيل`paseo daemon status`ويظهر الإخراج",
+        hint: "يقوم بتشغيل `vessel-app daemon status` ويظهر الإخراج",
         view: "عرض الحالة",
         copied: "تم نسخ الحالة إلى الحافظة.",
         fetchFailed: "فشل جلب حالة البرنامج الخفي:{{message}}",
@@ -1622,7 +1622,7 @@ export const ar: TranslationResources = {
     },
     rosetta: {
       title: "قم بتنزيل نسخة Apple Silicon",
-      runningIntel: "أنت تقوم بتشغيل إصدار Intel من Paseo ضمن Rosetta على Apple Silicon.",
+      runningIntel: "أنت تقوم بتشغيل إصدار Intel من Vessel ضمن Rosetta على Apple Silicon.",
       highCpu:
         "يؤدي هذا إلى ارتفاع استخدام وحدة المعالجة المركزية. قم بتنزيل إصدار Apple Silicon لإصلاحه.",
       download: "تحميل",
@@ -1665,7 +1665,7 @@ export const ar: TranslationResources = {
         microphone: "لم يتم التحقق من حالة الميكروفون بعد.",
       },
       testNotification: {
-        title: "اختبار الإخطار Paseo",
+        title: "اختبار الإخطار Vessel",
         body: "إذا كان بإمكانك رؤية ذلك، فهذا يعني أن إشعارات سطح المكتب تعمل.",
         notDelivered: "لم يتم تسليم الإخطار. تحقق من إعدادات النظام > الإشعارات.",
         failed: "فشل في إرسال الإخطار.",
@@ -1674,14 +1674,14 @@ export const ar: TranslationResources = {
     integrations: {
       cli: {
         statusFailed: "غير قادر على التحقق من حالة تثبيت CLI.",
-        installFailed: "غير قادر على تثبيت PaseoCLI.",
-        uninstallFailed: "تعذر إلغاء تثبيت Paseo CLI.",
-        keptForeign: "تم الإبقاء على أمر paseo لم يثبته Paseo. احذفه بنفسك لإلغاء تثبيته.",
+        installFailed: "غير قادر على تثبيت Vessel CLI.",
+        uninstallFailed: "تعذر إلغاء تثبيت Vessel CLI.",
+        keptForeign: "تم الإبقاء على أمر vessel-app لم يثبته Vessel. احذفه بنفسك لإلغاء تثبيته.",
       },
     },
   },
   rootError: {
-    title: "واجه Paseo مشكلة.",
+    title: "واجه Vessel مشكلة.",
     body: "جرّب مرة أخرى لإعادة تحميل التطبيق. إذا استمر حدوث ذلك، فأرفق التفاصيل أدناه عند الإبلاغ عنه.",
     details: "التفاصيل",
   },
@@ -1783,7 +1783,7 @@ export const ar: TranslationResources = {
   },
   onboarding: {
     setup: {
-      title: "Paseo",
+      title: "Vessel",
       stepCounter: "الخطوة {{current}} من {{total}}",
       skip: "تخطي الإعداد",
       continue: "متابعة",
@@ -1791,13 +1791,13 @@ export const ar: TranslationResources = {
       steps: {
         appearance: {
           label: "المظهر",
-          title: "مرحبًا بك في Paseo",
+          title: "مرحبًا بك في Vessel",
           description: "لنبدأ باختيار المظهر",
         },
         providers: {
           label: "المزوّدون",
           title: "مزوّدوك",
-          description: "يشغّل Paseo أدوات CLI للوكلاء المثبتة على هذا الكمبيوتر",
+          description: "يشغّل Vessel أدوات CLI للوكلاء المثبتة على هذا الكمبيوتر",
         },
         projects: {
           label: "المشاريع",
@@ -1817,20 +1817,20 @@ export const ar: TranslationResources = {
         },
         orchestration: {
           label: "التنسيق",
-          title: "اسمح للوكلاء باستخدام Paseo",
+          title: "اسمح للوكلاء باستخدام Vessel",
           description: "اسمح لوكلائك بإنشاء مساحات عمل والتحدث مع وكلاء آخرين",
         },
         phone: {
           label: "الجوال",
           title: "خذ وكلاءك معك",
           description:
-            "يتيح لك تطبيق الجوال الأصلي كامل الميزات التحكم في أي كمبيوتر يعمل عليه Paseo من هاتفك",
+            "يتيح لك تطبيق الجوال الأصلي كامل الميزات التحكم في أي كمبيوتر يعمل عليه Vessel من هاتفك",
           appStore: "App Store",
           googlePlay: "Google Play",
         },
       },
     },
-    title: "مرحبا بكم في Paseo",
+    title: "مرحبا بكم في Vessel",
     subtitle: "قم بتوصيل جهاز الكمبيوتر الخاص بك للبدء",
     actions: {
       settings: "إعدادات",
@@ -1969,7 +1969,7 @@ export const ar: TranslationResources = {
     },
     direct: {
       title: "اتصال مباشر",
-      helper: "أدخل عنوان خادم Paseo.",
+      helper: "أدخل عنوان خادم Vessel.",
       fields: {
         host: "Host",
         port: "ميناء",
@@ -2012,7 +2012,7 @@ export const ar: TranslationResources = {
     },
     remoteSsh: {
       title: "SSH عن بُعد",
-      helper: "الاتصال بخادم Paseo يعمل على المضيف البعيد.",
+      helper: "الاتصال بخادم Vessel يعمل على المضيف البعيد.",
       fields: {
         target: "مضيف SSH",
         password: "كلمة مرور الدايمون",
@@ -2073,7 +2073,7 @@ export const ar: TranslationResources = {
       enableDescription:
         "يتيح التتابع لهذا الجهاز الاتصال من أي مكان. حركة مرور الإقران مشفرة من طرف إلى طرف.",
       relayDocs: "كيفية عمل التتابع",
-      relayDocsAccessibility: "اقرأ كيفية عمل تتابع Paseo",
+      relayDocsAccessibility: "اقرأ كيفية عمل تتابع Vessel",
       enableRelay: "تمكين التتابع",
       enablingRelay: "جارٍ التمكين...",
       notNow: "ليس الآن",
@@ -2081,9 +2081,9 @@ export const ar: TranslationResources = {
         "بدون التتابع، اتصل مباشرة عبر TCP أو Tailscale أو شبكة VPN أخرى. لن يتم إنشاء رمز QR.",
       tailscaleDocs: "إعداد Tailscale",
       tailscaleDocsAccessibility: "اقرأ كيفية الاتصال عبر Tailscale",
-      updateRequired: "حدّث المضيف لتمكين التتابع من Paseo Desktop.",
+      updateRequired: "حدّث المضيف لتمكين التتابع من Vessel Desktop.",
       unavailable: "عرض الاقتران غير متاح.",
-      hint: "قم بمسح رمز QR هذا باستخدام Paseo على هاتفك، أو انسخ الرابط أدناه.",
+      hint: "قم بمسح رمز QR هذا باستخدام Vessel على هاتفك، أو انسخ الرابط أدناه.",
       securityWarning:
         "تعامل مع رابط الاقتران هذا ككلمة مرور. يمكن لأي شخص يملكه الوصول إلى هذا البرنامج الخفي.",
       qrUnavailable: "رمز QR غير متاح.",
@@ -2118,7 +2118,7 @@ export const ar: TranslationResources = {
   serviceUrl: {
     title: "افتح الخدمة URL",
     message: "افتح{{url}}؟",
-    inPaseo: "في Paseo",
+    inPaseo: "في Vessel",
     externalBrowser: "متصفح خارجي",
     dontAskAgain: "لا تسأل مرة أخرى",
   },
@@ -2172,7 +2172,7 @@ export const ar: TranslationResources = {
         alwaysUseFilename: "استخدام دائمًا لـ {{filename}}",
         option: "{{title}} — {{owner}}",
         builtin: {
-          owner: "Paseo",
+          owner: "Vessel",
           markdown: "Markdown",
           html: "HTML",
           image: "صورة",
@@ -2269,8 +2269,8 @@ export const ar: TranslationResources = {
       other: "استخدم {{count}} أدوات أخرى",
     },
     paseoCalls: {
-      one: "استدعى Paseo {{count}} مرة",
-      other: "استدعى Paseo {{count}} مرات",
+      one: "استدعى Vessel {{count}} مرة",
+      other: "استدعى Vessel {{count}} مرات",
     },
     and: "و",
   },
@@ -2474,7 +2474,7 @@ export const ar: TranslationResources = {
       backToHosts: "العودة إلى المضيفين",
       routesTitle: "كيف يتصل هذا الجهاز",
       routesInfo:
-        "المسارات المحفوظة التي يستخدمها هذا الجهاز للوصول إلى هذا المضيف. يختار Paseo أسرع مسار متاح.",
+        "المسارات المحفوظة التي يستخدمها هذا الجهاز للوصول إلى هذا المضيف. يختار Vessel أسرع مسار متاح.",
       addRoute: "إضافة مسار",
       activeRoute: "نشط",
     },
@@ -2545,7 +2545,7 @@ export const ar: TranslationResources = {
       send: "إرسال",
       sending: "جارٍ الإرسال...",
       sentTitle: "تم إرسال إشعار الاختبار",
-      sentDescription: "سلّم Paseo الإشعار إلى نظام التشغيل.",
+      sentDescription: "سلّم Vessel الإشعار إلى نظام التشغيل.",
       sendFailedTitle: "تعذر إرسال إشعار الاختبار",
     },
     hostSections: {
@@ -2568,14 +2568,14 @@ export const ar: TranslationResources = {
     metadataGeneration: {
       title: "إنشاء البيانات الوصفية",
       description:
-        "اختر النموذج والتعليمات التي يستخدمها Paseo لعناوين مساحات العمل وأسماء الفروع ورسائل الالتزام ومسودات طلبات السحب",
+        "اختر النموذج والتعليمات التي يستخدمها Vessel لعناوين مساحات العمل وأسماء الفروع ورسائل الالتزام ومسودات طلبات السحب",
       selection: "اختيار النموذج",
       automatic: "تلقائي",
       preferred: "يدوي",
-      automaticHint: "يختار Paseo نموذجًا سريعًا متاحًا",
-      preferredHint: "اختر النموذج الذي يستخدمه Paseo",
+      automaticHint: "يختار Vessel نموذجًا سريعًا متاحًا",
+      preferredHint: "اختر النموذج الذي يستخدمه Vessel",
       model: "النموذج",
-      modelHint: "يُستخدم هذا النموذج فقط. إذا فشل، لا يجرّب Paseo نموذجًا آخر",
+      modelHint: "يُستخدم هذا النموذج فقط. إذا فشل، لا يجرّب Vessel نموذجًا آخر",
       instructions: "التعليمات",
       instructionsHint: "تُطبَّق على جميع البيانات الوصفية المنشأة على هذا المضيف",
       instructionsPlaceholder:
@@ -2657,7 +2657,7 @@ export const ar: TranslationResources = {
       browserData: {
         title: "بيانات المتصفح",
         siteData: "ملفات تعريف الارتباط وبيانات المواقع",
-        description: "تتشارك علامات تبويب المتصفح تسجيلات الدخول وبيانات المواقع عبر Paseo.",
+        description: "تتشارك علامات تبويب المتصفح تسجيلات الدخول وبيانات المواقع عبر Vessel.",
         clear: "مسح بيانات المتصفح",
         clearing: "جارٍ المسح...",
         confirmTitle: "هل تريد مسح بيانات المتصفح؟",
@@ -2696,7 +2696,7 @@ export const ar: TranslationResources = {
       serviceUrls: {
         options: {
           ask: "بسأل",
-          inApp: "في Paseo",
+          inApp: "في Vessel",
           external: "متصفح خارجي",
         },
       },
@@ -2761,6 +2761,8 @@ export const ar: TranslationResources = {
     about: {
       title: "عن",
       appVersion: "نسخة التطبيق",
+      basedOn: "مبني على Paseo",
+      basedOnHint: "Vessel نسخة معدّلة من Paseo من تطوير Mohamed Boudra، مرخّصة بموجب Apache-2.0",
       whatsNewHint: "ملاحظات الإصدار لكل نسخة",
       thisDevice: "هذا الجهاز",
       connectedHosts: "المضيفين المتصلين",
@@ -2789,13 +2791,13 @@ export const ar: TranslationResources = {
         label: "تحديثات التطبيق",
         readyToInstall: "جاهز للتثبيت:{{version}}",
         downloadTitle: "تنزيل تحديث سطح المكتب",
-        downloadMessage: "سيؤدي هذا إلى تنزيل تحديث Paseo وتثبيته على هذا الكمبيوتر",
+        downloadMessage: "سيؤدي هذا إلى تنزيل تحديث Vessel وتثبيته على هذا الكمبيوتر",
         downloadConfirm: "تنزيل وتثبيت",
         download: "تنزيل",
         downloadTo: "تنزيل {{version}}",
         downloading: "جارٍ التنزيل...",
         installTitle: "تثبيت تحديث سطح المكتب",
-        installMessage: "يؤدي هذا إلى تحديث Paseo على هذا الكمبيوتر",
+        installMessage: "يؤدي هذا إلى تحديث Vessel على هذا الكمبيوتر",
         installConfirm: "تثبيت التحديث",
         update: "تحديث",
         updateTo: "التحديث إلى{{version}}",
@@ -2969,7 +2971,7 @@ export const ar: TranslationResources = {
       commandLine: {
         title: "سطر الأوامر",
         description: "وكلاء التحكم والبرنامج النصي من المحطة الطرفية الخاصة بك",
-        accessibilityLabel: "تثبيت Paseo CLI",
+        accessibilityLabel: "تثبيت Vessel CLI",
       },
     },
     permissions: {
@@ -3070,12 +3072,12 @@ export const ar: TranslationResources = {
         ...en.settings.host.skills,
         sectionTitle: "مهارات التنسيق",
         title: "مهارات التنسيق",
-        description: "علّم وكلاءك كيفية استخدام أدوات Paseo",
+        description: "علّم وكلاءك كيفية استخدام أدوات Vessel",
         updateAvailable: "التحديث متاح",
-        updateTitle: "تحديث مهارات Paseo ؟",
-        uninstallTitle: "إلغاء تثبيت مهارات Paseo ؟",
+        updateTitle: "تحديث مهارات Vessel ؟",
+        uninstallTitle: "إلغاء تثبيت مهارات Vessel ؟",
         uninstallMessage:
-          "يزيل جميع مهارات تنسيق Paseo من ~/.agents و~/.claude و~/.codex و~/.gemini/config.",
+          "يزيل جميع مهارات تنسيق Vessel من ~/.agents و~/.claude و~/.codex و~/.gemini/config.",
         choose: "اختيار المهارات",
         chooseAll: "كل المهارات",
         chooseAllHint: "أبقِ جميع المهارات المرفقة مثبتة، بما فيها ما يُضاف لاحقًا.",
@@ -3112,10 +3114,10 @@ export const ar: TranslationResources = {
         title: "التنسيق",
         unavailable: "اتصل بهذا المضيف لإدارة التنسيق",
         enableTools: {
-          title: "تمكين أدوات Paseo",
+          title: "تمكين أدوات Vessel",
           hint: "سيتمكن الوكلاء من إدارة أشجار العمل والوكلاء والجداول الزمنية",
-          accessibilityLabel: "حقن أدوات Paseo",
-          updateFailed: "تعذر تحديث أدوات Paseo.",
+          accessibilityLabel: "حقن أدوات Vessel",
+          updateFailed: "تعذر تحديث أدوات Vessel.",
         },
         systemPrompt: {
           title: "موجه النظام",
@@ -3261,10 +3263,10 @@ export const ar: TranslationResources = {
             "هذا المضيف غير متصل. انتظر حتى يصبح متصلاً بالإنترنت قبل إعادة التشغيل.",
           offlineTitle: "Host غير متصل",
           offlineMessage:
-            "هذا المضيف غير متصل.  يقوم Paseo بإعادة الاتصال تلقائيًا - انتظر حتى يتم الاتصال بالإنترنت مرة أخرى قبل إعادة التشغيل.",
+            "هذا المضيف غير متصل.  يقوم Vessel بإعادة الاتصال تلقائيًا - انتظر حتى يتم الاتصال بالإنترنت مرة أخرى قبل إعادة التشغيل.",
           requestFailedTitle: "خطأ",
           requestFailedMessage:
-            "فشل في إرسال طلب إعادة التشغيل.  يقوم Paseo بإعادة الاتصال تلقائيًا - حاول مرة أخرى بمجرد ظهور المضيف على أنه متصل بالإنترنت.",
+            "فشل في إرسال طلب إعادة التشغيل.  يقوم Vessel بإعادة الاتصال تلقائيًا - حاول مرة أخرى بمجرد ظهور المضيف على أنه متصل بالإنترنت.",
           closeTerminals: "إعادة التشغيل وإغلاق الطرفيات",
           closeTerminalsHint: "يعيد التشغيل ويغلق أيضًا كل الطرفيات المفتوحة على هذا المضيف.",
           closeTerminalsConfirmMessage:
@@ -3273,7 +3275,7 @@ export const ar: TranslationResources = {
         },
         update: {
           desktopManagedHint:
-            "يدير Paseo Desktop هذا البرنامج الخفي. حدّث Paseo Desktop على المضيف.",
+            "يدير Vessel Desktop هذا البرنامج الخفي. حدّث Vessel Desktop على المضيف.",
           title: "Update daemon",
           hint: "Update the daemon to the latest version and restart it",
           confirm: "Update",
@@ -3471,7 +3473,7 @@ export const ar: TranslationResources = {
         newScript: "نص جديد",
         editScript: "تحرير{{name}}",
         runAsService: "تشغيل كخدمة",
-        serviceHint: "يشرف Paseo على العملية ويعين منفذًا عبر $PASEO_PORT",
+        serviceHint: "يشرف Vessel على العملية ويعين منفذًا عبر $PASEO_PORT",
         actions: {
           add: "إضافة البرنامج النصي",
           edit: "يحرر",
@@ -3480,7 +3482,7 @@ export const ar: TranslationResources = {
       },
       metadata: {
         title: "توليد البيانات الوصفية",
-        info: "تعليمات خاصة بالمشروع يتم إدخالها في الذكاء الاصطناعي الذي يستخدمه Paseo لإنشاء بيانات التعريف - استخدمها لفرض اصطلاحات فريقك مثل تسمية الفرع أو نمط الالتزام أو تنسيق PR",
+        info: "تعليمات خاصة بالمشروع يتم إدخالها في الذكاء الاصطناعي الذي يستخدمه Vessel لإنشاء بيانات التعريف - استخدمها لفرض اصطلاحات فريقك مثل تسمية الفرع أو نمط الالتزام أو تنسيق PR",
         branchName: "اسماء الفروع",
         branchNamePlaceholder: "بادئة الفروع بـ fet/ أو Fix/, mb/ للفروع الشخصية",
         commitMessage: "ارتكاب الرسائل",

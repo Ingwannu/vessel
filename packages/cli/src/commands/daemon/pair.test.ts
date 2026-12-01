@@ -1,4 +1,4 @@
-import { mkdtemp, rm, readFile } from "node:fs/promises";
+import { mkdtemp, rm, readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -14,6 +14,15 @@ test("offline pairing requires relay consent and saves it in the selected home",
       url: null,
     });
     expect(existsSync(home)).toBe(false);
+    // Vessel: consent alone never falls back to Paseo's hosted relay; it needs the user's endpoint.
+    expect(await resolveLocalPairingOffer({ paseoHome: home, enableRelay: true })).toMatchObject({
+      relayEnabled: false,
+      url: null,
+    });
+    const configPath = path.join(home, "config.json");
+    const config = JSON.parse(await readFile(configPath, "utf8"));
+    config.daemon.relay.endpoint = "relay.example.com:443";
+    await writeFile(configPath, JSON.stringify(config, null, 2));
     const offer = await resolveLocalPairingOffer({ paseoHome: home, enableRelay: true });
     expect(offer.relayEnabled).toBe(true);
     expect(offer.url).toContain("offer=");

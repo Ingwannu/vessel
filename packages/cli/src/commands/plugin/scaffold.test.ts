@@ -41,7 +41,7 @@ describe("plugin scaffold", () => {
     expect(overview.replace(/<!--[\s\S]*?-->/g, "").trim()).toBe("");
     expect(overview).toContain("required to list");
     expect(overview).toContain("README");
-    expect(overview).toContain("choosing a plugin in Paseo");
+    expect(overview).toContain("choosing a plugin in Vessel");
     expect(overview).toContain("Length follows complexity");
     expect(overview).toContain("1. Describe what your plugin is and does");
     expect(overview).toContain("2. Explain how it works only when it is not obvious");

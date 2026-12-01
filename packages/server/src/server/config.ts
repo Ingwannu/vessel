@@ -36,7 +36,7 @@ export {
 } from "./persisted-config.js";
 export { getMainListenAddress } from "./listeners.js";
 
-const DEFAULT_PORT = 6767;
+const DEFAULT_PORT = 7767;
 const DEFAULT_RELAY_ENDPOINT = "relay.paseo.sh:443";
 const DEFAULT_APP_BASE_URL = "https://app.paseo.sh";
 const DEFAULT_TRUSTED_PROXIES = ["loopback"];
@@ -316,13 +316,17 @@ function resolveRelayEndpoints(input: ResolveRelayInput): {
 
 function resolveRelayConfig(input: ResolveRelayInput): ResolvedRelay {
   const environmentEnabled = parseBooleanEnv(input.env.PASEO_RELAY_ENABLED);
-  // COMPAT(relayOptInDefault): daemons whose startup config omitted this field
-  // retain relay-on removal semantics until 2027-01-31. Modern homes use false.
+  // Vessel: Paseo's hosted relay is never used. The relay runs only when it is enabled and the
+  // user configured their own endpoint. Vessel has no legacy relay-on homes, so upstream's
+  // relayOptInDefault fallback (input.enabledFallback) is not applied.
+  const configuredEndpoint =
+    input.env.PASEO_RELAY_ENDPOINT ?? input.persisted.daemon?.relay?.endpoint;
   const enabled =
-    input.cliRelayEnabled ??
-    environmentEnabled ??
-    input.persisted.daemon?.relay?.enabled ??
-    input.enabledFallback;
+    Boolean(configuredEndpoint?.trim()) &&
+    (input.cliRelayEnabled ??
+      environmentEnabled ??
+      input.persisted.daemon?.relay?.enabled ??
+      false);
   const { endpoint, publicEndpoint } = resolveRelayEndpoints(input);
   const useTls =
     input.cliRelayUseTls ??
@@ -478,7 +482,7 @@ function resolveTrustedProxiesConfig(
 // - host:port (TCP), with optional comma-separated extra TCP listeners
 // - /path/to/socket (Unix socket)
 // - unix:///path/to/socket (Unix socket)
-// Default is TCP at 127.0.0.1:6767
+// Default is TCP at 127.0.0.1:7767
 export function resolveListenAddress(
   env: NodeJS.ProcessEnv,
   cli: CliConfigOverrides | undefined,

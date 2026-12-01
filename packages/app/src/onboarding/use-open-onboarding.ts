@@ -1,5 +1,6 @@
 import { useCallback } from "react";
 import { useIsCompactFormFactor } from "@/constants/layout";
+import { VESSEL_HAS_MOBILE_APP } from "@/constants/vessel";
 import { getOnboardingModel } from "./internal/onboarding-instance";
 import { useSetupHostServerId } from "./internal/use-setup-host";
 
@@ -9,7 +10,9 @@ export function useOpenOnboarding(): (() => void) | null {
   const isCompact = useIsCompactFormFactor();
   const open = useCallback(() => {
     if (!serverId) return;
-    getOnboardingModel().reopen(serverId, { includePhoneStep: !isCompact });
+    getOnboardingModel().reopen(serverId, {
+      includePhoneStep: VESSEL_HAS_MOBILE_APP && !isCompact,
+    });
   }, [isCompact, serverId]);
   return serverId ? open : null;
 }

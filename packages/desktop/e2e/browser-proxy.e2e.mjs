@@ -687,7 +687,7 @@ async function main() {
         cwd: rootDir,
         env: {
           ...baseEnv,
-          PASEO_HOME: localHome,
+          VESSEL_APP_HOME: localHome,
           PASEO_LISTEN: `127.0.0.1:${localDaemonPort}`,
           PASEO_SERVER_ID: "e2e-local-host",
         },
@@ -704,7 +704,7 @@ async function main() {
         cwd: rootDir,
         env: {
           ...baseEnv,
-          PASEO_HOME: remoteHome,
+          VESSEL_APP_HOME: remoteHome,
           PASEO_LISTEN: `127.0.0.1:${remoteDaemonPort}`,
           PASEO_SERVER_ID: "e2e-remote-host",
         },
@@ -721,7 +721,7 @@ async function main() {
         cwd: rootDir,
         env: {
           ...baseEnv,
-          PASEO_HOME: oldHome,
+          VESSEL_APP_HOME: oldHome,
           PASEO_LISTEN: `127.0.0.1:${oldDaemonPort}`,
           PASEO_SERVER_ID: "e2e-old-host",
         },
@@ -765,7 +765,7 @@ async function main() {
         cwd: rootDir,
         env: {
           ...baseEnv,
-          PASEO_HOME: localHome,
+          VESSEL_APP_HOME: localHome,
           PASEO_LISTEN: `127.0.0.1:${localDaemonPort}`,
           PASEO_DAEMON_ENDPOINT: `localhost:${localDaemonPort}`,
           EXPO_UNSTABLE_HEADLESS: "1",

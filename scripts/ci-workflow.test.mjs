@@ -11,8 +11,7 @@ import { PUBLISH_WORKSPACES } from "./publish-release-packages.mjs";
 
 const repoRoot = new URL("../", import.meta.url);
 const ciWorkflowPath = new URL(".github/workflows/ci.yml", repoRoot);
-const dockerWorkflowPath = new URL(".github/workflows/docker.yml", repoRoot);
-const nixWorkflowPath = new URL(".github/workflows/nix.yml", repoRoot);
+const releaseWorkflowPath = new URL(".github/workflows/desktop-release.yml", repoRoot);
 const filtersPath = new URL(".github/ci-paths.yml", repoRoot);
 const serverTsconfigPath = new URL("packages/server/tsconfig.server.json", repoRoot);
 const desktopPackagePath = new URL("packages/desktop/package.json", repoRoot);
@@ -133,7 +132,9 @@ test("change gating allows superseded workflow runs to cancel", () => {
     /^concurrency:\n  group: ci-\$\{\{ github\.workflow \}\}-\$\{\{ github\.ref \}\}\n  cancel-in-progress: true$/m,
     "a newer push to any ref, main included, cancels the superseded run",
   );
-  for (const workflowPath of [ciWorkflowPath, dockerWorkflowPath, nixWorkflowPath]) {
+  // Vessel: the Docker and Nix workflows are not part of the fork; the release workflow is held to
+  // the same rule.
+  for (const workflowPath of [ciWorkflowPath, releaseWorkflowPath]) {
     const source = readFileSync(workflowPath, "utf8");
     assert.doesNotMatch(
       source,
@@ -265,7 +266,7 @@ test("PR routing declares stable behavior ownership", () => {
       "packages/plugin/**",
       "plugin-examples/**",
       "public-docs/plugins/**",
-      "skills/paseo-plugin/**",
+      "skills/vessel-app-plugin/**",
       "packages/client/**",
       "packages/highlight/**",
       "packages/protocol/**",
@@ -373,29 +374,6 @@ test("browser and desktop tests have exclusive, directory-owned suites", () => {
     "packages/app/package.json",
     "packages/react-native-enriched-markdown/**",
   ]);
-});
-
-test("packaging runs on main without allocating pull-request runners", () => {
-  for (const workflowPath of [dockerWorkflowPath, nixWorkflowPath]) {
-    const source = readFileSync(workflowPath, "utf8");
-    const trigger = source.split("jobs:", 1)[0];
-    assert.match(trigger, /push:\s*\n\s+branches: \[main\]/);
-    assert.doesNotMatch(trigger, /pull_request/);
-    assert.doesNotMatch(source, /dorny\/paths-filter/);
-  }
-  const docker = readFileSync(dockerWorkflowPath, "utf8");
-  assert.match(
-    docker,
-    /group: docker-\$\{\{ github\.workflow \}\}-\$\{\{ github\.event_name == 'workflow_dispatch' && inputs\.publish == 'true' && format\('publish-\{0\}', inputs\.paseo_version \|\| github\.run_id\) \|\| github\.ref \}\}/,
-    "manual Docker release retries use their own concurrency group so main pushes never cancel them",
-  );
-  assert.match(
-    docker,
-    /cancel-in-progress: \$\{\{ !startsWith\(github\.ref, 'refs\/tags\/'\) && !\(github\.event_name == 'workflow_dispatch' && inputs\.publish == 'true'\) \}\}/,
-    "Docker cancels superseded non-tag main checks while preserving tag and manual publish runs",
-  );
-  const nix = readFileSync(nixWorkflowPath, "utf8");
-  assert.match(nix.split("jobs:", 1)[0], /^\s+workflow_dispatch:/m);
 });
 
 test("CI and desktop packaging verify release branches isolated from main traffic", () => {
@@ -621,7 +599,8 @@ test("Windows units and integration run independently with complete routed cover
       assert.match(ubuntu, new RegExp(`&${step}\\b`));
       assert.match(job, new RegExp(`- \\*${step}\\b`));
     }
-    assert.match(job, /env: \*server_test_env/);
+    // Vessel: CI runs without repository secrets, so a fork's runs behave like the origin's.
+    assert.doesNotMatch(job, /secrets\./);
   }
   assert.match(windows, /- \*server_plugin_tests/);
   assert.match(windows, /- \*server_hub_contract/);
@@ -689,22 +668,47 @@ test("Windows units and integration run independently with complete routed cover
   }
 });
 
-test("desktop release creates release-manifests before entering it and uses the xcrun retry script", () => {
-  const workflow = readFileSync(new URL(".github/workflows/desktop-release.yml", repoRoot), "utf8");
-  assert.match(workflow, /scripts\/macos-xcrun-retry\.sh/);
+// Vessel: no notarization, so the release no longer wraps xcrun; the wrapper script and its test stay
+// for an upstream merge.
+test("desktop release creates release-manifests before entering it", () => {
+  const workflow = readFileSync(releaseWorkflowPath, "utf8");
   assert.match(workflow, /mkdir -p release-manifests\s*\n\s+cd release-manifests/);
 });
 
-test("desktop release stamps an 18-hour rollout on a tag push and by default on a manual run", () => {
-  const workflow = readFileSync(new URL(".github/workflows/desktop-release.yml", repoRoot), "utf8");
+// Vessel: everyone at once by default; a canary share needs a larger user base.
+test("desktop release admits everyone at once on a tag push and by default on a manual run", () => {
+  const workflow = readFileSync(releaseWorkflowPath, "utf8");
   const manualRunDefault = /\n {6}rollout_hours:\n(?: {8}.*\n)*? {8}default: "(\d+)"/.exec(
     workflow,
   );
   const tagPushDefault =
     /\n {2}ROLLOUT_HOURS: \$\{\{.*inputs\.rollout_hours \|\| '(\d+)' \}\}/.exec(workflow);
 
-  assert.equal(manualRunDefault?.[1], "18");
-  assert.equal(tagPushDefault?.[1], "18");
+  assert.equal(manualRunDefault?.[1], "0");
+  assert.equal(tagPushDefault?.[1], "0");
+});
+
+test("desktop release publishes with GITHUB_TOKEN only and ad-hoc signs macOS", () => {
+  const workflow = readFileSync(releaseWorkflowPath, "utf8");
+  const secrets = [...workflow.matchAll(/secrets\.([A-Z_]+)/g)].map((match) => match[1]);
+  assert.ok(secrets.length > 0);
+  assert.deepEqual([...new Set(secrets)], ["GITHUB_TOKEN"]);
+  assert.match(workflow, /CSC_IDENTITY_AUTO_DISCOVERY: "false"/);
+  assert.doesNotMatch(workflow, /APPLE_|CSC_LINK|notarize/i);
+  assert.doesNotMatch(workflow, /persist-credentials: true/);
+  assert.equal(
+    workflow.match(/actions\/checkout@/g)?.length,
+    workflow.match(/persist-credentials: false/g)?.length,
+    "no checkout leaves the token where dependency code can read it",
+  );
+  for (const manifest of ["-mac.yml", "-linux.yml", ".yml"]) {
+    assert.ok(workflow.includes(`"\${RELEASE_CHANNEL}${manifest}"`), manifest);
+  }
+  const builder = readFileSync(new URL("packages/desktop/electron-builder.yml", repoRoot), "utf8");
+  assert.match(builder, /^publish:\n  provider: github\n  owner: Ingwannu\n  repo: vessel$/m);
+  assert.match(builder, /^  identity: "-"$/m);
+  assert.match(builder, /^  hardenedRuntime: false$/m);
+  assert.match(builder, /^  notarize: false$/m);
 });
 
 test("macOS release xcrun wrapper retries transient stapling and notarization failures without rebuilding", async (t) => {
@@ -1005,16 +1009,11 @@ test("workflows avoid retired macOS 14 runners", () => {
 });
 
 test("macOS jobs use latest runners while preserving release architectures", () => {
-  for (const [workflow, jobId] of [
-    [ciWorkflowPath, "server-tests-macos"],
-    [nixWorkflowPath, "build-desktop-darwin"],
-  ]) {
-    assert.match(
-      jobBlocks(readFileSync(workflow, "utf8")).get(jobId).join("\n"),
-      /^    runs-on: macos-latest$/m,
-    );
-  }
-  const release = readFileSync(new URL(".github/workflows/desktop-release.yml", repoRoot), "utf8");
+  assert.match(
+    jobBlocks(readFileSync(ciWorkflowPath, "utf8")).get("server-tests-macos").join("\n"),
+    /^    runs-on: macos-latest$/m,
+  );
+  const release = readFileSync(releaseWorkflowPath, "utf8");
   assert.match(release, /runner: macos-latest\n\s+electron_arch: arm64/);
   // GitHub has no standard macos-latest-intel alias; use the newest Intel image.
   assert.match(release, /runner: macos-26-intel\n\s+electron_arch: x64/);

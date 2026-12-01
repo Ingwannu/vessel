@@ -101,7 +101,7 @@ async function startSupervisor(
     ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("PASEO_"))),
     HOME: home,
     USERPROFILE: home,
-    PASEO_HOME: home,
+    VESSEL_APP_HOME: home,
     PASEO_LISTEN: `127.0.0.1:${port}`,
     PASEO_RELAY_ENABLED: "false",
     PASEO_NODE_INSPECT: "0",

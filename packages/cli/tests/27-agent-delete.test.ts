@@ -24,7 +24,7 @@ const port = await getAvailablePort();
 const paseoHome = await mkdtemp(join(tmpdir(), "paseo-delete-test-home-"));
 
 async function runCli(args: string[]) {
-  return runLocalPaseo(["--host", `localhost:${port}`, ...args], { PASEO_HOME: paseoHome });
+  return runLocalPaseo(["--host", `localhost:${port}`, ...args], { VESSEL_APP_HOME: paseoHome });
 }
 
 async function runDelete(args: string[]) {
@@ -129,7 +129,7 @@ try {
       assert.notStrictEqual(result.exitCode, 0, "delete should fail for an unknown ID");
       const { error } = JSON.parse(result.stderr);
       assert.strictEqual(error.code, "AGENT_NOT_FOUND", result.stderr);
-      assert.match(error.details, /paseo ls/);
+      assert.match(error.details, /vessel-app ls/);
     } finally {
       await daemon.stop();
     }

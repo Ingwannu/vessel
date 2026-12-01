@@ -85,7 +85,7 @@ test("GitHub PR watches batch with child messages and survive restart", async ({
 
   const updates = (cwd: string) =>
     turns.filter(
-      (turn) => turn.cwd === cwd && turn.text.includes("Paseo change request update for"),
+      (turn) => turn.cwd === cwd && turn.text.includes("Vessel change request update for"),
     );
   const busyTurns = (since = 0) =>
     turns

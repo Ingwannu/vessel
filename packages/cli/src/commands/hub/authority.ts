@@ -13,12 +13,17 @@ interface ResolveHubInput {
   credentials: HubCredentialStore;
 }
 
-export const DEFAULT_HUB_ORIGIN = "https://hub.paseo.sh";
-
+// Vessel: no hosted Hub. Paseo's hub.paseo.sh is never a default; the origin comes only from the
+// command, PASEO_HUB_URL or an active stored login.
 export function resolveHubOrigin(input: ResolveHubInput): string {
   const configuredOrigin = input.options.origin ?? input.env.PASEO_HUB_URL;
-  const selectedOrigin =
-    configuredOrigin ?? input.credentials.active()?.origin ?? DEFAULT_HUB_ORIGIN;
+  const selectedOrigin = configuredOrigin ?? input.credentials.active()?.origin;
+  if (selectedOrigin === undefined) {
+    throw new HubCommandError(
+      "HUB_ORIGIN_REQUIRED",
+      "No Hub URL is set. Pass it (for example `vessel-app hub login <url>`) or set PASEO_HUB_URL.",
+    );
+  }
   return normalizeHubOrigin(selectedOrigin);
 }
 
@@ -29,6 +34,6 @@ export function resolveHubCredential(input: ResolveHubInput & { origin: string }
   if (stored !== null) return stored.credential;
   throw new HubCommandError(
     "HUB_API_KEY_REQUIRED",
-    `No stored Hub login matches ${input.origin}. Run \`paseo hub login ${input.origin}\`, pass --api-key <secret>, or set PASEO_HUB_API_KEY.`,
+    `No stored Hub login matches ${input.origin}. Run \`vessel-app hub login ${input.origin}\`, pass --api-key <secret>, or set PASEO_HUB_API_KEY.`,
   );
 }

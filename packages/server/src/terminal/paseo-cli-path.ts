@@ -78,6 +78,10 @@ function resolvePaseoCliShim(binDir: string): string | null {
   return null;
 }
 
+// Vessel: npm links the CLI as `vessel-app` (packages/cli bin), so a real Paseo's `paseo` on
+// PATH is never shadowed inside Vessel terminals.
 function paseoCliShimNames(): string[] {
-  return process.platform === "win32" ? ["paseo.cmd", "paseo.exe", "paseo"] : ["paseo"];
+  return process.platform === "win32"
+    ? ["vessel-app.cmd", "vessel-app.exe", "vessel-app"]
+    : ["vessel-app"];
 }

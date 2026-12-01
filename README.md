@@ -1,236 +1,103 @@
-<p align="center">
-  <img src="packages/website/public/logo.svg" width="64" height="64" alt="Paseo logo">
-</p>
+<h1 align="center">Vessel</h1>
 
-<h1 align="center">Paseo</h1>
+<p align="center">One window for your local AI coding agents: Claude Code, Codex, Copilot, OpenCode, Pi and more.</p>
 
-<p align="center">
-  <a href="README.md">English</a> ·
-  <a href="README.zh-CN.md">简体中文</a> ·
-  <a href="README.ja.md">日本語</a> ·
-  <a href="README.ko.md">한국어</a>
-</p>
+Vessel is a development environment for running AI coding agents on your own machines. The daemon
+runs next to your code and manages agents, worktrees, terminals and scripts; the desktop app, web
+app and CLI connect to it. Agents run in parallel, each in its own worktree, and you review their
+diffs, open pull requests and check their apps in the built-in browser.
 
-<p align="center">
-  <a href="https://github.com/getpaseo/paseo/stargazers">
-    <img src="https://img.shields.io/github/stars/getpaseo/paseo?style=flat&logo=github" alt="GitHub stars">
-  </a>
-  <a href="https://github.com/getpaseo/paseo/releases">
-    <img src="https://img.shields.io/github/v/release/getpaseo/paseo?style=flat&logo=github" alt="GitHub release">
-  </a>
-  <a href="https://x.com/moboudra">
-    <img src="https://img.shields.io/badge/%40moboudra-555?logo=x" alt="X">
-  </a>
-  <a href="https://discord.gg/jz8T2uahpH">
-    <img src="https://img.shields.io/badge/Discord-555?logo=discord" alt="Discord">
-  </a>
-  <a href="https://www.reddit.com/r/PaseoAI/">
-    <img src="https://img.shields.io/badge/Reddit-555?logo=reddit" alt="Reddit">
-  </a>
-</p>
+## Download
 
-<p align="center">One interface for Claude Code, Codex, Copilot, OpenCode, Pi, Antigravity, and Muse Code agents.</p>
+Desktop builds are on the [Releases page](https://github.com/Ingwannu/vessel/releases):
 
-<p align="center">
-  <img src="https://paseo.sh/hero-mockup.png" alt="Paseo app screenshot" width="100%">
-</p>
+| System                      | File                             |
+| --------------------------- | -------------------------------- |
+| macOS, Apple Silicon        | `Vessel-<version>-arm64.dmg`     |
+| macOS, Intel                | `Vessel-<version>-x64.dmg`       |
+| Windows, x64                | `Vessel-Setup-<version>-x64.exe` |
+| Linux, x64 (any distro)     | `Vessel-x86_64.AppImage`         |
+| Linux, x64 (Debian, Ubuntu) | `Vessel-<version>-amd64.deb`     |
 
-<p align="center">
-  <img src="https://paseo.sh/mobile-mockup.png" alt="Paseo mobile app" width="100%">
-</p>
+The app checks the same page for updates. The builds are not signed with an Apple or Microsoft
+certificate yet, so the first launch needs one extra step.
 
-Paseo is an open source agentic development environment for desktop, mobile, web, and CLI. Open the desktop app and work: agents, editor, terminals, diffs, pull requests, and a browser in one window. Run many agents at once, each in its own worktree, on one machine or several. The mobile app is the full app, native on iOS and Android.
+**macOS**
 
-- **Parallel agents:** Run many agents at once, each in its own worktree.
-- **Built-in orchestration:** Agents in Paseo can create worktrees, launch other agents, and talk to them, across providers.
-- **Complete development workflow:** Edit files, review diffs, open pull requests, and run terminals, in split panes you arrange how you want.
-- **Self-hosted:** Agents run on your machine with your full dev environment. Use your tools, your configs, and your skills.
-- **Multi-provider:** Claude Code, Codex, Copilot, OpenCode, Pi, Antigravity, and Muse Code through the same interface. Pick the right model for each job.
-- **Voice control:** Dictate tasks or talk through problems in voice mode. Hands-free when you need it.
-- **Cross-device:** iOS, Android, desktop, web, and CLI. Start work at your desk, check in from your phone, script it from the terminal.
-- **Privacy-first:** No telemetry, tracking, or forced login. Remote access uses an optional end-to-end encrypted relay.
+1. Open the `.dmg` and drag Vessel to Applications.
+2. Open Vessel once. macOS refuses because Apple has not checked the app.
+3. macOS 14 and earlier: Control-click (or right-click) Vessel in Applications, choose **Open**,
+   then **Open** again. macOS 15 and later: open System Settings → Privacy & Security, scroll to
+   the message about Vessel and click **Open Anyway**, then confirm.
+4. If macOS says the app is damaged, run `xattr -dr com.apple.quarantine /Applications/Vessel.app`
+   in Terminal and open it again.
 
-[Run parallel tasks in Paseo](https://paseo.sh/docs/parallel-development): start agents in separate worktrees, review their diffs, run each app, and check it in the built-in browser.
+On macOS the app tells you when a new version is out, but it cannot install it by itself until
+Vessel is signed with an Apple Developer ID. Download the new `.dmg` from Releases and replace the
+app in Applications.
 
-## Sponsors
+**Windows**
 
-<!-- Sponsors: one cell per sponsor in the order of packages/website/src/data/sponsors.ts, then "become a sponsor" cells up to three. -->
-<table>
-  <tr valign="top">
-    <td align="center" width="33%"><a href="https://hoplite.sh/?utm_source=paseo&utm_medium=readme&utm_campaign=sponsor"><picture><source media="(prefers-color-scheme: dark)" srcset="packages/website/public/sponsors/hoplite-on-dark.svg"><img src="packages/website/public/sponsors/hoplite-on-light.svg" alt="Hoplite" height="56"></picture></a><br><sub>Cloud coding agents</sub></td>
-    <td align="center" width="33%"><a href="https://encore.dev/?utm_source=paseo&utm_medium=readme&utm_campaign=sponsor"><picture><source media="(prefers-color-scheme: dark)" srcset="packages/website/public/sponsors/encore-on-dark.svg"><img src="packages/website/public/sponsors/encore-on-light.svg" alt="Encore" height="56"></picture></a><br><sub>Encore lets AI agents ship to production safely, at scale, in your own cloud.</sub></td>
-    <td align="center" width="33%"><a href="https://paseo.sh/sponsor">Become a sponsor</a></td>
-  </tr>
-</table>
+1. Run `Vessel-Setup-<version>-x64.exe`.
+2. If SmartScreen shows "Windows protected your PC", click **More info**, then **Run anyway**.
 
-## Plugins
+Updates install from inside the app.
 
-Plugins run on the daemon and show up in every client you connect, with the same UI on desktop, web,
-iOS, and Android. Write a plugin once and it is on your phone.
+**Linux**
 
-- **UI:** screens, sidebar items, workspace panels, Command Center items, slash commands, composer pills, attachment sources, timeline items, themes.
-- **Agent lifecycle:** change configuration, environment, and MCP servers, answer permissions, follow up when a turn ends.
-- **Providers:** add a coding agent as a provider.
+- AppImage: `chmod +x Vessel-x86_64.AppImage`, then run it.
+- deb: `sudo apt install ./Vessel-<version>-amd64.deb`.
 
-Install from the registry with `paseo plugin add owner/slug`, or from Git or a local directory.
+Updates install from inside the app.
 
-**[Browse plugins](https://paseo.sh/plugins)** · **[Plugin docs](https://paseo.sh/docs/plugins)**
+## Based on Paseo
 
-Plugins run with access to your daemon machine and inside connected clients; install only code you trust.
+Vessel 1.0 is a fork of [Paseo](https://github.com/getpaseo/paseo) 0.18.1 by Mohamed Boudra,
+licensed under the Apache License 2.0. Vessel keeps Paseo's features and follows new Paseo releases
+by merging them. See [LICENSE](LICENSE) and [NOTICE](NOTICE). Vessel is not affiliated with or
+endorsed by the Paseo project.
 
-## Getting Started
+What Vessel changes, and why, is recorded in:
 
-Paseo runs a local server called the daemon that manages your coding agents. Clients like the desktop app, mobile app, web app, and CLI connect to it.
+- [docs/vessel/adr-0001-fork-paseo.md](docs/vessel/adr-0001-fork-paseo.md): the decision to fork and
+  the rules the fork follows.
+- [docs/vessel/adr-0002-publish-and-updates.md](docs/vessel/adr-0002-publish-and-updates.md): this
+  repository, releases, desktop updates, unsigned builds and the version number.
+- [docs/vessel/FORK-CHANGES.md](docs/vessel/FORK-CHANGES.md): every area that differs from upstream,
+  for the next upstream merge.
 
-### Prerequisites
+Vessel runs next to an installed Paseo without sharing anything with it: its own data directory
+(`~/.vessel-app`, `VESSEL_APP_HOME`), daemon port (7767), CLI command (`vessel-app`), deep-link
+scheme and application ID.
 
-You need at least one agent CLI installed and configured with your credentials:
+The rest of the documentation under `docs/` and `public-docs/` is upstream Paseo's and still uses
+Paseo names. Commands and behaviour match Vessel unless `docs/vessel/` says otherwise.
 
-- [Claude Code](https://docs.anthropic.com/en/docs/claude-code)
-- [Codex](https://github.com/openai/codex)
-- [GitHub Copilot](https://github.com/features/copilot/cli/)
-- [OpenCode](https://github.com/anomalyco/opencode)
-- [Pi](https://pi.dev)
-- [Antigravity](https://paseo.sh/docs/supported-providers/antigravity)
-- [Muse Code](https://paseo.sh/docs/supported-providers/muse-code)
-- [fx](https://paseo.sh/docs/supported-providers/fx)
-- [Hoplite](https://paseo.sh/docs/supported-providers/hoplite)
+## Build
 
-Paseo also runs Cursor, Gemini CLI, and many other agents. See [Supported providers](https://paseo.sh/docs/supported-providers) for the full list and setup steps.
-
-### Desktop app (recommended)
-
-Download it from [paseo.sh/download](https://paseo.sh/download) or the [GitHub releases page](https://github.com/getpaseo/paseo/releases). Open the app and the daemon starts automatically. Nothing else to install.
-
-To connect from your phone, open **Settings → your host → Pair Device**.
-
-### Server
-
-For a server, a VM, or any machine without the desktop app. Install the CLI and start the daemon:
+Requirements: Node.js 24 and npm. Install dependencies once from the repository root:
 
 ```bash
-npm install -g @getpaseo/cli
-paseo
+npm ci
 ```
 
-Paseo starts, then asks whether to enable the end-to-end encrypted relay for device pairing. If you decline, connect directly over TCP, Tailscale, or another VPN. The desktop, mobile, and web apps connect to this daemon like any other host.
+| Goal                                 | Command                       |
+| ------------------------------------ | ----------------------------- |
+| Daemon and CLI packages              | `npm run build:server`        |
+| Desktop app (Electron, current OS)   | `npm run build:desktop`       |
+| Web app served by the daemon         | `npm run build:daemon-web-ui` |
+| Type checks for all shipped packages | `npm run typecheck`           |
+| Unit tests                           | `npm run test`                |
 
-For full setup and configuration, see:
+Desktop packages land in `packages/desktop/release/`. The test suites are heavy; run single files
+with `npx vitest run <file>` during development. Releases are built by GitHub Actions
+(`.github/workflows/desktop-release.yml`) when a `v*` tag is pushed. The full check run for a merge
+uses a Linux build host; see [docs/vessel/build-linux-host.md](docs/vessel/build-linux-host.md).
 
-- [Docs](https://paseo.sh/docs)
-- [Connectivity guide](https://paseo.sh/docs/connectivity)
-- [Configuration reference](https://paseo.sh/docs/configuration)
-
-### Docker
-
-Run the Paseo daemon and self-hosted web UI in Docker:
-
-```bash
-docker run -d --name paseo \
-  -p 6767:6767 \
-  -e PASEO_PASSWORD=change-me \
-  -v "$PWD/paseo-home:/home/paseo" \
-  -v "$PWD:/workspace" \
-  ghcr.io/getpaseo/paseo:latest
-```
-
-Open `http://localhost:6767` after it starts. Extend the base image with the agent CLIs you use, then provide credentials through environment variables or the persistent `/home/paseo` volume. See the [Docker documentation](docs/docker.md) for full setup details.
-
-## CLI
-
-Everything you can do in the app, you can do from the terminal.
-
-```bash
-paseo run --provider claude/opus-4.6 "implement user authentication"
-paseo run --provider codex/gpt-5.5 --worktree feature-x "implement feature X"
-
-paseo ls                           # list running agents
-paseo attach abc123                # stream live output
-paseo send abc123 "also add tests" # follow-up task
-
-# run on a remote daemon; --cwd is a path on that host
-paseo run --host workstation.local:6767 --cwd /workspace "run the full test suite"
-```
-
-See the [full CLI reference](https://paseo.sh/docs/cli) for more.
-
-## TypeScript SDK
-
-Build issue integrations, dashboards, and orchestration services with `@getpaseo/client`:
-
-```ts
-import { createPaseoClient } from "@getpaseo/client";
-
-const client = createPaseoClient({ url: "ws://127.0.0.1:6767/ws" });
-await client.connect();
-
-const agent = await client.agents.create({
-  config: { provider: "codex/gpt-5.5" },
-  cwd: "/Users/me/dev/storefront",
-  prompt: "Review the current diff and name the riskiest change.",
-});
-
-const result = await agent.waitForFinish();
-console.log(result.lastMessage);
-
-await client.close();
-```
-
-See the [SDK quickstart](https://paseo.sh/docs/sdk/quickstart), [recipes](https://paseo.sh/docs/sdk/recipes), and [API reference](https://paseo.sh/docs/sdk/reference).
-
-## Skills
-
-Skills teach your agent to use Paseo to orchestrate other agents.
-
-```bash
-npx skills add getpaseo/paseo
-```
-
-Then use them in any agent conversation:
-
-- `/paseo-handoff` — hand off work between agents. I use this to plan with Claude and then handoff to Codex to implement.
-- `/paseo-advisor` — spin up a single agent as an advisor for a second opinion, without delegating the work itself.
-- `/paseo-committee` — form a committee of two contrasting agents to step back, do root cause analysis, and produce a plan.
-
-## Development
-
-Quick monorepo package map:
-
-- `packages/server`: Paseo daemon (agent process orchestration, WebSocket API, MCP server)
-- `packages/app`: Expo client (iOS, Android, web)
-- `packages/cli`: `paseo` CLI for daemon and agent workflows
-- `packages/desktop`: Electron desktop app
-- `packages/relay`: Relay transport and encryption used by the daemon and clients
-- `packages/website`: Marketing site and documentation (`paseo.sh`)
-
-Common commands:
-
-```bash
-# run all local dev services
-npm run dev
-
-# run individual surfaces
-npm run dev:server
-npm run dev:app
-npm run dev:desktop
-npm run dev:website
-
-# build the server stack
-npm run build:server
-
-# repo-wide checks
-npm run typecheck
-```
-
-## Support Paseo
-
-Paseo is an independent project used by tens of thousands of developers daily, built by one person and funded by the people who use it. Support the work on [GitHub Sponsors](https://github.com/sponsors/boudra). Companies can [sponsor Paseo](https://paseo.sh/sponsor#spot) monthly and have their logo shown at the top of this README and on the paseo.sh homepage and docs.
-
-## Related projects
-
-- [getpaseo/paseo-relay](https://github.com/getpaseo/paseo-relay) — official distributed relay, written in Elixir
-- [paseo-vscode](https://marketplace.visualstudio.com/items?itemName=hinnes.paseo-vscode) — VS Code extension
+`packages/website` is Paseo's marketing site. Vessel does not rebrand or ship it, and the root
+`build`, `typecheck` and `test` scripts skip it.
 
 ## License
 
-Apache-2.0
+Apache License 2.0. Copyright (c) 2025-present Mohamed Boudra (Paseo) and 2026 Ingwannu (Vessel
+modifications). See [LICENSE](LICENSE) and [NOTICE](NOTICE).

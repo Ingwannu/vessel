@@ -1375,7 +1375,7 @@ async function main() {
       ...process.env,
       PATH: `${openerDirectory}${path.delimiter}${process.env.PATH}`,
       PASEO_TEST_EXTERNAL_OPEN_LOG: externalOpenLog,
-      PASEO_HOME: paseoHome,
+      VESSEL_APP_HOME: paseoHome,
       PASEO_LISTEN: listen,
       PASEO_DAEMON_ENDPOINT: `localhost:${daemonPort}`,
       PASEO_CORS_ORIGINS: "*",
@@ -1403,7 +1403,7 @@ async function main() {
         cwd: rootDir,
         env: {
           ...commonEnv,
-          PASEO_HOME: remoteHome,
+          VESSEL_APP_HOME: remoteHome,
           PASEO_LISTEN: `127.0.0.1:${remotePort}`,
           PASEO_SERVER_ID: "plugin-links-remote",
           PASEO_NODE_ENV: "development",

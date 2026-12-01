@@ -50,17 +50,17 @@ $env:PASEO_CORS_ORIGINS = "*"
 # works while the installed app is open. Without this the dev build loses the
 # Electron single-instance lock to the installed app and quits, and ends up
 # pointed at the production daemon, whose CORS allowlist rejects the Metro origin.
-# PASEO_HOME defaults to a script-managed dev home. If you override it (to point
+# VESSEL_APP_HOME defaults to a script-managed dev home. If you override it (to point
 # dev at real data), we DON'T touch your config.json — only the managed home gets
 # its daemon config seeded below, so we never rewrite a production config.
 $DevStateDir = "$DesktopDir\.dev"
-if (-not $env:PASEO_HOME) {
-    $env:PASEO_HOME = "$DevStateDir\paseo-home"
+if (-not $env:VESSEL_APP_HOME) {
+    $env:VESSEL_APP_HOME = "$DevStateDir\paseo-home"
     $PaseoHomeManaged = $true
 } else {
     $PaseoHomeManaged = $false
 }
-New-Item -ItemType Directory -Force -Path $env:PASEO_HOME, $env:PASEO_ELECTRON_USER_DATA_DIR | Out-Null
+New-Item -ItemType Directory -Force -Path $env:VESSEL_APP_HOME, $env:PASEO_ELECTRON_USER_DATA_DIR | Out-Null
 
 $DevDaemonPort = if ($env:PASEO_DEV_DAEMON_PORT) { $env:PASEO_DEV_DAEMON_PORT } else { "6788" }
 if (-not $env:PASEO_LISTEN) { $env:PASEO_LISTEN = "127.0.0.1:$DevDaemonPort" }
@@ -71,10 +71,10 @@ if (-not $env:PASEO_LISTEN) { $env:PASEO_LISTEN = "127.0.0.1:$DevDaemonPort" }
 # this it reads the default 6767, finds a production daemon there, and connects
 # the dev app to prod — whose CORS allowlist then rejects the Metro origin. Pin
 # the dev port + wildcard CORS in the file so the dev app starts its OWN daemon.
-# ONLY seed the script-managed home: never rewrite a user-supplied PASEO_HOME
+# ONLY seed the script-managed home: never rewrite a user-supplied VESSEL_APP_HOME
 # (that could clobber a production config.json with the dev port + wildcard CORS).
 if ($PaseoHomeManaged) {
-    $env:TMP_CFG_PATH = "$($env:PASEO_HOME)/config.json"
+    $env:TMP_CFG_PATH = "$($env:VESSEL_APP_HOME)/config.json"
     $env:TMP_CFG_PORT = $DevDaemonPort
     $TmpScript = [System.IO.Path]::GetTempFileName() + ".js"
     $ScriptContent = @"
@@ -96,7 +96,7 @@ fs.writeFileSync(path, JSON.stringify(cfg, null, 2));
     Remove-Item Env:\TMP_CFG_PATH -ErrorAction SilentlyContinue
     Remove-Item Env:\TMP_CFG_PORT -ErrorAction SilentlyContinue
 } else {
-    Write-Host "  (custom PASEO_HOME - leaving its config.json untouched)"
+    Write-Host "  (custom VESSEL_APP_HOME - leaving its config.json untouched)"
 }
 
 Write-Host @"
@@ -105,7 +105,7 @@ Write-Host @"
 ======================================================
   Metro:      http://localhost:$($env:EXPO_PORT)
   Daemon:     $($env:PASEO_LISTEN) (isolated)
-  PASEO_HOME: $($env:PASEO_HOME)
+  VESSEL_APP_HOME: $($env:VESSEL_APP_HOME)
   userData:   $($env:PASEO_ELECTRON_USER_DATA_DIR)
 ======================================================
 "@

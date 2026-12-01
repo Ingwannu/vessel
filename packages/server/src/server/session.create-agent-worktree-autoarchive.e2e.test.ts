@@ -439,7 +439,7 @@ test("create_agent_request fails cleanly when worktree creation cannot resolve t
   await expectWorktreeListEmpty(repoDir);
 });
 
-/** Every agent id with a record under `$PASEO_HOME/agents`, whatever its cwd bucket. */
+/** Every agent id with a record under `$VESSEL_APP_HOME/agents`, whatever its cwd bucket. */
 function storedAgentIds(): string[] {
   const root = path.join(ctx.daemon.paseoHome, "agents");
   if (!existsSync(root)) return [];

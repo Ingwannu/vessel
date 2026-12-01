@@ -45,7 +45,7 @@ const HELLO_TIMEOUT_MS = 5_000;
 // A freshly launched worker waits this long for its first controller before giving up.
 const FIRST_CONTROLLER_TIMEOUT_MS = 30_000;
 // While nobody controls it, the worker checks that its record still exists. A deleted record
-// (a removed $PASEO_HOME) means no daemon can ever find these terminals again.
+// (a removed $VESSEL_APP_HOME) means no daemon can ever find these terminals again.
 const ORPHAN_CHECK_INTERVAL_MS = 10_000;
 const READY_FD = 3;
 

@@ -30,6 +30,7 @@ export interface DaemonSelfUpdateLogger {
 export interface DaemonSelfUpdateRuntime {
   npm: NpmGlobalPaseoCli;
   installOrigin: DaemonInstallOriginRuntime;
+  enabled?: boolean;
 }
 
 export class DaemonSelfUpdateInProgressError extends Error {
@@ -42,10 +43,14 @@ export class DaemonSelfUpdateInProgressError extends Error {
 const defaultRuntime: DaemonSelfUpdateRuntime = {
   npm: npmGlobalPaseoCli,
   installOrigin: daemonInstallOriginRuntime,
+  // Vessel: self-update runs `npm install -g @getpaseo/cli@latest`, which would replace this
+  // daemon with upstream Paseo. Off until Vessel publishes its own packages.
+  enabled: false,
 };
 
 const DESKTOP_MANAGED_UPDATE_ERROR =
-  "This daemon is managed by Paseo Desktop. Update Paseo Desktop on the host.";
+  "This daemon is managed by Vessel Desktop. Update Vessel Desktop on the host.";
+const SELF_UPDATE_DISABLED_ERROR = "Daemon self-update is not available in this build.";
 
 export class DaemonSelfUpdater {
   private inProgress = false;
@@ -53,6 +58,9 @@ export class DaemonSelfUpdater {
   constructor(private readonly runtime: DaemonSelfUpdateRuntime = defaultRuntime) {}
 
   async update(input: DaemonSelfUpdateInput): Promise<DaemonSelfUpdateResult> {
+    if (this.runtime.enabled === false) {
+      return { success: false, error: SELF_UPDATE_DISABLED_ERROR, newVersion: null };
+    }
     if (input.desktopManaged) {
       return { success: false, error: DESKTOP_MANAGED_UPDATE_ERROR, newVersion: null };
     }

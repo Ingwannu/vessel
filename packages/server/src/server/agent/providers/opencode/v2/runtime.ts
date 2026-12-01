@@ -146,7 +146,9 @@ export class V2Runtime {
     if (!port || !this.options.bridge) return;
     const actual = new URL(this.options.bridge.sharedV2Connection().baseUrl).port;
     if (Number(port) !== Number(actual))
-      throw new Error("PASEO_OPENCODE_BRIDGE_PORT changed; restart Paseo to apply the bridge port");
+      throw new Error(
+        "PASEO_OPENCODE_BRIDGE_PORT changed; restart Vessel to apply the bridge port",
+      );
   }
 
   // Discovery skips a service that cannot honor the provider environment; an explicit one cannot be skipped.
@@ -214,7 +216,7 @@ export class V2Runtime {
     const selection = await this.selection;
     if (dedicated && selection.kind === "explicit")
       throw new Error(
-        "OpenCode is configured to use an existing server, so Paseo cannot start it behind a launch wrap",
+        "OpenCode is configured to use an existing server, so Vessel cannot start it behind a launch wrap",
       );
     // A discovered server is only a preference; a wrapped caller gets a server Paseo starts.
     if (selection.kind !== "owned" && !dedicated) {

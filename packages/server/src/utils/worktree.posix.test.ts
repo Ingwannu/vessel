@@ -1691,7 +1691,7 @@ describe.skipIf(isPlatform("win32"))("worktree POSIX-only", () => {
       expect(ownership.allowed).toBe(false);
       await expect(
         deletePaseoWorktree({ cwd: repoDir, worktreePath: fakeDir, paseoHome }),
-      ).rejects.toThrow("Refusing to delete non-Paseo worktree");
+      ).rejects.toThrow("Refusing to delete non-Vessel worktree");
       expect(existsSync(fakeDir)).toBe(true);
     });
   });
@@ -2081,12 +2081,12 @@ describe.skipIf(isPlatform("win32"))("async worktree metadata", () => {
       const path = await getPaseoWorktreeMetadataPath(root);
       writeFileSync(path, JSON.stringify({ version: 1, baseRefName: "x".repeat(64 * 1024) }));
       await expect(readPaseoWorktreeMetadata(root)).rejects.toThrow(
-        "Invalid Paseo worktree metadata file",
+        "Invalid Vessel worktree metadata file",
       );
       rmSync(path);
       execFileSync("mkfifo", [path]);
       await expect(readPaseoWorktreeMetadata(root)).rejects.toThrow(
-        "Invalid Paseo worktree metadata file",
+        "Invalid Vessel worktree metadata file",
       );
     } finally {
       rmSync(root, { recursive: true, force: true });

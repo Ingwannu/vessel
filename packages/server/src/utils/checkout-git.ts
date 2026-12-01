@@ -1230,7 +1230,8 @@ export function isPaseoWorktreePath(
   if (options?.worktreesRoot || options?.paseoHome) {
     return isDescendantPath(p, resolvePaseoWorktreesBaseRoot(options));
   }
-  return /[/\\]\.paseo[/\\]worktrees[/\\]/.test(p);
+  // Vessel keeps worktrees under ~/.vessel-app; Paseo-made ones under .paseo still count.
+  return /[/\\]\.(?:paseo|vessel-app)[/\\]worktrees[/\\]/.test(p);
 }
 
 /** True when `child` is strictly inside `parent` (handles both `/` and `\`). */
@@ -1383,7 +1384,7 @@ export async function setCheckoutBaseBranch(input: {
 }): Promise<string> {
   await requireGitRepo(input.cwd);
   const ownership = await getPaseoWorktreeForCwd(input.cwd, { context: input.context });
-  if (!ownership.isPaseoOwnedWorktree) throw new Error("Workspace is not a Paseo worktree");
+  if (!ownership.isPaseoOwnedWorktree) throw new Error("Workspace is not a Vessel worktree");
   const requested = input.baseRef.trim();
   const qualified = requested.startsWith("refs/");
   const candidates = qualified

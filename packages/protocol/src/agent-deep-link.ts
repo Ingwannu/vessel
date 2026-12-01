@@ -1,3 +1,7 @@
+// Vessel: own URL scheme so a real Paseo keeps paseo:// (docs/vessel/adr-0001). The packaged
+// desktop renderer is also served from `${APP_URL_SCHEME}://app`.
+export const APP_URL_SCHEME = "vessel-app";
+
 export interface AgentDeepLinkTarget {
   serverId: string;
   agentId: string;
@@ -24,7 +28,7 @@ export function buildAgentDeepLinkRoute(
 }
 
 export function buildAgentDeepLink(target: AgentDeepLinkTarget): string {
-  return `paseo:/${buildAgentDeepLinkRoute(target)}`;
+  return `${APP_URL_SCHEME}:/${buildAgentDeepLinkRoute(target)}`;
 }
 
 export function parseAgentDeepLink(input: string): AgentDeepLinkTarget | null {
@@ -36,7 +40,7 @@ export function parseAgentDeepLink(input: string): AgentDeepLinkTarget | null {
   }
 
   if (
-    url.protocol !== "paseo:" ||
+    url.protocol !== `${APP_URL_SCHEME}:` ||
     url.hostname !== "h" ||
     url.username ||
     url.password ||

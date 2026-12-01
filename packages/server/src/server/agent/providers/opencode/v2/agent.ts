@@ -217,7 +217,7 @@ export class OpenCodeV2AgentClient implements AgentClient {
     const servers = config.mcpServers ?? {};
     if (historyOnly || Object.keys(servers).length === 0) return { launch, environment };
     if (!this.options.bridge)
-      throw new Error("OpenCode MCP servers require the Paseo tool bridge, which is not running");
+      throw new Error("OpenCode MCP servers require the Vessel tool bridge, which is not running");
     const mcp = await SessionMcp.connect({
       servers,
       cwd: config.cwd,

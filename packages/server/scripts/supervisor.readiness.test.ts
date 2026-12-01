@@ -34,7 +34,7 @@ async function runWorker(worker: string, publicationDelay = 0) {
   );
   const child = spawn(process.execPath, ["--import", "tsx", runnerPath], {
     cwd: fileURLToPath(new URL("../../../", import.meta.url)),
-    env: { ...env, HOME: home, PASEO_HOME: home },
+    env: { ...env, HOME: home, VESSEL_APP_HOME: home },
     stdio: ["ignore", "pipe", "pipe"],
   });
   let output = "";

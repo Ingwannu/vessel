@@ -120,7 +120,7 @@ export function createChangeRequestWatches(deps: Dependencies) {
       deps.messages().enqueue({
         recipientId,
         source: { kind: "change-request-update", url },
-        prompt: [`Paseo change request update for ${url}`, ...events].join("\n"),
+        prompt: [`Vessel change request update for ${url}`, ...events].join("\n"),
         unarchive: false,
       });
     }

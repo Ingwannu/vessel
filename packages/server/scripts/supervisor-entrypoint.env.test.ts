@@ -50,7 +50,7 @@ test.runIf(loaderKey && loaderEnv)(
           ...env,
           HOME: root,
           USERPROFILE: root,
-          PASEO_HOME: path.join(root, "home"),
+          VESSEL_APP_HOME: path.join(root, "home"),
           NODE_OPTIONS: `--import=${pathToFileURL(preloadPath).href}`,
         },
         stdio: ["ignore", "pipe", "pipe"],

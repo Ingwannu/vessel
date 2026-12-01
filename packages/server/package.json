@@ -1,9 +1,10 @@
 {
   "name": "@getpaseo/server",
   "version": "0.18.1",
-  "description": "Paseo backend server",
+  "description": "Vessel backend server",
   "license": "Apache-2.0",
   "files": [
+    "NOTICE",
     "dist/server",
     "dist/src",
     "dist/scripts",

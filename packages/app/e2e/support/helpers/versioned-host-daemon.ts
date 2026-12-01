@@ -108,7 +108,7 @@ interface VersionedHostDaemonOptions {
   pluginRegistryUrl?: string;
 }
 
-// Starts the versioned test daemon on an explicit port with a caller-owned PASEO_HOME. The caller
+// Starts the versioned test daemon on an explicit port with a caller-owned VESSEL_APP_HOME. The caller
 // removes the home root.
 async function startVersionedHostDaemon(
   options: VersionedHostDaemonOptions,

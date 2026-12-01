@@ -18,7 +18,7 @@ export function registerPluginTools(options: {
   for (const tool of agentManager.getPluginTools(callerAgentId)) {
     if (builtinNames.has(tool.name)) {
       throw new Error(
-        `Agent tool ${tool.name} from plugin ${tool.pluginId} collides with Paseo tool ${tool.name}`,
+        `Agent tool ${tool.name} from plugin ${tool.pluginId} collides with Vessel tool ${tool.name}`,
       );
     }
     if (!isPaseoToolEnabled(policy, tool.name)) continue;

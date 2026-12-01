@@ -1,9 +1,10 @@
 {
   "name": "@getpaseo/protocol",
   "version": "0.18.1",
-  "description": "Paseo shared protocol schemas and wire types",
+  "description": "Vessel shared protocol schemas and wire types",
   "license": "Apache-2.0",
   "files": [
+    "NOTICE",
     "dist",
     "!dist/**/*.map",
     "README.md"

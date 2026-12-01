@@ -387,7 +387,7 @@ export const ru: TranslationResources = {
       details: "Подробности",
     },
     dictation: {
-      insecureContext: "Чтобы использовать микрофон, откройте Paseo по HTTPS или на localhost.",
+      insecureContext: "Чтобы использовать микрофон, откройте Vessel по HTTPS или на localhost.",
       unsupported: "Диктовка недоступна в этом браузере.",
       noMicrophone: "Подключите микрофон и попробуйте снова.",
       permissionDenied: "Разрешите доступ к микрофону и попробуйте снова.",
@@ -970,7 +970,7 @@ export const ru: TranslationResources = {
           updateCurrent: "Обновление недоступно: эта ветка уже синхронизирована с {{baseRef}}.",
           mergePrNoGithub: "Слияние PR сейчас недоступно: GitHub не подключён.",
           archiveNotWorktree:
-            "Архивирование недоступно: это рабочее пространство не было создано как worktree Paseo.",
+            "Архивирование недоступно: это рабочее пространство не было создано как worktree Vessel.",
           mergePrNoForge: "Слияние {{noun}} сейчас недоступно: {{brand}} не подключён.",
           mergePrMissing: "Слияние PR недоступно: PR ещё не создан.",
           mergePrDraft: "Слияние PR недоступно: PR всё ещё является черновиком.",
@@ -1344,7 +1344,7 @@ export const ru: TranslationResources = {
       discord: "Discord",
       github: "Создать issue на GitHub",
       whatsNew: "Что нового",
-      appName: "Paseo",
+      appName: "Vessel",
     },
     sections: {
       sessions: "История",
@@ -1532,7 +1532,7 @@ export const ru: TranslationResources = {
       close: "Закрыть окно",
     },
     quitting: {
-      title: "Завершение работы Paseo...",
+      title: "Завершение работы Vessel...",
       detail: "Остановка локального демона.",
     },
     daemon: {
@@ -1547,20 +1547,20 @@ export const ru: TranslationResources = {
       },
       management: {
         title: "Управление встроенным демоном",
-        hint: "Разрешить Paseo запускать и останавливать встроенный демон",
+        hint: "Разрешить Vessel запускать и останавливать встроенный демон",
         pauseTitle: "Приостановить встроенный демон",
         pauseMessage:
           "Это немедленно остановит встроенный демон. Запущенные агенты и терминалы, подключенные к встроенному демону, будут остановлены.",
         pauseAndStop: "Приостановить управление и остановить демон",
         registrationFailed:
-          "Встроенный демон запущен, но Paseo не удалось сохранить подключение к localhost. Выключите и снова включите управление демоном или добавьте localhost вручную.",
+          "Встроенный демон запущен, но Vessel не удалось сохранить подключение к localhost. Выключите и снова включите управление демоном или добавьте localhost вручную.",
         pausedStopFailed:
-          "Встроенное управление демоном было приостановлено, но Paseo не смог остановить демон.",
+          "Встроенное управление демоном было приостановлено, но Vessel не смог остановить демон.",
         updateFailed: "Не удалось изменить настройки управления встроенным демоном.",
       },
       keepRunning: {
         title: "Продолжать работу демона после выхода",
-        hint: "Демон продолжит работать после выхода из Paseo",
+        hint: "Демон продолжит работать после выхода из Vessel",
       },
       logs: {
         title: "Файл журнала",
@@ -1575,7 +1575,7 @@ export const ru: TranslationResources = {
       fullStatus: {
         title: "Полный статус",
         modalTitle: "Статус демона",
-        hint: "Выполняет команду `paseo daemon status` и показывает результат",
+        hint: "Выполняет команду `vessel-app daemon status` и показывает результат",
         view: "Посмотреть статус",
         copied: "Статус скопирован в буфер обмена.",
         fetchFailed: "Не удалось получить статус демона: {{message}}",
@@ -1649,7 +1649,7 @@ export const ru: TranslationResources = {
     },
     rosetta: {
       title: "Загрузите сборку Apple Silicon",
-      runningIntel: "Вы используете сборку Paseo для Intel через Rosetta на Apple Silicon.",
+      runningIntel: "Вы используете сборку Vessel для Intel через Rosetta на Apple Silicon.",
       highCpu:
         "Из-за этого процессор сильно загружен. Чтобы устранить проблему, скачайте сборку для Apple Silicon.",
       download: "Скачать",
@@ -1694,7 +1694,7 @@ export const ru: TranslationResources = {
         microphone: "Состояние микрофона ещё не проверялось.",
       },
       testNotification: {
-        title: "Тест уведомлений Paseo",
+        title: "Тест уведомлений Vessel",
         body: "Если вы это видите, уведомления на рабочем столе работают.",
         notDelivered:
           "Уведомление не доставлено. Проверьте раздел «Уведомления» в системных настройках.",
@@ -1704,15 +1704,15 @@ export const ru: TranslationResources = {
     integrations: {
       cli: {
         statusFailed: "Не удалось проверить состояние установки CLI.",
-        installFailed: "Не удалось установить Paseo CLI.",
-        uninstallFailed: "Не удалось удалить Paseo CLI.",
+        installFailed: "Не удалось установить Vessel CLI.",
+        uninstallFailed: "Не удалось удалить Vessel CLI.",
         keptForeign:
-          "Команда paseo, установленная не Paseo, оставлена. Чтобы удалить её, сделайте это вручную.",
+          "Команда vessel-app, установленная не Vessel, оставлена. Чтобы удалить её, сделайте это вручную.",
       },
     },
   },
   rootError: {
-    title: "В Paseo возникла проблема.",
+    title: "В Vessel возникла проблема.",
     body: "Попробуйте перезагрузить приложение. Если ошибка повторится, приложите приведённые ниже сведения к отчёту.",
     details: "Подробности",
   },
@@ -1816,7 +1816,7 @@ export const ru: TranslationResources = {
   },
   onboarding: {
     setup: {
-      title: "Paseo",
+      title: "Vessel",
       stepCounter: "Шаг {{current}} из {{total}}",
       skip: "Пропустить настройку",
       continue: "Продолжить",
@@ -1824,13 +1824,13 @@ export const ru: TranslationResources = {
       steps: {
         appearance: {
           label: "Оформление",
-          title: "Добро пожаловать в Paseo",
+          title: "Добро пожаловать в Vessel",
           description: "Начнём с выбора оформления",
         },
         providers: {
           label: "Провайдеры",
           title: "Ваши провайдеры",
-          description: "Paseo использует CLI агентов, уже установленные на этом компьютере",
+          description: "Vessel использует CLI агентов, уже установленные на этом компьютере",
         },
         projects: {
           label: "Проекты",
@@ -1850,7 +1850,7 @@ export const ru: TranslationResources = {
         },
         orchestration: {
           label: "Оркестрация",
-          title: "Дайте агентам доступ к Paseo",
+          title: "Дайте агентам доступ к Vessel",
           description:
             "Разрешите агентам создавать рабочие пространства и общаться с другими агентами",
         },
@@ -1858,13 +1858,13 @@ export const ru: TranslationResources = {
           label: "Мобильный",
           title: "Агенты всегда под рукой",
           description:
-            "Полнофункциональное нативное мобильное приложение позволяет управлять любым компьютером с Paseo с телефона",
+            "Полнофункциональное нативное мобильное приложение позволяет управлять любым компьютером с Vessel с телефона",
           appStore: "App Store",
           googlePlay: "Google Play",
         },
       },
     },
-    title: "Добро пожаловать в Paseo",
+    title: "Добро пожаловать в Vessel",
     subtitle: "Подключите компьютер, чтобы начать",
     actions: {
       settings: "Настройки",
@@ -2006,7 +2006,7 @@ export const ru: TranslationResources = {
     },
     direct: {
       title: "Прямое подключение",
-      helper: "Введите адрес сервера Paseo.",
+      helper: "Введите адрес сервера Vessel.",
       fields: {
         host: "Хост",
         port: "Порт",
@@ -2049,7 +2049,7 @@ export const ru: TranslationResources = {
     },
     remoteSsh: {
       title: "Удалённый SSH",
-      helper: "Подключитесь к демону Paseo на удалённом хосте.",
+      helper: "Подключитесь к демону Vessel на удалённом хосте.",
       fields: {
         target: "Хост SSH",
         password: "Пароль демона",
@@ -2113,7 +2113,7 @@ export const ru: TranslationResources = {
       enableDescription:
         "Ретранслятор позволяет этому устройству подключаться откуда угодно. Трафик сопряжения защищён сквозным шифрованием.",
       relayDocs: "Как работает ретранслятор",
-      relayDocsAccessibility: "Узнать, как работает ретранслятор Paseo",
+      relayDocsAccessibility: "Узнать, как работает ретранслятор Vessel",
       enableRelay: "Включить ретранслятор",
       enablingRelay: "Включение ретранслятора...",
       notNow: "Не сейчас",
@@ -2121,9 +2121,9 @@ export const ru: TranslationResources = {
         "Без ретранслятора подключайтесь напрямую через TCP, Tailscale или другую VPN. QR-код создаваться не будет.",
       tailscaleDocs: "Настроить Tailscale",
       tailscaleDocsAccessibility: "Узнать, как подключиться через Tailscale",
-      updateRequired: "Обновите хост, чтобы включить ретранслятор из Paseo Desktop.",
+      updateRequired: "Обновите хост, чтобы включить ретранслятор из Vessel Desktop.",
       unavailable: "Данные для сопряжения недоступны.",
-      hint: "Отсканируйте этот QR-код с помощью Paseo на телефоне или скопируйте ссылку ниже.",
+      hint: "Отсканируйте этот QR-код с помощью Vessel на телефоне или скопируйте ссылку ниже.",
       securityWarning:
         "Обращайтесь с этой ссылкой для сопряжения как с паролем. Любой, у кого она есть, может получить доступ к этому демону.",
       qrUnavailable: "QR-код недоступен.",
@@ -2158,7 +2158,7 @@ export const ru: TranslationResources = {
   serviceUrl: {
     title: "Открыть URL сервиса",
     message: "Открыть {{url}}?",
-    inPaseo: "В Paseo",
+    inPaseo: "В Vessel",
     externalBrowser: "Внешний браузер",
     dontAskAgain: "Больше не спрашивать",
   },
@@ -2212,7 +2212,7 @@ export const ru: TranslationResources = {
         alwaysUseFilename: "Всегда использовать для {{filename}}",
         option: "{{title}} — {{owner}}",
         builtin: {
-          owner: "Paseo",
+          owner: "Vessel",
           markdown: "Markdown",
           html: "HTML",
           image: "Изображение",
@@ -2310,8 +2310,8 @@ export const ru: TranslationResources = {
       other: "использованы другие инструменты ({{count}})",
     },
     paseoCalls: {
-      one: "выполнен {{count}} вызов Paseo",
-      other: "выполнены вызовы Paseo ({{count}})",
+      one: "выполнен {{count}} вызов Vessel",
+      other: "выполнены вызовы Vessel ({{count}})",
     },
     and: "и",
   },
@@ -2479,7 +2479,7 @@ export const ru: TranslationResources = {
       backToHosts: "Назад к хостам",
       routesTitle: "Как подключается это устройство",
       routesInfo:
-        "Сохранённые маршруты, по которым это устройство подключается к хосту. Paseo выбирает самый быстрый.",
+        "Сохранённые маршруты, по которым это устройство подключается к хосту. Vessel выбирает самый быстрый.",
       addRoute: "Добавить маршрут",
       activeRoute: "Активный",
     },
@@ -2552,7 +2552,7 @@ export const ru: TranslationResources = {
       send: "Отправить",
       sending: "Отправка...",
       sentTitle: "Тестовое уведомление отправлено",
-      sentDescription: "Paseo передал уведомление операционной системе.",
+      sentDescription: "Vessel передал уведомление операционной системе.",
       sendFailedTitle: "Не удалось отправить тестовое уведомление",
     },
     hostSections: {
@@ -2575,15 +2575,15 @@ export const ru: TranslationResources = {
     metadataGeneration: {
       title: "Генерация метаданных",
       description:
-        "Выберите модель и инструкции, которые Paseo будет использовать для названий рабочих пространств и веток, сообщений коммитов и черновиков PR",
+        "Выберите модель и инструкции, которые Vessel будет использовать для названий рабочих пространств и веток, сообщений коммитов и черновиков PR",
       selection: "Выбор модели",
       automatic: "Автоматически",
       preferred: "Вручную",
-      automaticHint: "Paseo выбирает быструю доступную модель",
-      preferredHint: "Выберите модель, которую использует Paseo",
+      automaticHint: "Vessel выбирает быструю доступную модель",
+      preferredHint: "Выберите модель, которую использует Vessel",
       model: "Модель",
       modelHint:
-        "Используется только эта модель. Если она не сработает, Paseo не будет пробовать другую модель",
+        "Используется только эта модель. Если она не сработает, Vessel не будет пробовать другую модель",
       instructions: "Инструкции",
       instructionsHint: "Применяются ко всем метаданным, создаваемым на этом хосте",
       instructionsPlaceholder:
@@ -2666,7 +2666,7 @@ export const ru: TranslationResources = {
       browserData: {
         title: "Данные браузера",
         siteData: "Файлы cookie и данные сайтов",
-        description: "Вкладки браузера в Paseo используют общие данные входа и данные сайтов.",
+        description: "Вкладки браузера в Vessel используют общие данные входа и данные сайтов.",
         clear: "Очистить данные браузера",
         clearing: "Очистка...",
         confirmTitle: "Очистить данные браузера?",
@@ -2709,7 +2709,7 @@ export const ru: TranslationResources = {
       serviceUrls: {
         options: {
           ask: "Спрашивать",
-          inApp: "В Paseo",
+          inApp: "В Vessel",
           external: "Внешний браузер",
         },
       },
@@ -2776,6 +2776,8 @@ export const ru: TranslationResources = {
     about: {
       title: "О приложении",
       appVersion: "Версия приложения",
+      basedOn: "Основано на Paseo",
+      basedOnHint: "Vessel — изменённая версия Paseo от Mohamed Boudra, лицензия Apache-2.0",
       whatsNewHint: "Заметки о выпуске для каждой версии",
       thisDevice: "Это устройство",
       connectedHosts: "Подключенные хосты",
@@ -2784,7 +2786,7 @@ export const ru: TranslationResources = {
       releaseChannel: {
         label: "Канал выпуска",
         description:
-          "Переключитесь на бета-канал, чтобы раньше получать обновления и помогать развивать Paseo.",
+          "Переключитесь на бета-канал, чтобы раньше получать обновления и помогать развивать Vessel.",
         stable: "Стабильный",
         beta: "Бета",
       },
@@ -2805,13 +2807,13 @@ export const ru: TranslationResources = {
         label: "Обновления приложения",
         readyToInstall: "Версия {{version}} готова к установке",
         downloadTitle: "Загрузить обновление настольного приложения",
-        downloadMessage: "Это загрузит и установит обновление Paseo на этом компьютере.",
+        downloadMessage: "Это загрузит и установит обновление Vessel на этом компьютере.",
         downloadConfirm: "Загрузить и установить",
         download: "Загрузить",
         downloadTo: "Загрузить {{version}}",
         downloading: "Загрузка...",
         installTitle: "Установить обновление настольного приложения",
-        installMessage: "Это обновит Paseo на этом компьютере.",
+        installMessage: "Это обновит Vessel на этом компьютере.",
         installConfirm: "Установить обновление",
         update: "Обновить",
         updateTo: "Обновить до {{version}}",
@@ -2987,7 +2989,7 @@ export const ru: TranslationResources = {
       commandLine: {
         title: "Командная строка",
         description: "Управляйте агентами и автоматизируйте их работу из терминала",
-        accessibilityLabel: "Установить Paseo CLI",
+        accessibilityLabel: "Установить Vessel CLI",
       },
     },
     permissions: {
@@ -3087,17 +3089,17 @@ export const ru: TranslationResources = {
       },
       skills: {
         sectionTitle: "Навыки",
-        title: "Навыки Paseo",
+        title: "Навыки Vessel",
         description: "Установить встроенные навыки справки, плагинов и оркестрации",
         docs: "Навыки",
         openDocs: "Открыть документацию по навыкам",
         unavailable: "Подключитесь к этому хосту, чтобы управлять навыками оркестрации",
         unsupported: "Обновите этот хост, чтобы управлять навыками оркестрации",
         updateAvailable: "Доступно обновление",
-        updateTitle: "Обновить навыки Paseo?",
-        uninstallTitle: "Удалить навыки Paseo?",
+        updateTitle: "Обновить навыки Vessel?",
+        uninstallTitle: "Удалить навыки Vessel?",
         uninstallMessage:
-          "Удаляет все навыки оркестрации Paseo из ~/.agents, ~/.claude, ~/.codex и ~/.gemini/config на этом хосте.",
+          "Удаляет все навыки оркестрации Vessel из ~/.agents, ~/.claude, ~/.codex и ~/.gemini/config на этом хосте.",
         choose: "Выбрать навыки",
         chooseAll: "Все навыки",
         chooseAllHint: "Устанавливать все встроенные навыки, включая добавленные позже.",
@@ -3134,10 +3136,10 @@ export const ru: TranslationResources = {
         title: "Оркестрация",
         unavailable: "Подключитесь к этому хосту, чтобы управлять оркестрацией.",
         enableTools: {
-          title: "Включить инструменты Paseo",
+          title: "Включить инструменты Vessel",
           hint: "Агенты смогут управлять worktree, агентами и расписаниями.",
-          accessibilityLabel: "Добавить инструменты Paseo",
-          updateFailed: "Не удалось обновить инструменты Paseo.",
+          accessibilityLabel: "Добавить инструменты Vessel",
+          updateFailed: "Не удалось обновить инструменты Vessel.",
         },
         systemPrompt: {
           title: "Системный промпт",
@@ -3286,10 +3288,10 @@ export const ru: TranslationResources = {
             "Этот хост не подключён. Дождитесь его появления в сети перед перезапуском.",
           offlineTitle: "Хост не в сети",
           offlineMessage:
-            "Этот хост не в сети. Paseo переподключится автоматически. Дождитесь подключения перед перезапуском.",
+            "Этот хост не в сети. Vessel переподключится автоматически. Дождитесь подключения перед перезапуском.",
           requestFailedTitle: "Ошибка",
           requestFailedMessage:
-            "Не удалось отправить запрос на перезапуск. Paseo переподключается автоматически. Повторите попытку, когда хост появится в сети.",
+            "Не удалось отправить запрос на перезапуск. Vessel переподключается автоматически. Повторите попытку, когда хост появится в сети.",
           closeTerminals: "Перезапустить и закрыть терминалы",
           closeTerminalsHint: "Перезапускает демон и закрывает все терминалы на этом хосте.",
           closeTerminalsConfirmMessage:
@@ -3298,7 +3300,7 @@ export const ru: TranslationResources = {
         },
         update: {
           desktopManagedHint:
-            "Этот демон управляется Paseo Desktop. Обновите Paseo Desktop на хосте.",
+            "Этот демон управляется Vessel Desktop. Обновите Vessel Desktop на хосте.",
           title: "Обновить демон",
           hint: "Обновить демон до последней версии и перезапустить его",
           confirm: "Обновить",
@@ -3499,7 +3501,7 @@ export const ru: TranslationResources = {
         newScript: "Новый скрипт",
         editScript: "Изменить {{name}}",
         runAsService: "Запускать как сервис",
-        serviceHint: "Paseo управляет процессом и назначает порт через переменную $PASEO_PORT.",
+        serviceHint: "Vessel управляет процессом и назначает порт через переменную $PASEO_PORT.",
         actions: {
           add: "Добавить скрипт",
           edit: "Редактировать",
@@ -3508,7 +3510,7 @@ export const ru: TranslationResources = {
       },
       metadata: {
         title: "Генерация метаданных",
-        info: "Инструкции для этого проекта, добавляемые в промпты ИИ, с помощью которых Paseo генерирует метаданные. Используйте их, чтобы соблюдать принятые в команде правила именования веток, оформления коммитов и формата PR.",
+        info: "Инструкции для этого проекта, добавляемые в промпты ИИ, с помощью которых Vessel генерирует метаданные. Используйте их, чтобы соблюдать принятые в команде правила именования веток, оформления коммитов и формата PR.",
         branchName: "Названия веток",
         branchNamePlaceholder:
           "Добавляйте к веткам префиксы feat/ или fix/, а к личным веткам — mb/",

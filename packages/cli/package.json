@@ -1,12 +1,13 @@
 {
   "name": "@getpaseo/cli",
   "version": "0.18.1",
-  "description": "Paseo CLI - control your AI coding agents from the command line",
+  "description": "Vessel CLI - control your AI coding agents from the command line",
   "license": "Apache-2.0",
   "bin": {
-    "paseo": "bin/paseo"
+    "vessel-app": "bin/paseo"
   },
   "files": [
+    "NOTICE",
     "bin",
     "dist",
     "!dist/**/*.map"

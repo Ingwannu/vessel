@@ -36,7 +36,7 @@ describe("daemonLaunchEnvironment AppImage sanitization", () => {
       expect(result.LD_LIBRARY_PATH).toBe("/opt/lib");
       expect(result.XDG_DATA_DIRS).toBe("/usr/local/share");
       expect("GSETTINGS_SCHEMA_DIR" in result).toBe(false);
-      expect(result.PASEO_HOME).toBe("/home/user/.paseo");
+      expect(result.VESSEL_APP_HOME).toBe("/home/user/.paseo");
       if (mode === "managed") {
         expect(result.PASEO_DESKTOP_MANAGED).toBe("1");
         expect(result.PASEO_LOG_LEVEL).toBeUndefined();

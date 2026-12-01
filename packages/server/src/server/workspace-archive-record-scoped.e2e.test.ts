@@ -84,7 +84,7 @@ async function runCli(args: string[], cwd: string): Promise<string> {
         ...Object.fromEntries(
           Object.entries(process.env).filter(([key]) => !key.startsWith("PASEO_")),
         ),
-        PASEO_HOME: ctx.daemon.paseoHome,
+        VESSEL_APP_HOME: ctx.daemon.paseoHome,
       },
       timeout: 20000,
     },
@@ -291,7 +291,7 @@ test("a local checkout rejects a base change without creating worktree metadata"
   const id = await createLocalWorkspace(repo, "Local");
   await expect(
     ctx.client.setWorkspaceBaseBranch({ workspaceId: id, baseRef: "refs/heads/main" }),
-  ).rejects.toThrow("not a Paseo worktree");
+  ).rejects.toThrow("not a Vessel worktree");
   expect(await readPaseoWorktreeMetadata(repo)).toBeNull();
 });
 

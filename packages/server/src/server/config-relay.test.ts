@@ -21,8 +21,22 @@ describe("daemon relay config", () => {
     await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
   });
 
-  test("preserves implicit relay-on for a legacy config without enabled", async () => {
+  test("keeps the relay off for a config without enabled", async () => {
     const home = await createPaseoHome({ version: 1, daemon: { relay: {} } });
+    expect(loadConfig(home, { env: {} }).relayEnabled).toBe(false);
+  });
+
+  test("never enables the relay without a configured endpoint", async () => {
+    const home = await createPaseoHome({ version: 1, daemon: { relay: { enabled: true } } });
+    expect(loadConfig(home, { env: {} }).relayEnabled).toBe(false);
+    expect(loadConfig(home, { env: { PASEO_RELAY_ENABLED: "true" } }).relayEnabled).toBe(false);
+  });
+
+  test("enables a user-configured relay endpoint", async () => {
+    const home = await createPaseoHome({
+      version: 1,
+      daemon: { relay: { enabled: true, endpoint: "relay.example.com:443" } },
+    });
     expect(loadConfig(home, { env: {} }).relayEnabled).toBe(true);
   });
 
@@ -54,7 +68,7 @@ describe("daemon relay config", () => {
     expect(reloaded.relayEnabled).toBe(false);
   });
 
-  test("legacy configs retain relay-on compatibility when enabled remains absent", async () => {
+  test("configs without enabled keep the relay off after a reload", async () => {
     const home = await createPaseoHome({ version: 1, daemon: { relay: {} } });
     const startup = loadConfig(home, { env: {} });
     const reloaded = resolveConfigFromPersisted(
@@ -66,13 +80,13 @@ describe("daemon relay config", () => {
       },
     );
 
-    expect(reloaded.relayEnabled).toBe(true);
+    expect(reloaded.relayEnabled).toBe(false);
   });
 
   test("marks environment relay overrides immutable", async () => {
     const home = await createPaseoHome({
       version: 1,
-      daemon: { relay: { enabled: false } },
+      daemon: { relay: { enabled: false, endpoint: "relay.example.com:443" } },
     });
     const config = loadConfig(home, { env: { PASEO_RELAY_ENABLED: "true" } });
     expect(config.relayEnabled).toBe(true);
@@ -276,7 +290,7 @@ describe("daemon worktree root config", () => {
     await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
   });
 
-  test("resolves relative worktrees.root against PASEO_HOME", async () => {
+  test("resolves relative worktrees.root against VESSEL_APP_HOME", async () => {
     const home = await createPaseoHome({
       version: 1,
       worktrees: { root: "custom-worktrees" },

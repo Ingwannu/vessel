@@ -1,15 +1,18 @@
 npmRebuild: false
-appId: sh.paseo.desktop
-productName: Paseo
-executableName: Paseo
+# Vessel identity: own appId, executable and scheme so it installs beside a real Paseo
+# (docs/vessel/adr-0001).
+appId: net.teamwicked.vessel.app
+productName: Vessel
+executableName: vessel-app
 protocols:
-  - name: Paseo agent link
+  - name: Vessel agent link
     schemes:
-      - paseo
+      - vessel-app
 afterPack: ./scripts/after-pack.js
 afterSign: ./scripts/after-sign.js
 directories:
   output: release
+copyright: "Copyright © 2026 Ingwannu. Based on Paseo, Copyright © 2025-present Mohamed Boudra (Apache-2.0)."
 files:
   - dist/**/*
   - "!**/*.map"
@@ -35,22 +38,33 @@ extraResources:
     to: app-dist
   - from: assets/editor-targets
     to: editor-target-icons
+  # Apache-2.0 attribution for the Paseo origin travels with every desktop package.
+  - from: ../../LICENSE
+    to: LICENSE
+  - from: ../../NOTICE
+    to: NOTICE
+# Vessel: updates come from the GitHub Releases of the public Vessel repository, which
+# .github/workflows/desktop-release.yml publishes (docs/vessel/adr-0002-publish-and-updates.md).
 publish:
   provider: github
-  owner: getpaseo
-  repo: paseo
+  owner: Ingwannu
+  repo: vessel
 mac:
-  artifactName: "Paseo-${version}-${arch}.${ext}"
+  artifactName: "${productName}-${version}-${arch}.${ext}"
   minimumSystemVersion: "13.0.0"
   category: public.app-category.developer-tools
   icon: assets/icon.icns
-  hardenedRuntime: true
-  notarize: true
+  # Vessel has no Apple Developer ID yet: ad-hoc signature, no notarization. The hardened runtime
+  # stays off because its library validation refuses ad-hoc signed frameworks at launch. Squirrel.Mac
+  # cannot install an ad-hoc signed update, so macOS users install updates by hand (ADR 0002).
+  identity: "-"
+  hardenedRuntime: false
+  notarize: false
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.inherit.plist
   extraResources:
-    - from: bin/paseo
-      to: bin/paseo
+    - from: bin/vessel-app
+      to: bin/vessel-app
     - from: assets/icon.png
       to: icon.png
   target:
@@ -59,12 +73,12 @@ mac:
 linux:
   category: Development
   icon: assets
-  artifactName: "Paseo-${version}-${arch}.${ext}"
-  maintainer: "Mohamed Boudra <hello@moboudra.com>"
-  vendor: "Paseo"
+  artifactName: "${productName}-${version}-${arch}.${ext}"
+  maintainer: "Ingwannu"
+  vendor: "Vessel"
   extraResources:
-    - from: bin/paseo
-      to: bin/paseo
+    - from: bin/vessel-app
+      to: bin/vessel-app
     - from: assets/icon.png
       to: icon.png
   target:
@@ -73,24 +87,27 @@ linux:
     - rpm
     - tar.gz
 deb:
+  # Vessel: the default package name follows productName and could clash with a Rust Vessel package.
+  packageName: vessel-app
   afterInstall: scripts/linux-sandbox/after-install.tpl
 rpm:
+  packageName: vessel-app
   afterInstall: scripts/linux-sandbox/after-install.tpl
 appImage:
   # A nonempty argument list replaces builder's hardcoded --no-sandbox default.
-  executableArgs: ["--class=Paseo"]
+  executableArgs: ["--class=vessel-app"]
   # Keep the AppImage filename stable across versions (no ${version}) so
   # electron-updater overwrites the file in place instead of renaming it to a new
   # versioned path. A rename orphans the old binary, breaks desktop shortcuts, and
-  # dangles the ~/.local/bin/paseo CLI symlink, which points at $APPIMAGE. The
+  # dangles the ~/.local/bin/vessel-app CLI symlink, which points at $APPIMAGE. The
   # version stays discoverable via the release tag and the in-app version.
-  artifactName: "Paseo-${arch}.${ext}"
+  artifactName: "${productName}-${arch}.${ext}"
 win:
-  artifactName: "Paseo-Setup-${version}-${arch}.${ext}"
+  artifactName: "${productName}-Setup-${version}-${arch}.${ext}"
   icon: assets/icon.ico
   extraResources:
-    - from: bin/paseo.cmd
-      to: bin/paseo.cmd
+    - from: bin/vessel-app.cmd
+      to: bin/vessel-app.cmd
   target:
     - target: nsis
       arch:

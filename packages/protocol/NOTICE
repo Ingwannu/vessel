@@ -1,0 +1,27 @@
+Vessel
+Copyright 2026 Ingwannu
+
+This product is based on Paseo (https://github.com/getpaseo/paseo),
+Copyright (c) 2025-present Mohamed Boudra, licensed under the Apache
+License, Version 2.0. The license text is in the LICENSE file that
+accompanies this NOTICE.
+
+Modifications by Vessel
+-----------------------
+Vessel modified files of Paseo v0.18.1: the product name and other text
+shown to users, icons and marks, the data directory, default network
+port, deep-link scheme, application identifiers, command name, default
+remote services and update channel, and the packaging. The changed
+areas are listed in docs/vessel/FORK-CHANGES.md in the Vessel source
+repository, and every modified file can be listed by comparing it with
+the Paseo v0.18.1 release tag. These modifications are
+Copyright 2026 Ingwannu and are licensed under the Apache License,
+Version 2.0.
+
+Vessel is not affiliated with or endorsed by the Paseo project. The
+name "Paseo" appears in Vessel only to credit the origin of the software
+and in internal identifiers inherited from it.
+
+Third-party components incorporated into Paseo and Vessel remain
+licensed under the licenses provided by their respective copyright
+holders.

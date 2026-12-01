@@ -207,9 +207,9 @@ async function backupArtifacts(targets: TestSkillTargets): Promise<string[][]> {
         return [
           ...parentEntries.filter(
             (entry) =>
-              entry !== path.basename(dir) && !entry.startsWith(".paseo-skills-recovered-"),
+              entry !== path.basename(dir) && !entry.startsWith(".vessel-app-skills-recovered-"),
           ),
-          ...rootEntries.filter((entry) => entry.startsWith(".paseo-skills-transaction-")),
+          ...rootEntries.filter((entry) => entry.startsWith(".vessel-app-skills-transaction-")),
         ].sort();
       },
     ),
@@ -220,7 +220,7 @@ async function waitForTransactionDirectory(parent: string): Promise<void> {
   const events = watch(parent);
   try {
     for await (const event of events) {
-      if (event.filename?.startsWith(".paseo-skills-transaction-")) return;
+      if (event.filename?.startsWith(".vessel-app-skills-transaction-")) return;
     }
   } finally {
     await events.return?.();
@@ -642,7 +642,7 @@ describe("skills controller", () => {
       { kind: "delete", name: "paseo-loop" },
     ]);
     const codexStage = (await readdir(harness.targets.codexDir)).find((entry) =>
-      entry.startsWith(".paseo-skills-transaction-"),
+      entry.startsWith(".vessel-app-skills-transaction-"),
     );
     expect(codexStage).toBeDefined();
     await rm(path.join(harness.targets.codexDir, codexStage!, "paseo-loop"), {
@@ -681,7 +681,7 @@ describe("skills controller", () => {
 
     expect(await readFile(live, "utf8")).toBe("external replacement");
     const recovered = (await readdir(harness.targets.codexDir)).find((entry) =>
-      entry.startsWith(".paseo-skills-recovered-"),
+      entry.startsWith(".vessel-app-skills-recovered-"),
     );
     expect(recovered).toBeDefined();
     expect(
@@ -720,7 +720,7 @@ describe("skills controller", () => {
     expect(await readFile(path.join(live, "SKILL.md"), "utf8")).toBe("external skill");
     expect(await readFile(path.join(live, "notes", "mine.md"), "utf8")).toBe("external notes");
     const recovered = (await readdir(harness.targets.codexDir)).find((entry) =>
-      entry.startsWith(".paseo-skills-recovered-paseo-loop-"),
+      entry.startsWith(".vessel-app-skills-recovered-paseo-loop-"),
     );
     expect(recovered).toBeDefined();
     expect(
@@ -758,7 +758,7 @@ describe("skills controller", () => {
     expect(await readFile(replacedAdd, "utf8")).toBe("external add replacement");
     const recoveryParent = path.dirname(harness.targets.agentsDir);
     const recovered = (await readdir(recoveryParent)).find((entry) =>
-      entry.startsWith(".paseo-skills-recovered-paseo-"),
+      entry.startsWith(".vessel-app-skills-recovered-paseo-"),
     );
     expect(recovered).toBeDefined();
     expect(await readFile(path.join(recoveryParent, recovered!, "notes", "mine.md"), "utf8")).toBe(
@@ -788,7 +788,7 @@ describe("skills controller", () => {
     ]);
     const transactionParent = path.dirname(harness.targets.agentsDir);
     const transactionName = (await readdir(transactionParent)).find((entry) =>
-      entry.startsWith(".paseo-skills-transaction-"),
+      entry.startsWith(".vessel-app-skills-transaction-"),
     );
     expect(transactionName).toBeDefined();
     const transactionDir = path.join(transactionParent, transactionName!);
@@ -802,7 +802,7 @@ describe("skills controller", () => {
     const backup = path.join(transactionDir, entry!.backupPath!);
     const recovered = path.join(
       transactionParent,
-      `.paseo-skills-recovered-paseo-${transactionName!.replace(".paseo-skills-transaction-", "")}`,
+      `.vessel-app-skills-recovered-paseo-${transactionName!.replace(".vessel-app-skills-transaction-", "")}`,
     );
     await rm(entry!.livePath, { recursive: true, force: true });
     await writeFile(entry!.livePath, "external replacement");
@@ -837,7 +837,7 @@ describe("skills controller", () => {
 
     expect(await readFile(path.join(live, "external.md"), "utf8")).toBe("external directory");
     const recovered = (await readdir(path.dirname(harness.targets.agentsDir))).find((entry) =>
-      entry.startsWith(".paseo-skills-recovered-paseo-"),
+      entry.startsWith(".vessel-app-skills-recovered-paseo-"),
     );
     expect(recovered).toBeDefined();
     expect(
@@ -1075,7 +1075,7 @@ describe("skills controller", () => {
   it("does not delete an unrelated file that resembles transaction staging", async () => {
     const unrelated = path.join(
       path.dirname(harness.targets.agentsDir),
-      ".paseo-skills-transaction-my-notes",
+      ".vessel-app-skills-transaction-my-notes",
     );
     await mkdir(unrelated, { recursive: true });
     await writeFile(path.join(unrelated, "mine.md"), "keep me");
@@ -1188,24 +1188,26 @@ describe("skills controller", () => {
     ]);
   });
 
+  // Vessel: upstream uses the retired name paseo-chat here; Vessel manages no retired names, so a
+  // bundled skill that was not installed appears instead.
   it("asks again when another directory appears before the retry", async () => {
-    await harness.controller.install();
-    await writeUserFile(harness.targets, "paseo-chat", "SKILL.md", "retired but present");
+    await harness.controller.save({ mode: "custom", skills: ["paseo", "paseo-advisor"] });
+    await writeUserFile(harness.targets, "paseo-loop", "SKILL.md", "appeared later");
 
     const result = await harness.controller.save({
       mode: "custom",
       skills: ["paseo"],
-      confirmedRemovals: ["paseo-advisor", "paseo-loop"],
+      confirmedRemovals: ["paseo-advisor"],
     });
 
     expect(result.confirmationRequired).toEqual({
-      removals: ["paseo-advisor", "paseo-chat", "paseo-loop"],
+      removals: ["paseo-advisor", "paseo-loop"],
     });
     expect(await installedEverywhere(harness.targets)).toEqual([
-      ["paseo", "paseo-advisor", "paseo-chat", "paseo-loop"],
-      ["paseo", "paseo-advisor", "paseo-chat", "paseo-loop"],
-      ["paseo-chat"],
-      ["paseo", "paseo-advisor", "paseo-chat", "paseo-loop"],
+      ["paseo", "paseo-advisor", "paseo-loop"],
+      ["paseo", "paseo-advisor", "paseo-loop"],
+      ["paseo-loop"],
+      ["paseo", "paseo-advisor", "paseo-loop"],
     ]);
   });
 
@@ -1217,13 +1219,13 @@ describe("skills controller", () => {
     const transactionStarted = waitForTransactionDirectory(path.dirname(harness.targets.agentsDir));
     const save = harness.controller.save(selection);
     await transactionStarted;
-    await writeUserFile(harness.targets, "paseo-chat", "notes/mine.md", "hand written");
+    await writeUserFile(harness.targets, "paseo-loop", "notes/mine.md", "hand written");
 
     const result = await save;
 
-    expect(result.confirmationRequired).toEqual({ removals: ["paseo-chat"] });
+    expect(result.confirmationRequired).toEqual({ removals: ["paseo-loop"] });
     expect(result.selection).toEqual(selection);
-    expect(await readUserFile(harness.targets, "paseo-chat", "notes/mine.md")).toEqual([
+    expect(await readUserFile(harness.targets, "paseo-loop", "notes/mine.md")).toEqual([
       "hand written",
       "hand written",
       "hand written",
@@ -1343,7 +1345,7 @@ describe("skills controller", () => {
 
     const transactionDir = path.join(
       path.dirname(harness.targets.agentsDir),
-      ".paseo-skills-transaction-legacy-codex-index",
+      ".vessel-app-skills-transaction-legacy-codex-index",
     );
     const codexBackup = path.join(transactionDir, "backup", "2", "paseo");
     await mkdir(path.join(codexBackup, "notes"), { recursive: true });
@@ -1352,7 +1354,7 @@ describe("skills controller", () => {
       path.join(transactionDir, "transaction.json"),
       `${JSON.stringify(
         {
-          owner: "paseo-skills-transaction",
+          owner: "vessel-app-skills-transaction",
           version: 1,
           phase: "converging",
           previousSelection: previous,

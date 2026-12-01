@@ -11,8 +11,10 @@ function expandHomeDir(input: string): string {
   return input;
 }
 
+// Vessel: never read PASEO_HOME. A real Paseo exports it into every agent shell, so a Vessel
+// CLI or daemon started there would otherwise open Paseo's home (docs/vessel/adr-0001).
 export function resolvePaseoHome(env: NodeJS.ProcessEnv = process.env): string {
-  const raw = env.PASEO_HOME ?? "~/.paseo";
+  const raw = env.VESSEL_APP_HOME ?? "~/.vessel-app";
   const resolved = path.resolve(expandHomeDir(raw));
   return resolved;
 }

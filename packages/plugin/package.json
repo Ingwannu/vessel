@@ -1,9 +1,10 @@
 {
   "name": "@getpaseo/plugin",
   "version": "0.18.1",
-  "description": "Paseo plugin SDK package",
+  "description": "Vessel plugin SDK package",
   "license": "Apache-2.0",
   "files": [
+    "NOTICE",
     "dist",
     "!dist/**/*.map"
   ],

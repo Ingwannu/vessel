@@ -157,11 +157,12 @@ describe("getSkillsStatus", () => {
     ]);
   });
 
-  it("reports legacy skill directories left on disk as installed", async () => {
+  // Vessel: retired upstream names such as paseo-chat belong to a real Paseo and are never managed.
+  it("ignores a real Paseo's retired skill folders", async () => {
     await writeCurrentBundle(sandbox.targets.sourceDir);
     await writeOnDiskSkill(sandbox.targets.agentsDir, "paseo-chat", { "SKILL.md": "chat-old" });
 
-    expect((await getSkillsStatus(sandbox.targets, ALL_SKILLS)).installed).toEqual(["paseo-chat"]);
+    expect((await getSkillsStatus(sandbox.targets, ALL_SKILLS)).installed).toEqual([]);
   });
 
   it("returns not-installed when only user-personal skill dirs exist (the live bug)", async () => {
@@ -295,7 +296,7 @@ describe("getSkillsStatus", () => {
     expect(status.ops).toEqual([{ kind: "add", name: "paseo-loop" }]);
   });
 
-  it("returns drift with a delete op for a legacy skill name still on disk", async () => {
+  it("plans no delete for a real Paseo's retired skill folder", async () => {
     await writeCurrentBundle(sandbox.targets.sourceDir);
     await writeOnDiskSkillToAllTargets(sandbox.targets, "paseo", { "SKILL.md": "paseo-v1" });
     await writeOnDiskSkillToAllTargets(sandbox.targets, "paseo-loop", { "SKILL.md": "loop-v1" });
@@ -303,25 +304,29 @@ describe("getSkillsStatus", () => {
 
     const status = await getSkillsStatus(sandbox.targets, ALL_SKILLS);
 
-    expect(status.state).toBe("drift");
-    expect(status.ops).toEqual([{ kind: "delete", name: "paseo-chat" }]);
+    expect(status.state).toBe("up-to-date");
+    expect(status.ops).toEqual([]);
   });
 
+  // Vessel: the delete comes from an unselected bundled skill; retired names are not managed.
   it("emits add + update + delete ops sorted by name when state is mixed", async () => {
     await writeCurrentBundle(sandbox.targets.sourceDir);
+    await writeBundleSkill(sandbox.targets.sourceDir, "paseo-advisor", {
+      "SKILL.md": "advisor-v1",
+    });
     await writeOnDiskSkill(sandbox.targets.agentsDir, "paseo", { "SKILL.md": "stale" });
     await writeOnDiskSkill(sandbox.targets.claudeDir, "paseo", { "SKILL.md": "paseo-v1" });
     await writeOnDiskSkill(sandbox.targets.codexDir, "paseo", { "SKILL.md": "paseo-v1" });
     await writeOnDiskSkill(sandbox.targets.antigravityDir, "paseo", { "SKILL.md": "paseo-v1" });
-    await writeOnDiskSkill(sandbox.targets.agentsDir, "paseo-chat", { "SKILL.md": "chat-old" });
+    await writeOnDiskSkill(sandbox.targets.agentsDir, "paseo-loop", { "SKILL.md": "loop-v1" });
 
-    const status = await getSkillsStatus(sandbox.targets, ALL_SKILLS);
+    const status = await getSkillsStatus(sandbox.targets, only("paseo", "paseo-advisor"));
 
     expect(status.state).toBe("drift");
     expect(status.ops).toEqual([
       { kind: "update", name: "paseo" },
-      { kind: "delete", name: "paseo-chat" },
-      { kind: "add", name: "paseo-loop" },
+      { kind: "add", name: "paseo-advisor" },
+      { kind: "delete", name: "paseo-loop" },
     ]);
   });
 });
@@ -444,7 +449,7 @@ describe("custom skill selection", () => {
     expect(await installedIn(sandbox.targets, "not-a-skill")).toEqual([false, false, false, false]);
   });
 
-  it("still deletes legacy skill names that are not selectable", async () => {
+  it("keeps a real Paseo's retired skill folders on install", async () => {
     await writeOnDiskSkillToAllTargets(sandbox.targets, "paseo-orchestrator", {
       "SKILL.md": "orchestrator-old",
     });
@@ -452,10 +457,10 @@ describe("custom skill selection", () => {
     await installSkills(sandbox.targets, only("paseo"));
 
     expect(await installedIn(sandbox.targets, "paseo-orchestrator")).toEqual([
-      false,
-      false,
-      false,
-      false,
+      true,
+      true,
+      true,
+      true,
     ]);
   });
 });
@@ -522,7 +527,7 @@ describe("installSkills / updateSkills", () => {
     await writeFiles(legacy, {
       ...managed,
       "notes/mine.md": "personal notes",
-      ".paseo-managed-files.json": JSON.stringify({ version: 1, files: hashes }),
+      ".vessel-app-managed-files.json": JSON.stringify({ version: 1, files: hashes }),
     });
     const status = await autoUpdateInstalledSkills(sandbox.targets, ALL_SKILLS);
     expect(status.state).toBe("up-to-date");
@@ -539,7 +544,7 @@ describe("installSkills / updateSkills", () => {
     const originalHash = createHash("sha256").update("paseo-v1").digest("hex");
     await writeOnDiskSkill(sandbox.targets.codexDir, "paseo", {
       "SKILL.md": "personalized skill",
-      ".paseo-managed-files.json": JSON.stringify({
+      ".vessel-app-managed-files.json": JSON.stringify({
         version: 1,
         files: { "SKILL.md": originalHash },
       }),
@@ -635,7 +640,7 @@ describe("installSkills / updateSkills", () => {
     ).toBe("paseo-v1");
   });
 
-  it("repairs missing and edited skills without deleting a legacy directory", async () => {
+  it("repairs missing and edited skills and keeps a real Paseo's retired folder", async () => {
     await writeCurrentBundle(sandbox.targets.sourceDir);
     await writeOnDiskSkill(sandbox.targets.agentsDir, "paseo", { "SKILL.md": "stale" });
     await writeOnDiskSkill(sandbox.targets.agentsDir, "paseo-chat", { "SKILL.md": "chat-old" });
@@ -645,10 +650,10 @@ describe("installSkills / updateSkills", () => {
     const status = await updateSkills(sandbox.targets, ALL_SKILLS);
 
     expect(status).toEqual({
-      state: "drift",
-      ops: [{ kind: "delete", name: "paseo-chat" }],
+      state: "up-to-date",
+      ops: [],
       available: ["paseo", "paseo-loop"],
-      installed: ["paseo", "paseo-chat", "paseo-loop"],
+      installed: ["paseo", "paseo-loop"],
     });
     expect(
       await fs.readFile(path.join(sandbox.targets.agentsDir, "paseo", "SKILL.md"), "utf-8"),
@@ -855,7 +860,7 @@ describe("uninstallSkills", () => {
     expect(status.state).toBe("not-installed");
   });
 
-  it("cleans up legacy skill names that linger in agents, claude, codex, and antigravity", async () => {
+  it("keeps a real Paseo's retired skill folders on uninstall", async () => {
     await writeCurrentBundle(sandbox.targets.sourceDir);
     for (const dir of [
       sandbox.targets.agentsDir,
@@ -869,6 +874,6 @@ describe("uninstallSkills", () => {
     const status = await uninstallSkills(sandbox.targets, ALL_SKILLS);
 
     expect(status.state).toBe("not-installed");
-    expect(await installedIn(sandbox.targets, "paseo-chat")).toEqual([false, false, false, false]);
+    expect(await installedIn(sandbox.targets, "paseo-chat")).toEqual([true, true, true, true]);
   });
 });

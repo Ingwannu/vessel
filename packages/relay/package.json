@@ -1,9 +1,10 @@
 {
   "name": "@getpaseo/relay",
   "version": "0.18.1",
-  "description": "Paseo relay for bridging daemon and client connections",
+  "description": "Vessel relay for bridging daemon and client connections",
   "license": "Apache-2.0",
   "files": [
+    "NOTICE",
     "dist",
     "!dist/**/*.map"
   ],

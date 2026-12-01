@@ -4,7 +4,7 @@ set -euo pipefail
 IMAGE_HOME="/home/paseo"
 
 : "${HOME:=$IMAGE_HOME}"
-: "${PASEO_HOME:=${HOME}/.paseo}"
+: "${VESSEL_APP_HOME:=${HOME}/.paseo}"
 : "${PASEO_LISTEN:=0.0.0.0:6767}"
 : "${PASEO_WEB_UI_ENABLED:=true}"
 : "${PASEO_LOG_LEVEL:=info}"
@@ -17,7 +17,7 @@ IMAGE_HOME="/home/paseo"
 : "${XDG_CACHE_HOME:=${HOME}/.cache}"
 
 export HOME
-export PASEO_HOME
+export VESSEL_APP_HOME
 export PASEO_LISTEN
 export PASEO_WEB_UI_ENABLED
 export PASEO_LOG_LEVEL
@@ -42,7 +42,7 @@ ensure_dir() {
 }
 
 ensure_dir "$HOME"
-ensure_dir "$PASEO_HOME"
+ensure_dir "$VESSEL_APP_HOME"
 ensure_dir "$CLAUDE_CONFIG_DIR"
 ensure_dir "$CODEX_HOME"
 ensure_dir "$XDG_CONFIG_HOME"

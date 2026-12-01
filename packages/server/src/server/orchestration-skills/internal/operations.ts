@@ -46,12 +46,9 @@ export interface SkillTargets {
 
 // Names the bundle used to ship. They are never selectable, but every scan still
 // covers them so an older install's copies get cleaned up.
-export const LEGACY_SKILL_NAMES = [
-  "paseo-chat",
-  "paseo-epic",
-  "paseo-orchestrate",
-  "paseo-orchestrator",
-] as const;
+// Vessel: empty. Upstream lists paseo-chat, paseo-epic, paseo-orchestrate and paseo-orchestrator,
+// which belong to a real Paseo; Vessel never shipped them and must not delete them.
+export const LEGACY_SKILL_NAMES: readonly string[] = [];
 
 type SkillFiles = Map<string, string>;
 type TargetSkills = Map<string, SkillFiles>;

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { GitHubIcon } from "@/components/icons/github-icon";
 import { DiscordIcon } from "@/components/icons/discord-icon";
 import { openExternalUrl } from "@/utils/open-external-url";
+import { VESSEL_HAS_DISCORD } from "@/constants/vessel";
 
 const renderGitHubIcon = (color: string) => <GitHubIcon color={color} size={14} />;
 const renderDiscordIcon = (color: string) => <DiscordIcon color={color} size={14} />;
@@ -41,14 +42,16 @@ export function CommunityLinks() {
       >
         Sponsor
       </Button>
-      <Button
-        variant="ghost"
-        leftIcon={renderDiscordIcon}
-        onPress={handleOpenDiscord}
-        testID="community-links-discord"
-      >
-        Community
-      </Button>
+      {VESSEL_HAS_DISCORD ? (
+        <Button
+          variant="ghost"
+          leftIcon={renderDiscordIcon}
+          onPress={handleOpenDiscord}
+          testID="community-links-discord"
+        >
+          Community
+        </Button>
+      ) : null}
     </View>
   );
 }

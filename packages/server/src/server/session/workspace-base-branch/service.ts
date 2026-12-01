@@ -44,7 +44,7 @@ export function createWorkspaceBaseBranchService(deps: Dependencies) {
     });
     if (!facts.isGit) throw new Error("Workspace is not a Git checkout");
     if (!facts.paseoWorktree.isPaseoOwnedWorktree)
-      throw new Error("Workspace is not a Paseo worktree");
+      throw new Error("Workspace is not a Vessel worktree");
     const root = resolve(facts.worktreeRoot);
     return withCheckoutLock(root, async () => {
       const current = await deps.workspaceRegistry.get(input.workspaceId);

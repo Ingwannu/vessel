@@ -862,7 +862,7 @@ test("a reopen that a plugin's Paseo tool name fails is retried, keeps the runni
     await writePluginSource(h, "tools-test", paseoNameClashSource);
     await h.client.reloadPlugin("tools-test");
     const manager = h.daemon.daemon.agentManager;
-    const collision = /list_agents from plugin tools-test collides with Paseo tool/;
+    const collision = /list_agents from plugin tools-test collides with Vessel tool/;
     await expect(manager.reloadStalePluginSession(a.id)).rejects.toThrow(collision);
     await expect(manager.reloadStalePluginSession(a.id)).rejects.toThrow(collision);
     expect(h.launches).toHaveLength(1);
@@ -1632,7 +1632,7 @@ test.each([
     saved: false,
     name: "paseo",
     other: false,
-    error: /paseo.*plugin tools-test.*Paseo internal MCP server/,
+    error: /paseo.*plugin tools-test.*Vessel internal MCP server/,
   },
   {
     target: "another plugin with identical config",

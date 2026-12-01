@@ -38,7 +38,7 @@ echo "  Paseo Desktop Dev"
 echo "══════════════════════════════════════════════════════"
 echo "  Metro:      ${EXPO_DEV_URL}"
 echo "  Daemon:     ${PASEO_LISTEN}"
-echo "  Home:       ${PASEO_HOME}"
+echo "  Home:       ${VESSEL_APP_HOME}"
 echo "  userData:   ${PASEO_ELECTRON_USER_DATA_DIR}"
 echo "══════════════════════════════════════════════════════"
 

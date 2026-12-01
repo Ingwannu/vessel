@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { SidebarCalloutDescriptionText } from "@/components/sidebar-callout";
 import { getIsElectronMac } from "@/constants/platform";
+import { VESSEL_RELEASES_URL } from "@/constants/vessel";
 import { useSidebarCallouts } from "@/contexts/sidebar-callout-context";
 import {
   buildMacAppleSiliconDownloadUrl,
@@ -11,7 +12,7 @@ import {
 import { useStableEvent } from "@/hooks/use-stable-event";
 import { openExternalUrl } from "@/utils/open-external-url";
 
-const FALLBACK_DOWNLOAD_URL = "https://paseo.sh/download";
+const FALLBACK_DOWNLOAD_URL = `${VESSEL_RELEASES_URL}/latest`;
 
 function RosettaCalloutDescription({ t }: { t: ReturnType<typeof useTranslation>["t"] }) {
   return (

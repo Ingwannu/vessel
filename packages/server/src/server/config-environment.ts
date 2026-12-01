@@ -86,10 +86,10 @@ export function daemonLaunchEnvironment(input: {
   if (input.mode === "managed") {
     for (const key of DAEMON_SETTING_ENV_KEYS) delete env[key];
   }
-  delete env.PASEO_HOST;
+  delete env.VESSEL_APP_HOST;
   delete env.PASEO_DESKTOP_MANAGED;
   stripAppImageRuntimeEnv(env, { platform: input.platform });
-  env.PASEO_HOME = input.home;
+  env.VESSEL_APP_HOME = input.home;
   if (input.desktopManaged) env.PASEO_DESKTOP_MANAGED = "1";
   return env;
 }

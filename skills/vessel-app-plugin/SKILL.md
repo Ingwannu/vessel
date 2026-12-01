@@ -1,5 +1,5 @@
 ---
-name: paseo-plugin
+name: vessel-app-plugin
 description: Build and manage trusted Paseo plugins. Use when the user asks to create, edit, install, reload, enable, disable, remove, publish, or troubleshoot a Paseo plugin, or to add a plugin contribution such as a screen, sidebar item, sidebar view, workspace row badge, workspace, agent, or file panel, Command Center item, slash command, header button, composer pill, composer control, attachment source, New workspace field, settings screen, theme, timeline item, lifecycle hook, system prompt instructions, agent tools, MCP servers, agent provider, usage source, worktree manager, plugin RPC or subscription, or Paseo SDK calls from plugin code.
 ---
 
@@ -86,7 +86,7 @@ Do not write `server.on` or `server.before`. They are deprecated aliases. When y
 Use an absolute path on the daemon machine. `init` writes files but does not install packages.
 
 ```bash
-paseo plugin init /absolute/path/to/my-plugin
+vessel-app plugin init /absolute/path/to/my-plugin
 cd /absolute/path/to/my-plugin
 npm install
 ```
@@ -343,7 +343,7 @@ Paseo places each control inline when the composer has room, and in the overflow
 
 ## Add daemon-side behavior
 
-Define one Zod contract in `shared/`, handle it in `index.server.ts`, and call it from client code with `useRpc()`. `paseo plugin init` generates this RPC with the same files and export names:
+Define one Zod contract in `shared/`, handle it in `index.server.ts`, and call it from client code with `useRpc()`. `vessel-app plugin init` generates this RPC with the same files and export names:
 
 ```ts
 // shared/greeting.ts
@@ -466,7 +466,7 @@ When several connected hosts have the same plugin, Paseo shows its screens and s
 
 ### Check the global switch before you install
 
-1. Find the target daemon. For the local daemon, `paseo daemon status --json` reports its `home`. The configuration file is `<home>/config.json`.
+1. Find the target daemon. For the local daemon, `vessel-app daemon status --json` reports its `home`. The configuration file is `<home>/config.json`.
 2. Read the root `pluginsEnabled` field. A missing field means `false`. Do not infer the switch from the status of one plugin, because each plugin can also be disabled.
 3. If `pluginsEnabled` is `true`, continue.
 4. If it is `false` or missing, stop. Ask the user for permission before you change anything, and include this warning:
@@ -475,21 +475,21 @@ When several connected hosts have the same plugin, Paseo shows its screens and s
 
 5. If the user does not agree, stop.
 6. Set the root `pluginsEnabled` field to `true`, and keep the rest of `config.json`.
-7. Run `paseo reload --json` against that daemon.
+7. Run `vessel-app reload --json` against that daemon.
 8. Make sure that `appliedPaths` contains `pluginsEnabled`. If `appliedPaths` is empty, read the file again and make sure that the plugin catalog is enabled.
-9. After installation, run `paseo plugin ls` and make sure that the plugin reaches `running`.
+9. After installation, run `vessel-app plugin ls` and make sure that the plugin reaches `running`.
 
-To turn the switch off, set `pluginsEnabled` to `false`, run `paseo reload --json`, and make sure that the plugins report `disabled`.
+To turn the switch off, set `pluginsEnabled` to `false`, run `vessel-app reload --json`, and make sure that the plugins report `disabled`.
 
-If the daemon is remote, do not edit a local file. Edit the file on the daemon machine, or ask the user to use Settings > Plugins > Enable plugins. `paseo reload --host <url>` reloads the remote file but does not edit it.
+If the daemon is remote, do not edit a local file. Edit the file on the daemon machine, or ask the user to use Settings > Plugins > Enable plugins. `vessel-app reload --host <url>` reloads the remote file but does not edit it.
 
 ## Develop in a local folder
 
-Develop a plugin in a folder that you own and install that folder by path. Paseo runs the plugin from that folder, and `paseo plugin reload <id>` loads your edits.
+Develop a plugin in a folder that you own and install that folder by path. Paseo runs the plugin from that folder, and `vessel-app plugin reload <id>` loads your edits.
 
-Do not edit, build, or commit inside the installation of a Git, npm, or registry plugin. That folder is managed storage in the `plugins/` directory of the daemon home. `paseo plugin update` replaces it, and `paseo plugin remove` deletes it, with every edit and commit inside it.
+Do not edit, build, or commit inside the installation of a Git, npm, or registry plugin. That folder is managed storage in the `plugins/` directory of the daemon home. `vessel-app plugin update` replaces it, and `vessel-app plugin remove` deletes it, with every edit and commit inside it.
 
-Before you edit an installed plugin, run `paseo plugin ls <id>` and read the SOURCE column. A `git:`, `npm:`, or registry source such as `<registry host>/owner/slug` is a managed installation. The DIRECTORY column shows its managed folder.
+Before you edit an installed plugin, run `vessel-app plugin ls <id>` and read the SOURCE column. A `git:`, `npm:`, or registry source such as `<registry host>/owner/slug` is a managed installation. The DIRECTORY column shows its managed folder.
 
 To develop a plugin that is installed from Git, npm, or the registry:
 
@@ -497,10 +497,10 @@ To develop a plugin that is installed from Git, npm, or the registry:
 2. If SOURCE ends with `:<path>`, use that subfolder of the clone as the plugin folder.
 3. If the managed folder has edits or commits, move them into the plugin folder.
 4. In the plugin folder, install the dependencies and run the `build` commands from `paseo-plugin.json`. Paseo runs `build` only for managed installations.
-5. Ask the user before you remove the managed installation. `paseo plugin remove <id>` also deletes the saved settings of the plugin.
-6. Run `paseo plugin remove <id>`.
-7. Run `paseo plugin install /absolute/path/to/plugin-folder --id <id>` to keep the runtime ID.
-8. Edit the plugin folder. After each change, run its `build` commands if the change needs them, then run `paseo plugin reload <id>`.
+5. Ask the user before you remove the managed installation. `vessel-app plugin remove <id>` also deletes the saved settings of the plugin.
+6. Run `vessel-app plugin remove <id>`.
+7. Run `vessel-app plugin install /absolute/path/to/plugin-folder --id <id>` to keep the runtime ID.
+8. Edit the plugin folder. After each change, run its `build` commands if the change needs them, then run `vessel-app plugin reload <id>`.
 
 ## Install, reload, and debug
 
@@ -508,26 +508,26 @@ Typecheck the plugin before each install or reload:
 
 ```bash
 npm run typecheck
-paseo plugin install /absolute/path/to/plugin
-paseo plugin install /absolute/path/to/plugin --id another-runtime-id
-paseo plugin install acme/review
-paseo plugin install npm:@acme/paseo-review@1.2.0
-paseo plugin install github:owner/repository --ref main
-paseo plugin ls
-paseo plugin reload my-plugin
-paseo plugin logs my-plugin
-paseo plugin update my-plugin
-paseo plugin disable my-plugin
-paseo plugin enable my-plugin
-paseo plugin remove my-plugin
+vessel-app plugin install /absolute/path/to/plugin
+vessel-app plugin install /absolute/path/to/plugin --id another-runtime-id
+vessel-app plugin install acme/review
+vessel-app plugin install npm:@acme/paseo-review@1.2.0
+vessel-app plugin install github:owner/repository --ref main
+vessel-app plugin ls
+vessel-app plugin reload my-plugin
+vessel-app plugin logs my-plugin
+vessel-app plugin update my-plugin
+vessel-app plugin disable my-plugin
+vessel-app plugin enable my-plugin
+vessel-app plugin remove my-plugin
 ```
 
 - `install` and `add` are aliases. A bare `owner/slug` installs from the plugin registry.
 - Put `--host <url>` before a command to manage a daemon other than the CLI default.
-- Source edits need `paseo plugin reload <id>`. A change to the global switch needs `paseo reload`.
+- Source edits need `vessel-app plugin reload <id>`. A change to the global switch needs `vessel-app reload`.
 - Do not restart the daemon to load changes. A restart can stop the agent that does the work.
-- A failed reload stays failed. Read the load error in `paseo plugin ls` and the output in `paseo plugin logs <id>`, fix the source, typecheck, and reload again.
-- `paseo plugin logs <id>` shows the recent stdout and stderr of the subprocess, including initialization, handler, cleanup, and crash output. Settings > Plugins > Logs shows the same output.
+- A failed reload stays failed. Read the load error in `vessel-app plugin ls` and the output in `vessel-app plugin logs <id>`, fix the source, typecheck, and reload again.
+- `vessel-app plugin logs <id>` shows the recent stdout and stderr of the subprocess, including initialization, handler, cleanup, and crash output. Settings > Plugins > Logs shows the same output.
 - `remove` keeps a local folder and deletes a managed installation.
 - Most plugins do not need `build`. Declare it in `paseo-plugin.json` only when the plugin must install a dependency or generate files after acquisition. Paseo skips npm lifecycle scripts, so an npm plugin that generates files declares `build` too. Reference: CLI reference describes the format, and Publishing > Plugins with a build step describes the npm rules.
 
@@ -550,7 +550,7 @@ After each change:
 
 1. Run `npm run typecheck`.
 2. Install or reload the exact runtime ID.
-3. Run `paseo plugin ls` and make sure that the plugin is `running` with no error.
+3. Run `vessel-app plugin ls` and make sure that the plugin is `running` with no error.
 4. Find the contribution on the intended host. Open the Command Center with Cmd+K on macOS or Ctrl+K on Windows and Linux. Type `/` in the composer to see slash commands. For a sidebar view, select it in Settings > Sidebar.
 5. For timeline work, run an agent turn that produces the source item and watch it while it streams.
 6. For UI work, check a wide desktop window and a compact window, and switch to a dark theme.
@@ -563,9 +563,9 @@ If it fails, find the symptom:
 | A sidebar item is missing                                | The host, the `running` status, Settings > Sidebar, and whether the component throws. A `SidebarRow` with an unknown Lucide name throws.                         |
 | A sidebar view does not show                             | The user must select it in Settings > Sidebar. Installation does not select it.                                                                                  |
 | A client module is not available                         | Client bundles can import only `@getpaseo/plugin`, its `/client` and `/client/ui` entries, `react`, `react-native`, `@tanstack/react-query`, and `zod`.          |
-| An RPC rejects                                           | The input or output failed its Zod schema, or the handler threw. Read `paseo plugin logs <id>`.                                                                  |
-| A hook fails an operation                                | The handler threw, returned invalid data, or ran longer than 30 seconds. Read `paseo plugin logs <id>`.                                                          |
-| The UI shows old code                                    | The source changed without `paseo plugin reload <id>`.                                                                                                           |
+| An RPC rejects                                           | The input or output failed its Zod schema, or the handler threw. Read `vessel-app plugin logs <id>`.                                                             |
+| A hook fails an operation                                | The handler threw, returned invalid data, or ran longer than 30 seconds. Read `vessel-app plugin logs <id>`.                                                     |
+| The UI shows old code                                    | The source changed without `vessel-app plugin reload <id>`.                                                                                                      |
 | A timeline item shows "Plugin timeline item unavailable" | No renderer matches its `kind` and `version`, the renderer schema rejected `data`, or the plugin is not running on that host.                                    |
 | A transformer has no effect                              | `query.itemType` does not match the source item, the transform returned `undefined`, or it threw. The app console shows `[Plugins] Timeline transformer failed`. |
 | A slash command is not offered                           | Its name collides with a built-in or another plugin, its context is `agent` in a draft, or the composer has attachments.                                         |

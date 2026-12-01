@@ -196,7 +196,7 @@ export async function createAcpProviderConnection(
       input = ProviderInputSchema.parse(input);
       validateAdmission(input, { capabilities, sessions });
       if (input.type === "request.cancel") {
-        cancellable.get(input.requestId)?.abort(new Error("Paseo canceled the request"));
+        cancellable.get(input.requestId)?.abort(new Error("Vessel canceled the request"));
         return;
       }
       const admitted = input;
@@ -2364,10 +2364,10 @@ function ownConnectorStream(source: Stream): {
     async close(options?: { force?: boolean; timeoutMs?: number }) {
       if (!closing) {
         const closeWrite = options?.force
-          ? writer.abort(new Error("Paseo aborted the ACP connector"))
+          ? writer.abort(new Error("Vessel aborted the ACP connector"))
           : writer.close();
         closing = Promise.allSettled([
-          reader.cancel(new Error("Paseo closed the ACP connector")),
+          reader.cancel(new Error("Vessel closed the ACP connector")),
           closeWrite,
         ]).then((results) => {
           if (options?.timeoutMs === undefined) return undefined;

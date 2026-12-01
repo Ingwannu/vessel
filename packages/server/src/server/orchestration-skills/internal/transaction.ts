@@ -51,12 +51,14 @@ interface CapturedDirectory {
   backupPath: string | null;
 }
 
-const MANIFEST_OWNER = "paseo-skills-transaction";
+// Vessel: own transaction and manifest names. A real Paseo writes its transactions next to the same
+// skill roots; recovery must never pick those up (docs/vessel/FORK-CHANGES.md).
+const MANIFEST_OWNER = "vessel-app-skills-transaction";
 const MANIFEST_FILENAME = "transaction.json";
-const TRANSACTION_PREFIX = ".paseo-skills-transaction-";
-const RECOVERED_PREFIX = ".paseo-skills-recovered-";
+const TRANSACTION_PREFIX = ".vessel-app-skills-transaction-";
+const RECOVERED_PREFIX = ".vessel-app-skills-recovered-";
 const BACKUP_DIRNAME = "backup";
-const MANAGED_FILES_MANIFEST = ".paseo-managed-files.json";
+const MANAGED_FILES_MANIFEST = ".vessel-app-managed-files.json";
 
 async function isDirectory(target: string): Promise<boolean> {
   const info = await stat(target).catch(() => null);

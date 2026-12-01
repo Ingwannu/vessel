@@ -5,6 +5,10 @@ function parseJson(output) {
   return JSON.parse(output);
 }
 
+// Vessel: drafts have no tag yet, so they are found by title; desktop-release.yml creates them as
+// "Vessel <tag>".
+const RELEASE_TITLE_PREFIX = "Vessel";
+
 function isNotFoundError(error) {
   return String(error?.stderr ?? "").includes("HTTP 404");
 }
@@ -21,7 +25,7 @@ export function getGitHubRelease(repo, tag, execFileSync = nodeExecFileSync) {
     if (!isNotFoundError(error)) {
       throw error;
     }
-    const expectedName = `Paseo ${tag}`;
+    const expectedName = `${RELEASE_TITLE_PREFIX} ${tag}`;
     const output = execFileSync(
       "gh",
       [
@@ -81,7 +85,7 @@ if (isMainModule(import.meta.url)) {
     process.exitCode = 1;
   } else {
     if (cleanupDuplicates && release.draft === true) {
-      const expectedName = `Paseo ${tag}`;
+      const expectedName = `${RELEASE_TITLE_PREFIX} ${tag}`;
       const duplicateIds = nodeExecFileSync(
         "gh",
         [

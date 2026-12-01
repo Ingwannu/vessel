@@ -28,7 +28,7 @@ try {
   assert.strictEqual(configured.exitCode, 0, configured.stderr);
 
   console.log("Test 1: `paseo` runs blocking onboarding without implicit relay pairing");
-  const onboard = await $`PASEO_HOME=${paseoHome} PASEO_PAIRING_QR=0 npx paseo`.nothrow();
+  const onboard = await $`VESSEL_APP_HOME=${paseoHome} PASEO_PAIRING_QR=0 npx vessel-app`.nothrow();
 
   assert.strictEqual(
     onboard.exitCode,
@@ -46,9 +46,9 @@ try {
     "onboard output should include CLI quick reference",
   );
   assert(onboard.stdout.includes("paseo --help"), "onboard output should include --help shortcut");
-  assert(onboard.stdout.includes("paseo ls"), "onboard output should include ls shortcut");
+  assert(onboard.stdout.includes("vessel-app ls"), "onboard output should include ls shortcut");
   assert(
-    onboard.stdout.includes(`paseo run --home ${JSON.stringify(paseoHome)} "your prompt"`),
+    onboard.stdout.includes(`vessel-app run --home ${JSON.stringify(paseoHome)} "your prompt"`),
     "onboard output should include a run shortcut for the selected home",
   );
   assert(onboard.stdout.includes("paseo status"), "onboard output should include status shortcut");
@@ -58,18 +58,18 @@ try {
   );
 
   const status =
-    await $`PASEO_HOME=${paseoHome} npx paseo daemon status --home ${paseoHome}`.nothrow();
+    await $`VESSEL_APP_HOME=${paseoHome} npx vessel-app daemon status --home ${paseoHome}`.nothrow();
   assert.strictEqual(status.exitCode, 0, `daemon status should succeed: ${status.stderr}`);
   assert(status.stdout.includes("running"), "daemon should be running when onboarding exits");
   console.log("✓ onboarding keeps relay disabled and waits for daemon readiness\n");
 
   console.log("Test 2: --no-relay suppresses pairing for an already-running daemon");
   const enableRelay =
-    await $`PASEO_HOME=${paseoHome} npx paseo daemon pair --home ${paseoHome} --relay`.nothrow();
+    await $`VESSEL_APP_HOME=${paseoHome} npx vessel-app daemon pair --home ${paseoHome} --relay`.nothrow();
   assert.strictEqual(enableRelay.exitCode, 0, `relay enable should succeed: ${enableRelay.stderr}`);
   assert(enableRelay.stdout.includes("#offer="), "relay enable should produce a pairing offer");
 
-  const noRelayOnboard = await $`PASEO_HOME=${paseoHome} npx paseo --no-relay`.nothrow();
+  const noRelayOnboard = await $`VESSEL_APP_HOME=${paseoHome} npx vessel-app --no-relay`.nothrow();
   assert.strictEqual(
     noRelayOnboard.exitCode,
     0,
@@ -107,7 +107,7 @@ try {
   );
   console.log("✓ non-interactive run persisted voice disabled choices\n");
 } finally {
-  await $`PASEO_HOME=${paseoHome} npx paseo daemon stop --home ${paseoHome} --force`.nothrow();
+  await $`VESSEL_APP_HOME=${paseoHome} npx vessel-app daemon stop --home ${paseoHome} --force`.nothrow();
   await rm(paseoHome, { recursive: true, force: true });
 }
 

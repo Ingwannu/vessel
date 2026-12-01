@@ -30,7 +30,7 @@ RUN set -eux; \
 FROM ${NODE_IMAGE}
 
 ENV HOME=/home/paseo \
-    PASEO_HOME=/home/paseo/.paseo \
+    VESSEL_APP_HOME=/home/paseo/.paseo \
     PASEO_LISTEN=0.0.0.0:6767 \
     PASEO_WEB_UI_ENABLED=true \
     PASEO_LOG_FORMAT=json \
@@ -82,7 +82,7 @@ RUN set -eux; \
     fi; \
     mkdir -p \
       /workspace \
-      "$PASEO_HOME" \
+      "$VESSEL_APP_HOME" \
       "$CLAUDE_CONFIG_DIR" \
       "$CODEX_HOME" \
       "$XDG_CONFIG_HOME" \

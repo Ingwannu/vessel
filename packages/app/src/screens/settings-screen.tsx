@@ -443,6 +443,16 @@ function AboutSection({ appVersionText, isDesktopApp, diagnostics }: AboutSectio
           </View>
           <WhatsNewRow />
           {isDesktopApp ? <DesktopAppUpdateRow /> : null}
+          {/* Apache-2.0 attribution: Vessel is a modified Paseo (see NOTICE). */}
+          <View
+            style={[settingsStyles.row, settingsStyles.rowBorder]}
+            testID="settings-about-based-on"
+          >
+            <View style={settingsStyles.rowContent}>
+              <Text style={settingsStyles.rowTitle}>{t("settings.about.basedOn")}</Text>
+              <Text style={settingsStyles.rowHint}>{t("settings.about.basedOnHint")}</Text>
+            </View>
+          </View>
         </View>
       </SettingsSection>
       <DiagnosticsSection {...diagnostics} />

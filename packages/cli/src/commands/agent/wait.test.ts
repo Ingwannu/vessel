@@ -22,7 +22,7 @@ describe("buildWaitResult", () => {
       expect.objectContaining({
         code: "AGENT_NOT_FOUND",
         message: "Agent not found: does-not-exist",
-        details: "Use `paseo ls` to list available agents",
+        details: "Use `vessel-app ls` to list available agents",
       }),
     );
   });

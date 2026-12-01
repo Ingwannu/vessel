@@ -564,7 +564,7 @@ async function maybeRemoveDirectory(
     // Never delete an unproven directory.
     if (backing?.expectsPaseoOwnership) {
       const reason =
-        "no ownership proof (not under the Paseo worktrees root, no paseo/worktree.json marker, no registry record)";
+        "no ownership proof (not under the Vessel worktrees root, no paseo/worktree.json marker, no registry record)";
       dependencies.sessionLogger?.warn(
         { targetPath: backing.path, requestId: request.requestId },
         `Worktree directory left in place during archive: ${reason}`,

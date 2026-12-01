@@ -8956,7 +8956,7 @@ test.each([false, true])(
     if (!supported) {
       await expect(
         client.sendAgentMessage("recipient", "review", { sourceAgentId: "server::sender" }),
-      ).rejects.toThrow("Update the Paseo host");
+      ).rejects.toThrow("Update the Vessel host");
       expect(transport.sent).toHaveLength(0);
     }
     const send = client.sendAgentMessage("recipient", "review", {
@@ -9063,7 +9063,7 @@ describe("agent sender active-turn behaviors", () => {
         sourceAgentId: "sender",
         activeTurnBehavior: "steer",
       }),
-    ).rejects.toThrow("Update the Paseo host to steer a running turn from an agent");
+    ).rejects.toThrow("Update the Vessel host to steer a running turn from an agent");
     expect(transport.sent).toHaveLength(sentBefore);
   });
 

@@ -24,7 +24,7 @@ const env = Object.fromEntries(
 );
 env.HOME = root;
 env.USERPROFILE = root;
-env.PASEO_HOME = home;
+env.VESSEL_APP_HOME = home;
 const server = net.createServer();
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 const port = server.address().port;
@@ -63,7 +63,7 @@ async function openDesktop(entry = main) {
       ...env,
       PASEO_LISTEN: "127.0.0.1:1",
       PASEO_WEB_UI_ENABLED: "false",
-      PASEO_HOST: "unused:1",
+      VESSEL_APP_HOST: "unused:1",
     },
   });
   await expect

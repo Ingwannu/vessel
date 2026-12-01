@@ -35,18 +35,18 @@ in
       default =
         if cfg.user == "paseo"
         then "/var/lib/paseo"
-        else "/home/${cfg.user}/.paseo";
+        else "/home/${cfg.user}/.vessel-app";
       defaultText = lib.literalExpression ''
         if cfg.user == "paseo"
         then "/var/lib/paseo"
-        else "/home/''${cfg.user}/.paseo"
+        else "/home/''${cfg.user}/.vessel-app"
       '';
-      description = "Directory for Paseo state (PASEO_HOME). Stores agent data, config, and logs.";
+      description = "Directory for Paseo state (VESSEL_APP_HOME). Stores agent data, config, and logs.";
     };
 
     port = lib.mkOption {
       type = lib.types.port;
-      default = 6767;
+      default = 7767;
       description = "Port for the Paseo daemon to listen on.";
     };
 
@@ -180,7 +180,7 @@ in
         }
       '';
       description = ''
-        Declarative content for `$PASEO_HOME/config.json`. Rendered to JSON
+        Declarative content for `$VESSEL_APP_HOME/config.json`. Rendered to JSON
         and installed on every service start.
 
         Runtime mutations to `config.json` (e.g. via `paseo daemon set-password`
@@ -220,7 +220,7 @@ in
       "d ${cfg.dataDir} 0700 ${cfg.user} ${cfg.group} - -"
     ];
 
-    systemd.services.paseo = {
+    systemd.services."vessel-app" = {
       description = "Paseo - self-hosted daemon for AI coding agents";
       after = [ "network.target" ];
       wantedBy = [ "multi-user.target" ];
@@ -230,7 +230,7 @@ in
       '';
 
       environment = {
-        PASEO_HOME = cfg.dataDir;
+        VESSEL_APP_HOME = cfg.dataDir;
         PASEO_LISTEN = "${cfg.listenAddress}:${toString cfg.port}";
       } // lib.optionalAttrs cfg.inheritUserEnvironment (
         let

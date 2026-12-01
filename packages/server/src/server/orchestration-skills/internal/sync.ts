@@ -15,7 +15,8 @@ export interface SkillSyncResult {
   processedSkills: number;
 }
 
-const MANAGED_FILES_MANIFEST = ".paseo-managed-files.json";
+// Vessel: own marker, so Paseo-managed skill folders never count as Vessel's.
+const MANAGED_FILES_MANIFEST = ".vessel-app-managed-files.json";
 
 interface ManagedFilesManifest {
   version: 1;

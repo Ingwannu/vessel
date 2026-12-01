@@ -100,7 +100,7 @@ import('node:fs').then(({appendFileSync}) => {
       }),
     );
   }
-  console.log("Test 1: start supervisor-entrypoint in dev mode with isolated PASEO_HOME");
+  console.log("Test 1: start supervisor-entrypoint in dev mode with isolated VESSEL_APP_HOME");
 
   supervisorProcess = spawn(
     process.execPath,
@@ -114,7 +114,7 @@ import('node:fs').then(({appendFileSync}) => {
         HOME: paseoHome,
         USERPROFILE: paseoHome,
         ...testEnv,
-        PASEO_HOME: paseoHome,
+        VESSEL_APP_HOME: paseoHome,
         PASEO_LISTEN: host,
         PASEO_RELAY_ENABLED: "false",
         CI: "true",

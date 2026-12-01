@@ -17,8 +17,8 @@ try {
   {
     console.log("Test 1: local status uses the daemon's local credential");
     const result = await runLocalPaseo(["daemon", "status", "--json"], {
-      PASEO_HOME: daemon.paseoHome,
-      PASEO_HOST: "",
+      VESSEL_APP_HOME: daemon.paseoHome,
+      VESSEL_APP_HOST: "",
       PASEO_PASSWORD: "",
     });
 
@@ -36,8 +36,8 @@ try {
   {
     console.log("Test 2: status reports rejected supplied password separately");
     const result = await runLocalPaseo(["daemon", "status", "--json"], {
-      PASEO_HOME: daemon.paseoHome,
-      PASEO_HOST: "",
+      VESSEL_APP_HOME: daemon.paseoHome,
+      VESSEL_APP_HOST: "",
       PASEO_PASSWORD: "wrong-secret",
     });
 
@@ -54,8 +54,8 @@ try {
   {
     console.log("Test 3: status reaches the same daemon when password is supplied");
     const result = await runLocalPaseo(["daemon", "status", "--json"], {
-      PASEO_HOME: daemon.paseoHome,
-      PASEO_HOST: "",
+      VESSEL_APP_HOME: daemon.paseoHome,
+      VESSEL_APP_HOST: "",
       PASEO_PASSWORD: "shared-secret",
     });
 

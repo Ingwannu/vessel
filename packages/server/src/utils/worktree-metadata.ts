@@ -466,7 +466,7 @@ async function readBoundedFile(path: string): Promise<string> {
     const info = await file.stat();
     const limit = MAX_WORKTREE_METADATA_BYTES;
     if (!info.isFile() || info.size > limit)
-      throw new Error(`Invalid Paseo worktree metadata file: ${path}`);
+      throw new Error(`Invalid Vessel worktree metadata file: ${path}`);
     const buffer = Buffer.alloc(limit + 1);
     let length = 0;
     while (length < buffer.length) {
@@ -474,7 +474,7 @@ async function readBoundedFile(path: string): Promise<string> {
       if (bytesRead === 0) break;
       length += bytesRead;
     }
-    if (length > limit) throw new Error(`Invalid Paseo worktree metadata file: ${path}`);
+    if (length > limit) throw new Error(`Invalid Vessel worktree metadata file: ${path}`);
     return buffer.toString("utf8", 0, length);
   } finally {
     await file.close();
@@ -485,7 +485,7 @@ export async function requirePaseoWorktreeBaseRefName(worktreeRoot: string): Pro
   const metadataPath = await getPaseoWorktreeMetadataPath(worktreeRoot);
   const metadata = await readPaseoWorktreeMetadata(worktreeRoot);
   if (!metadata) {
-    throw new Error(`Missing Paseo worktree base metadata: ${metadataPath}`);
+    throw new Error(`Missing Vessel worktree base metadata: ${metadataPath}`);
   }
   return metadata.baseRefName;
 }
@@ -508,7 +508,7 @@ async function writePaseoWorktreeMetadataFile(
   const metadataPath = await getPaseoWorktreeMetadataPath(worktreeRoot);
   const contents = `${JSON.stringify(metadata, null, 2)}\n`;
   if (Buffer.byteLength(contents) > MAX_WORKTREE_METADATA_BYTES) {
-    throw new Error(`Invalid Paseo worktree metadata file: ${metadataPath}`);
+    throw new Error(`Invalid Vessel worktree metadata file: ${metadataPath}`);
   }
   // Never recreate an archived Git directory while a queued mutation is pending.
   try {

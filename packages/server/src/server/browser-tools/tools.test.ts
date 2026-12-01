@@ -20,7 +20,7 @@ const BROWSER_ID_MESSAGE =
 const WAIT_CONDITION_MESSAGE = "browser_wait requires exactly one of text or url";
 const HTTP_URL_MESSAGE = "URL must use http/https only";
 const WORKSPACE_CONTEXT_MESSAGE =
-  "This browser tool needs a workspace. Start the agent from a Paseo workspace before calling browser_new_tab or browser_list_tabs.";
+  "This browser tool needs a workspace. Start the agent from a Vessel workspace before calling browser_new_tab or browser_list_tabs.";
 
 interface RegisteredTool {
   config: PaseoToolConfig;
@@ -618,7 +618,7 @@ describe("registerBrowserTools", () => {
     expect(response.content).toEqual([
       {
         type: "text",
-        text: `Found 1 Paseo browser tab. Use these browserId values for tab-scoped browser tools.\n- browserId=${BROWSER_ID} active title="Example" url=https://example.com host="${BROWSER_HOST.label}"`,
+        text: `Found 1 Vessel browser tab. Use these browserId values for tab-scoped browser tools.\n- browserId=${BROWSER_ID} active title="Example" url=https://example.com host="${BROWSER_HOST.label}"`,
       },
     ]);
   });

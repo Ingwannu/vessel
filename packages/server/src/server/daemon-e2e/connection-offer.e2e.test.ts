@@ -207,7 +207,7 @@ describe("ConnectionOfferV2 (daemon E2E)", () => {
 
     const env = {
       ...process.env,
-      PASEO_HOME: tempHome,
+      VESSEL_APP_HOME: tempHome,
       PASEO_LISTEN: `0.0.0.0:${port}`,
       OPENAI_API_KEY: "",
       PASEO_DICTATION_ENABLED: "0",
