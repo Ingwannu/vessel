@@ -183,36 +183,9 @@ jobs:
       - name: Typecheck all packages
         run: npm run typecheck
 
-      - name: Run website tests
-        run: npx vitest run packages/website/src --bail=1
-
-      # WebKit needs about 180 system packages (125 MB) from the Ubuntu mirror. The mirror
-      # sometimes serves them at under 100 kB/s, which turns a 1-minute step into 25 minutes.
-      # Keep the downloaded .deb files in the Actions cache so apt installs them without the mirror.
-      - name: Restore website browser system packages
-        uses: actions/cache@v4
-        with:
-          path: ~/website-browser-debs
-          key: website-browser-debs-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-          restore-keys: website-browser-debs-${{ runner.os }}-
-
-      - name: Install website test browsers
-        run: |
-          mkdir -p ~/website-browser-debs
-          shopt -s nullglob
-          cached_debs=(~/website-browser-debs/*.deb)
-          if (( ${#cached_debs[@]} > 0 )); then
-            sudo cp "${cached_debs[@]}" /var/cache/apt/archives/
-          fi
-          npx playwright install --with-deps chromium webkit
-          archive_debs=(/var/cache/apt/archives/*.deb)
-          if (( ${#archive_debs[@]} > 0 )); then
-            cp "${archive_debs[@]}" ~/website-browser-debs/
-          fi
-
-      - name: Verify website mockups
-        run: npm run test:e2e --workspace=@getpaseo/website
-
+      # Vessel: upstream's website tests and mockups are gone. packages/website is Paseo's
+      # marketing site, not built here, and its sponsor test expects Paseo's sponsor table in
+      # the root README, which is Vessel's own.
       - name: Verify public package contents
         run: |
           npm pack --dry-run --ignore-scripts --workspace=@getpaseo/protocol
