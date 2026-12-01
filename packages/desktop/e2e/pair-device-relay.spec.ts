@@ -51,7 +51,11 @@ test.describe("local device relay pairing", () => {
       startIsolatedHostDaemon("pair-device-relay-enable", {
         mutableRelay: { enabled: false },
       }),
-      startIsolatedHostDaemon("pair-device-relay-override"),
+      // No mutableRelay, so PASEO_RELAY_ENABLED=0 stays a launch override. Vessel offers Enable
+      // relay only with an endpoint of the host's own (no Paseo default), hence this unused one.
+      startIsolatedHostDaemon("pair-device-relay-override", {
+        config: { daemon: { relay: { endpoint: "127.0.0.1:9" } } },
+      }),
       startIsolatedHostDaemon("pair-device-relay-enabled", {
         mutableRelay: { enabled: true },
       }),
