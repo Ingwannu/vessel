@@ -35,7 +35,7 @@ One line per change area that a later upstream merge must respect: what changed 
 - Relay: `resolveRelayConfig` in `packages/server/src/server/config.ts` runs the relay only when it is enabled and an endpoint is configured; upstream's relayOptInDefault relay-on fallback is not applied. Settings (`daemon.relay.*`, `PASEO_RELAY_*`) still point it at your own relay.
 - Hosted app: default CORS origins no longer include `https://app.paseo.sh` (`persisted-config.ts`). `app.baseUrl` (pairing link prefix) still defaults to it; set it together with a relay endpoint.
 - Desktop auto-update reads Vessel's own GitHub Releases, never Paseo's feed: see Publishing and releases.
-- Daemon self-update (`npm install -g @getpaseo/cli@latest`) off: `enabled: false` in the default runtime of `packages/server/src/server/session/daemon/daemon-self-updater.ts`.
+- Daemon self-update (`npm install -g @getpaseo/cli@latest`) off: `enabled: false` in the default runtime of `packages/server/src/server/session/daemon/daemon-self-updater.ts`. The `daemon.update.request` case in `daemon-e2e/terminal-worker-lifecycle.e2e.test.ts` asserts the refusal (no npm call, same daemon, terminal kept) where upstream asserts a restart; keep ours on merge.
 - Hub: no default origin. `resolveHubOrigin` in `packages/cli/src/commands/hub/authority.ts` needs the command's URL, `PASEO_HUB_URL` or a stored login (else `HUB_ORIGIN_REQUIRED`); guided `hub init` asks for a URL instead of offering hub.paseo.sh.
 
 ## Paseo services kept on purpose
