@@ -217,7 +217,9 @@ try {
     config.daemon = {
       ...config.daemon,
       listen,
-      relay: { ...config.daemon?.relay, enabled: false },
+      // Vessel runs a relay only with an endpoint of the user's own (no Paseo default); the
+      // address never resolves, so the relay reports a live, unconnected state.
+      relay: { ...config.daemon?.relay, enabled: false, endpoint: "relay.example.invalid:443" },
     };
     await writeFile(configPath, `${JSON.stringify(config, null, 2)}\n`, "utf-8");
     // A supervised daemon owns and heartbeats paseo.pid. Launch the worker

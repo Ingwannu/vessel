@@ -5,6 +5,7 @@ import { afterEach, describe, expect, test } from "vitest";
 
 import {
   DaemonConfigStore,
+  RELAY_ENDPOINT_REQUIRED_ERROR,
   applyMutableProviderConfigToOverrides,
   toWireDaemonConfig,
 } from "./daemon-config-store.js";
@@ -604,6 +605,35 @@ describe("DaemonConfigStore", () => {
 
     expect(store.get().agentProfiles).toEqual([{ id: "a", name: "Keep", provider: "claude" }]);
     expect(loadPersistedConfig(paseoHome).daemon?.agentProfiles).toHaveLength(1);
+  });
+
+  test("refuses to turn the relay on without a relay endpoint", async () => {
+    const paseoHome = mkdtempSync(path.join(tmpdir(), "paseo-daemon-config-store-"));
+    tempDirs.push(paseoHome);
+    const store = new DaemonConfigStore(
+      paseoHome,
+      {
+        relay: { enabled: false },
+        mcp: { injectIntoAgents: false },
+        browserTools: { enabled: false },
+        providers: {},
+        metadataGeneration: { providers: [] },
+        autoArchiveAfterMerge: false,
+        enableTerminalAgentHooks: false,
+        appendSystemPrompt: "",
+      },
+      undefined,
+      { relayEndpointConfigured: false },
+    );
+    const relayChanges: unknown[] = [];
+    store.onFieldChange("relay.enabled", (enabled) => relayChanges.push(enabled));
+
+    await expect(store.patch({ relay: { enabled: true } })).rejects.toThrow(
+      RELAY_ENDPOINT_REQUIRED_ERROR,
+    );
+    expect(store.get().relay?.enabled).toBe(false);
+    expect(relayChanges).toEqual([]);
+    expect(loadPersistedConfig(paseoHome).daemon?.relay?.enabled).toBe(false);
   });
 
   test("rolls back config when a field transition fails", async () => {

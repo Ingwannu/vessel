@@ -93,7 +93,8 @@ function applyCliFlagOverrides(config: ReturnType<typeof loadConfig>): void {
     }
   };
   if (process.argv.includes("--relay")) {
-    config.relayEnabled = true;
+    // Vessel: the flag cannot reach Paseo's hosted relay; it needs an endpoint of the user's own.
+    config.relayEnabled = Boolean(config.relayEndpoint?.trim());
     config.relayEnabledMutable = false;
     cli.relayEnabled = true;
     override("daemon.relay.enabled");

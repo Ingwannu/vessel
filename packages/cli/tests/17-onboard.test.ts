@@ -26,6 +26,18 @@ try {
     paseoHome,
   ]);
   assert.strictEqual(configured.exitCode, 0, configured.stderr);
+  // Vessel runs a relay only with an endpoint of the user's own (no Paseo default). Test 2 turns
+  // it on; the address never resolves, so pairing works offline and nothing is dialled for real.
+  const relayEndpoint = await runLocalPaseo([
+    "daemon",
+    "config",
+    "set",
+    "daemon.relay.endpoint",
+    "relay.example.invalid:443",
+    "--home",
+    paseoHome,
+  ]);
+  assert.strictEqual(relayEndpoint.exitCode, 0, relayEndpoint.stderr);
 
   console.log("Test 1: `paseo` runs blocking onboarding without implicit relay pairing");
   const onboard = await $`VESSEL_APP_HOME=${paseoHome} PASEO_PAIRING_QR=0 npx vessel-app`.nothrow();

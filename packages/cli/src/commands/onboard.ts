@@ -16,6 +16,7 @@ import { formatPairingInstructions } from "../output/pairing.js";
 import {
   confirmRelayPairing,
   printDirectConnectionGuidance,
+  RELAY_ENDPOINT_GUIDANCE,
   resolveLocalPairingOffer,
 } from "./daemon/pair.js";
 
@@ -284,9 +285,12 @@ export async function runOnboard(options: OnboardOptions): Promise<void> {
   });
 
   if (!pairing.relayEnabled) {
-    const shouldEnable = richUi ? await confirmRelayPairing() : false;
+    // Vessel: without a relay endpoint of the user's own, consent cannot turn the relay on.
+    const shouldEnable =
+      richUi && !pairing.relayEndpointRequired ? await confirmRelayPairing() : false;
     if (!shouldEnable) {
       printDirectConnectionGuidance();
+      if (pairing.relayEndpointRequired) console.log(RELAY_ENDPOINT_GUIDANCE);
       printNextSteps(null, paseoHome, richUi);
       if (richUi) outro("Vessel daemon is running.");
       return;

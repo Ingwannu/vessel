@@ -48,6 +48,9 @@ export function encodeOfferToFragmentUrl(args: {
 }): string {
   const json = JSON.stringify(args.offer);
   const encoded = Buffer.from(json, "utf8").toString("base64url");
+  // Vessel: with no web app to open (no app.baseUrl), the offer is the bare `#offer=` code; the
+  // app's paste and scan flows read any text that contains it.
+  if (!args.appBaseUrl.trim()) return `#offer=${encoded}`;
   return `${args.appBaseUrl.replace(/\/$/, "")}/#offer=${encoded}`;
 }
 

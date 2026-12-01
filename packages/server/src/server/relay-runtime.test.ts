@@ -40,6 +40,32 @@ describe("RelayRuntime", () => {
     expect(runtime.getConfig().enabled).toBe(false);
   });
 
+  test("never dials without a relay endpoint", () => {
+    const starts: string[] = [];
+    const runtime = createRelayRuntime({
+      config: {
+        enabled: true,
+        endpoint: "",
+        publicEndpoint: "",
+        useTls: false,
+        publicUseTls: false,
+      },
+      logger: pino({ level: "silent" }),
+      attachSocket: async () => undefined,
+      serverId: "relay-runtime-test",
+      daemonKeyPair: generateKeyPair(),
+      startTransport: (options) => {
+        starts.push(options.relayEndpoint);
+        return { stop: async () => undefined } satisfies RelayTransportController;
+      },
+    });
+
+    expect(runtime.getConfig().enabled).toBe(false);
+    runtime.setEnabled(true);
+    expect(runtime.getConfig().enabled).toBe(false);
+    expect(starts).toEqual([]);
+  });
+
   test("keeps relay disabled when transport startup fails", () => {
     const runtime = createRelayRuntime({
       config: {

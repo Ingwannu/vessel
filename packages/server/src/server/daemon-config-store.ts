@@ -52,6 +52,11 @@ interface SupportedMutableConfigPatch {
 
 const SPEECH_PERSISTED_PATHS = ["features.dictation", "features.voiceMode"];
 
+// Vessel: Paseo's hosted relay is never a fallback (config.ts), so turning the relay on needs an
+// endpoint of the user's own. The endpoint is read at startup, hence the restart.
+export const RELAY_ENDPOINT_REQUIRED_ERROR =
+  "Vessel has no default relay. Set your own with `vessel-app daemon config set daemon.relay.endpoint <host:port>`, restart the daemon, then turn the relay on.";
+
 interface LoggerLike {
   child(bindings: Record<string, unknown>): LoggerLike;
   info(...args: unknown[]): void;
@@ -474,6 +479,7 @@ export class DaemonConfigStore {
   private readonly applyListeners = new Set<ConfigApplyListener>();
   private readonly fieldChangeHandlers = new Map<string, Set<FieldChangeHandler>>();
   private readonly relayEnabledMutable: boolean;
+  private readonly relayEndpointConfigured: boolean;
   private readonly reloadSource: DaemonConfigReloadSource | undefined;
   private readonly startupPersisted: PersistedConfig;
   private readonly speechOwner: SpeechSettingsOwner | undefined;
@@ -486,6 +492,8 @@ export class DaemonConfigStore {
     logger?: LoggerLike,
     options: {
       relayEnabledMutable?: boolean;
+      /** Vessel: false when no relay endpoint of the user's own is set (no Paseo hosted relay). */
+      relayEndpointConfigured?: boolean;
       reloadSource?: DaemonConfigReloadSource;
       startupPersisted?: PersistedConfig;
       speech?: SpeechSettingsOwner;
@@ -494,6 +502,7 @@ export class DaemonConfigStore {
     this.paseoHome = paseoHome;
     this.logger = getLogger(logger);
     this.relayEnabledMutable = options.relayEnabledMutable ?? true;
+    this.relayEndpointConfigured = options.relayEndpointConfigured ?? true;
     this.reloadSource = options.reloadSource;
     this.speechOwner = options.speech;
     this.startupPersisted = options.startupPersisted ?? loadPersistedConfig(paseoHome, this.logger);
@@ -548,6 +557,9 @@ export class DaemonConfigStore {
       throw new Error(
         "Relay is controlled by a daemon launch override. Remove PASEO_RELAY_ENABLED or the relay CLI flag before changing it here.",
       );
+    }
+    if (parsedPatch.relay?.enabled === true && !this.relayEndpointConfigured) {
+      throw new Error(RELAY_ENDPOINT_REQUIRED_ERROR);
     }
     const { removeProviders = [], ...submittedPatch } = parsedPatch;
     const patch = this.foldPatchProfiles(submittedPatch);

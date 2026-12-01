@@ -9,6 +9,8 @@ export interface LocalPairingOffer {
   relayEnabled: boolean;
   url: string | null;
   qr: string | null;
+  /** Vessel: no relay endpoint of the user's own is set, so the relay cannot be turned on. */
+  relayEndpointRequired?: boolean;
 }
 
 export async function generateLocalPairingOffer(args: {
@@ -25,19 +27,22 @@ export async function generateLocalPairingOffer(args: {
   logger?: Logger;
 }): Promise<LocalPairingOffer> {
   const relayEnabled = args.relayEnabled ?? true;
-  if (!relayEnabled) {
+  // Vessel: no fallback to Paseo's hosted relay or web app (config.ts). Without an endpoint there is
+  // no offer, and without an app URL the offer is a bare `#offer=` code.
+  const relayEndpoint = args.relayEndpoint?.trim() ?? "";
+  if (!relayEnabled || !relayEndpoint) {
     return {
       relayEnabled: false,
       url: null,
       qr: null,
+      ...(relayEndpoint ? {} : { relayEndpointRequired: true }),
     };
   }
 
-  const relayEndpoint = args.relayEndpoint ?? "relay.paseo.sh:443";
   const relayPublicEndpoint = args.relayPublicEndpoint ?? relayEndpoint;
   const relayUseTls = args.relayUseTls ?? relayEndpoint === "relay.paseo.sh:443";
   const relayPublicUseTls = args.relayPublicUseTls ?? relayUseTls;
-  const appBaseUrl = args.appBaseUrl ?? "https://app.paseo.sh";
+  const appBaseUrl = args.appBaseUrl ?? "";
   const serverId = getOrCreateServerId(args.paseoHome, { logger: args.logger });
   const daemonKeyPair = await loadOrCreateDaemonKeyPair(args.paseoHome, args.logger);
   const offer = await createConnectionOfferV2({

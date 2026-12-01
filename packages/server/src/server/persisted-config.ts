@@ -413,9 +413,7 @@ const DEFAULT_PERSISTED_CONFIG = PersistedConfigSchema.parse({
       enabled: false,
     },
   },
-  app: {
-    baseUrl: "https://app.paseo.sh",
-  },
+  // Vessel: no app.baseUrl. Paseo's hosted web app is not a pairing target (config.ts).
 }) as PersistedConfig;
 
 interface LoggerLike {

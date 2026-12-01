@@ -12,12 +12,14 @@ test("offline pairing requires relay consent and saves it in the selected home",
     expect(await resolveLocalPairingOffer({ paseoHome: home })).toMatchObject({
       relayEnabled: false,
       url: null,
+      relayEndpointRequired: true,
     });
     expect(existsSync(home)).toBe(false);
     // Vessel: consent alone never falls back to Paseo's hosted relay; it needs the user's endpoint.
     expect(await resolveLocalPairingOffer({ paseoHome: home, enableRelay: true })).toMatchObject({
       relayEnabled: false,
       url: null,
+      relayEndpointRequired: true,
     });
     const configPath = path.join(home, "config.json");
     const config = JSON.parse(await readFile(configPath, "utf8"));
@@ -25,7 +27,9 @@ test("offline pairing requires relay consent and saves it in the selected home",
     await writeFile(configPath, JSON.stringify(config, null, 2));
     const offer = await resolveLocalPairingOffer({ paseoHome: home, enableRelay: true });
     expect(offer.relayEnabled).toBe(true);
-    expect(offer.url).toContain("offer=");
+    expect(offer.relayEndpointRequired).toBeUndefined();
+    // No app.baseUrl and no Paseo hosted app: the offer is the bare code the Vessel app reads.
+    expect(offer.url).toMatch(/^#offer=/);
     expect(
       JSON.parse(await readFile(path.join(home, "config.json"), "utf8")).daemon.relay.enabled,
     ).toBe(true);

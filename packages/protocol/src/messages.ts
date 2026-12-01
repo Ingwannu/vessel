@@ -5745,6 +5745,9 @@ export const DaemonGetPairingOfferResponseSchema = z.object({
       url: z.string(),
       qr: z.string().nullable().optional(),
       relayEnabled: z.boolean(),
+      // Vessel: the host has no relay endpoint of its own, so the relay cannot be turned on until
+      // one is set. Absent from Paseo daemons, which fall back to Paseo's hosted relay.
+      relayEndpointRequired: z.boolean().optional(),
     })
     .passthrough(),
 });

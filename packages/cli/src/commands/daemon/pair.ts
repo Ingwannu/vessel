@@ -34,10 +34,15 @@ export interface PairingOffer {
   relayEnabled: boolean;
   url: string | null;
   qr: string | null;
+  /** Vessel: the daemon has no relay endpoint of the user's own, so the relay cannot be turned on. */
+  relayEndpointRequired?: boolean;
 }
 
 const PAIRING_DAEMON_RPC_TIMEOUT_MS = 1500;
 const RELAY_DOCS_URL = "https://paseo.sh/docs/security";
+// Vessel: Paseo's hosted relay is never a fallback, so consent alone cannot turn the relay on.
+export const RELAY_ENDPOINT_GUIDANCE =
+  "Vessel has no default relay. Set your own with vessel-app daemon config set daemon.relay.endpoint <host:port>, restart the daemon, then run vessel-app daemon pair --relay.";
 
 function createProcessOutput(): PairCommandOutput {
   return {
@@ -116,7 +121,7 @@ async function resolveDaemonPairingOffer(
     let offer = await client.getDaemonPairingOffer({
       timeout: PAIRING_DAEMON_RPC_TIMEOUT_MS,
     });
-    if (!offer.relayEnabled && enableRelay) {
+    if (!offer.relayEnabled && enableRelay && offer.relayEndpointRequired !== true) {
       if (serverInfo.features.relayConfig !== true) {
         throw new Error("Update the Vessel daemon before enabling relay from this command.");
       }
@@ -134,6 +139,7 @@ async function resolveDaemonPairingOffer(
       relayEnabled: offer.relayEnabled,
       url: offer.url || null,
       qr: offer.qr ?? null,
+      ...(offer.relayEndpointRequired === true ? { relayEndpointRequired: true } : {}),
     };
   } finally {
     await client.close().catch(() => undefined);
@@ -187,12 +193,20 @@ function outputPairingResult(
         `${JSON.stringify({
           code: "RELAY_DISABLED",
           message: "Relay pairing is disabled for this daemon.",
-          action: "Run vessel-app daemon pair --relay --json to enable it explicitly.",
+          action: pairing.relayEndpointRequired
+            ? RELAY_ENDPOINT_GUIDANCE
+            : "Run vessel-app daemon pair --relay --json to enable it explicitly.",
         })}\n`,
       );
     } else {
       output.writeStderr(`${chalk.red("Relay pairing is disabled for this daemon.")}\n`);
-      output.writeStderr(`${chalk.yellow("Run vessel-app daemon pair --relay to enable it.")}\n`);
+      output.writeStderr(
+        `${chalk.yellow(
+          pairing.relayEndpointRequired
+            ? RELAY_ENDPOINT_GUIDANCE
+            : "Run vessel-app daemon pair --relay to enable it.",
+        )}\n`,
+      );
     }
     output.setExitCode(1);
     return;

@@ -40,6 +40,22 @@ describe("daemon relay config", () => {
     expect(loadConfig(home, { env: {} }).relayEnabled).toBe(true);
   });
 
+  test("has no pairing app URL unless the user sets one", async () => {
+    const plainHome = await createPaseoHome({ version: 1 });
+    expect(loadConfig(plainHome, { env: {} }).appBaseUrl).toBe("");
+    // Vessel homes created before 2026-12-01 had Paseo's hosted app written in as the default.
+    const olderHome = await createPaseoHome({
+      version: 1,
+      app: { baseUrl: "https://app.paseo.sh" },
+    });
+    expect(loadConfig(olderHome, { env: {} }).appBaseUrl).toBe("");
+    const ownHome = await createPaseoHome({
+      version: 1,
+      app: { baseUrl: "https://vessel.example" },
+    });
+    expect(loadConfig(ownHome, { env: {} }).appBaseUrl).toBe("https://vessel.example");
+  });
+
   test("keeps explicit persisted relay state and marks it mutable", async () => {
     const home = await createPaseoHome({
       version: 1,
@@ -129,17 +145,18 @@ describe("daemon relay config", () => {
     });
     expect(loadConfig(envHome, { env: { PASEO_RELAY_USE_TLS: "true" } }).relayUseTls).toBe(true);
 
+    // Vessel: no hosted relay fallback, so a home without an endpoint has no TLS default either.
     const hostedHome = await createPaseoHome({
       version: 1,
       daemon: { relay: {} },
     });
-    expect(loadConfig(hostedHome, { env: {} }).relayUseTls).toBe(true);
+    expect(loadConfig(hostedHome, { env: {} }).relayUseTls).toBe(false);
   });
 
   test("relayPublicUseTls falls back to relayUseTls when unset", async () => {
     const home = await createPaseoHome({ version: 1, daemon: { relay: {} } });
-    // Default: both true (hosted relay)
-    expect(loadConfig(home, { env: {} }).relayPublicUseTls).toBe(true);
+    // Vessel: both false without an endpoint (no hosted relay).
+    expect(loadConfig(home, { env: {} }).relayPublicUseTls).toBe(false);
   });
 
   test("PASEO_RELAY_PUBLIC_USE_TLS overrides relayUseTls for public side", async () => {

@@ -30,7 +30,11 @@ export interface RelayRuntime {
 
 export function createRelayRuntime(options: RelayRuntimeOptions): RelayRuntime {
   const startTransport = options.startTransport ?? startRelayTransport;
-  let config = options.config;
+  // Vessel: the last guard before dialling. Without an endpoint of the user's own the relay stays
+  // off, whatever asked for it (settings, a reload, a launch flag); Paseo's hosted relay is never a
+  // fallback.
+  const hasEndpoint = options.config.endpoint.trim().length > 0;
+  let config = hasEndpoint ? options.config : { ...options.config, enabled: false };
   let transport: RelayTransportController | null = null;
 
   function start(): void {
@@ -47,6 +51,10 @@ export function createRelayRuntime(options: RelayRuntimeOptions): RelayRuntime {
   function setEnabled(enabled: boolean): void {
     if (config.enabled === enabled) return;
     if (enabled) {
+      if (!hasEndpoint) {
+        options.logger.warn("Relay stays off: no relay endpoint is configured");
+        return;
+      }
       start();
       config = { ...config, enabled: true };
       return;

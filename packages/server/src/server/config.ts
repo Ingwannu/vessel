@@ -37,8 +37,11 @@ export {
 export { getMainListenAddress } from "./listeners.js";
 
 const DEFAULT_PORT = 7767;
-const DEFAULT_RELAY_ENDPOINT = "relay.paseo.sh:443";
-const DEFAULT_APP_BASE_URL = "https://app.paseo.sh";
+// Vessel: Paseo's hosted relay and web app are never defaults (docs/vessel/adr-0001). Without an
+// endpoint of the user's own the relay cannot run; without an app URL a pairing offer is a bare
+// `#offer=` code that the Vessel app pastes or scans.
+const PASEO_HOSTED_RELAY_ENDPOINT = "relay.paseo.sh:443";
+const PASEO_HOSTED_APP_URL = "https://app.paseo.sh";
 const DEFAULT_TRUSTED_PROXIES = ["loopback"];
 
 interface ResolveBundledWebUiDistDirInput {
@@ -306,7 +309,7 @@ function resolveRelayEndpoints(input: ResolveRelayInput): {
   const endpoint =
     input.env.PASEO_RELAY_ENDPOINT ??
     input.persisted.daemon?.relay?.endpoint ??
-    DEFAULT_RELAY_ENDPOINT;
+    "";
   const publicEndpoint =
     input.env.PASEO_RELAY_PUBLIC_ENDPOINT ??
     input.persisted.daemon?.relay?.publicEndpoint ??
@@ -333,7 +336,7 @@ function resolveRelayConfig(input: ResolveRelayInput): ResolvedRelay {
     resolveTlsFromEnv(
       input.env.PASEO_RELAY_USE_TLS,
       input.persisted.daemon?.relay?.useTls,
-      endpoint === DEFAULT_RELAY_ENDPOINT,
+      endpoint === PASEO_HOSTED_RELAY_ENDPOINT,
     );
   const publicUseTls = resolveTlsFromEnv(
     input.env.PASEO_RELAY_PUBLIC_USE_TLS,
@@ -568,8 +571,16 @@ function resolveStaticLoadConfigSettings(
       cli?.hostnames,
     ]),
     trustedProxies: resolveTrustedProxiesConfig(env, persisted),
-    appBaseUrl: env.PASEO_APP_BASE_URL ?? persisted.app?.baseUrl ?? DEFAULT_APP_BASE_URL,
+    appBaseUrl: env.PASEO_APP_BASE_URL ?? resolvePersistedAppBaseUrl(persisted),
   };
+}
+
+// Vessel homes created before 2026-12-01 had Paseo's app URL written in as the default app.baseUrl;
+// read that value as unset.
+function resolvePersistedAppBaseUrl(persisted: PersistedConfig): string {
+  const baseUrl = persisted.app?.baseUrl;
+  if (baseUrl === undefined || baseUrl.replace(/\/+$/, "") === PASEO_HOSTED_APP_URL) return "";
+  return baseUrl;
 }
 
 interface ResolveConfigFromPersistedOptions {
