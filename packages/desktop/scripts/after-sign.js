@@ -2,7 +2,7 @@ const path = require("node:path");
 
 const { smokePackagedDesktopApp } = require("../e2e/packaged-app-smoke.js");
 
-// The macOS bundle is named after productName.
+// The macOS bundle is Vessel.app: mac.executableName in electron-builder.yml.
 const EXECUTABLE_NAME = "Vessel";
 
 exports.default = async function afterSign(context) {

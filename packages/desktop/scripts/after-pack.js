@@ -5,7 +5,7 @@ const { smokePackagedDesktopApp } = require("../e2e/packaged-app-smoke.js");
 
 const { installLinuxLauncher } = require("./linux-sandbox");
 
-// The macOS bundle is named after productName.
+// The macOS bundle is Vessel.app: mac.executableName in electron-builder.yml.
 const EXECUTABLE_NAME = "Vessel";
 
 // electron-builder arch enum → Node.js arch string

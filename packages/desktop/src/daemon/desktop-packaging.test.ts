@@ -29,7 +29,7 @@ function createFakeMacBundle(options: { includeHelper: boolean }): {
   const contentsPath = join(appPath, "Contents");
   const resourcesPath = join(contentsPath, "Resources");
   const shimPath = join(resourcesPath, "bin", "vessel-app");
-  const mainPath = join(contentsPath, "MacOS", "vessel-app");
+  const mainPath = join(contentsPath, "MacOS", "Vessel");
   const helperPath = join(
     contentsPath,
     "Frameworks",
@@ -124,6 +124,16 @@ describe("desktop packaging", () => {
 
     expect(config).toContain("- from: ../../LICENSE\n    to: LICENSE");
     expect(config).toContain("- from: ../../NOTICE\n    to: NOTICE");
+  });
+
+  it("names the macOS bundle, its executable and its Helper apps Vessel", () => {
+    const config = readFileSync(join(packageRoot, "electron-builder.yml"), "utf8").replace(
+      /\r\n/g,
+      "\n",
+    );
+
+    expect(config).toContain("productName: Vessel\n");
+    expect(config).toMatch(/\nmac:\n(?: {2}#.*\n)* {2}executableName: Vessel\n/);
   });
 
   it("registers Vessel agent links with the operating system", () => {

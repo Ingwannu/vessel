@@ -9,7 +9,10 @@ const { extractFile } = require("@electron/asar");
 const { WebSocket } = require("ws");
 const assert = require("node:assert/strict");
 
+// Windows and Linux binaries take executableName; on macOS electron-builder.yml sets
+// mac.executableName to the product name, so the bundle is Vessel.app/Contents/MacOS/Vessel.
 const EXECUTABLE_NAME = "vessel-app";
+const MAC_EXECUTABLE_NAME = "Vessel";
 const SMOKE_TIMEOUT_MS = 60_000;
 const DAEMON_STATUS_CALL_TIMEOUT_MS = 10_000;
 const ARTIFACT_PAGE_TIMEOUT_MS = 5_000;
@@ -69,7 +72,7 @@ function assertExecutable(filePath, label) {
 
 function getExecutablePath(appPath) {
   if (process.platform === "darwin") {
-    return path.join(appPath, "Contents", "MacOS", EXECUTABLE_NAME);
+    return path.join(appPath, "Contents", "MacOS", MAC_EXECUTABLE_NAME);
   }
 
   if (process.platform === "win32") {
@@ -92,7 +95,7 @@ function getCliShimPath(appPath) {
 }
 
 function getMacMainExecutablePath(appPath) {
-  return path.join(appPath, "Contents", "MacOS", EXECUTABLE_NAME);
+  return path.join(appPath, "Contents", "MacOS", MAC_EXECUTABLE_NAME);
 }
 
 function getLaunchCommand(executablePath, args) {

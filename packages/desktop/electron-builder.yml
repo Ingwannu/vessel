@@ -50,6 +50,10 @@ publish:
   owner: Ingwannu
   repo: vessel
 mac:
+  # electron-builder names the macOS bundle and its main binary after executableName, but its
+  # Helper apps after productName. Keep all three "Vessel": the CLI shim and the daemon launcher
+  # (runtime-paths.ts) find "<binary> Helper.app", and users get Vessel.app.
+  executableName: Vessel
   artifactName: "${productName}-${version}-${arch}.${ext}"
   minimumSystemVersion: "13.0.0"
   category: public.app-category.developer-tools
