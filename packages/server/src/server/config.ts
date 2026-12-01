@@ -306,10 +306,7 @@ function resolveRelayEndpoints(input: ResolveRelayInput): {
   endpoint: string;
   publicEndpoint: string;
 } {
-  const endpoint =
-    input.env.PASEO_RELAY_ENDPOINT ??
-    input.persisted.daemon?.relay?.endpoint ??
-    "";
+  const endpoint = input.env.PASEO_RELAY_ENDPOINT ?? input.persisted.daemon?.relay?.endpoint ?? "";
   const publicEndpoint =
     input.env.PASEO_RELAY_PUBLIC_ENDPOINT ??
     input.persisted.daemon?.relay?.publicEndpoint ??
