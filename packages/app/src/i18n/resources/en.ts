@@ -2112,6 +2112,8 @@ export const en = {
       tailscaleDocs: "Set up Tailscale",
       tailscaleDocsAccessibility: "Read how to connect over Tailscale",
       updateRequired: "Update the host to enable relay from Vessel Desktop.",
+      relayEndpointRequired:
+        "Vessel has no default relay. Set your own on this host with vessel-app daemon config set daemon.relay.endpoint <host:port>, restart its daemon, then enable relay.",
       unavailable: "Pairing offer unavailable.",
       hint: "Scan this QR code with Vessel on your phone, or copy the link below.",
       securityWarning:

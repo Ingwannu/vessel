@@ -132,7 +132,7 @@ interface PairDeviceBodyProps {
   isPending: boolean;
   isDisconnected: boolean;
   error: Error | null;
-  offer: { relayEnabled: boolean; url: string } | undefined;
+  offer: { relayEnabled: boolean; url: string; relayEndpointRequired?: boolean } | undefined;
   canConfigureRelay: boolean;
   enablePending: boolean;
   enableError: Error | null;
@@ -180,6 +180,10 @@ function OfferLoadError({ message, onRetry }: { message: string; onRetry: () => 
 
 function RelayConsent(props: PairDeviceBodyProps) {
   const { t } = useTranslation();
+  // Vessel: a host without a relay endpoint of its own cannot turn the relay on (no Paseo hosted
+  // relay), so it gets the setup steps instead of the Enable button.
+  const endpointRequired = props.offer?.relayEndpointRequired === true;
+  const canEnable = props.canConfigureRelay && !endpointRequired;
   let enableButtonLabel = t("pairing.device.enableRelay");
   if (props.enablePending) {
     enableButtonLabel = t("pairing.device.enablingRelay");
@@ -201,14 +205,22 @@ function RelayConsent(props: PairDeviceBodyProps) {
       {props.enableError ? (
         <Alert size="sm" variant="error" description={props.enableError.message} />
       ) : null}
-      {!props.canConfigureRelay ? (
+      {endpointRequired ? (
+        <Alert
+          size="sm"
+          variant="warning"
+          description={t("pairing.device.relayEndpointRequired")}
+          testID="pair-device-relay-endpoint-required"
+        />
+      ) : null}
+      {!props.canConfigureRelay && !endpointRequired ? (
         <Alert size="sm" variant="warning" description={t("pairing.device.updateRequired")} />
       ) : null}
       <View style={styles.actions}>
         <Button variant="secondary" style={FLEX_ONE_STYLE} onPress={props.onClose}>
           {t("pairing.device.notNow")}
         </Button>
-        {props.canConfigureRelay ? (
+        {canEnable ? (
           <Button
             variant="default"
             style={FLEX_ONE_STYLE}

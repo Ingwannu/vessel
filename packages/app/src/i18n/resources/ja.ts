@@ -2105,6 +2105,8 @@ export const ja: TranslationResources = {
       tailscaleDocs: "Tailscale を設定",
       tailscaleDocsAccessibility: "Tailscale で接続する方法を読む",
       updateRequired: "Vessel Desktop からリレーを有効にするにはホストを更新してください。",
+      relayEndpointRequired:
+        "Vessel には既定のリレーがありません。このホストで vessel-app daemon config set daemon.relay.endpoint <host:port> を実行して自分のリレーを設定し、デーモンを再起動してからリレーを有効にしてください。",
       unavailable: "ペアリングオファーが利用できません。",
       hint: "スマートフォンのVesselでこのQRコードをスキャンするか、以下のリンクをコピーしてください。",
       securityWarning:

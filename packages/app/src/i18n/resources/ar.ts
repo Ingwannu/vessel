@@ -2082,6 +2082,8 @@ export const ar: TranslationResources = {
       tailscaleDocs: "إعداد Tailscale",
       tailscaleDocsAccessibility: "اقرأ كيفية الاتصال عبر Tailscale",
       updateRequired: "حدّث المضيف لتمكين التتابع من Vessel Desktop.",
+      relayEndpointRequired:
+        "لا يحتوي Vessel على تتابع افتراضي. اضبط التتابع الخاص بك على هذا المضيف باستخدام vessel-app daemon config set daemon.relay.endpoint <host:port>، ثم أعد تشغيل Daemon الخاص به ومكّن التتابع.",
       unavailable: "عرض الاقتران غير متاح.",
       hint: "قم بمسح رمز QR هذا باستخدام Vessel على هاتفك، أو انسخ الرابط أدناه.",
       securityWarning:

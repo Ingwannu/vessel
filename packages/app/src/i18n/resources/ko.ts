@@ -2094,6 +2094,8 @@ export const ko: TranslationResources = {
       tailscaleDocs: "Tailscale 설정",
       tailscaleDocsAccessibility: "Tailscale로 연결하는 방법 읽기",
       updateRequired: "Vessel 데스크톱에서 릴레이를 활성화하려면 호스트를 업데이트하세요.",
+      relayEndpointRequired:
+        "Vessel에는 기본 릴레이가 없습니다. 이 호스트에서 vessel-app daemon config set daemon.relay.endpoint <host:port>로 직접 운영하는 릴레이를 설정하고 데몬을 재시작한 뒤 릴레이를 활성화하세요.",
       unavailable: "페어링 정보를 사용할 수 없습니다.",
       hint: "휴대폰의 Vessel로 이 QR 코드를 스캔하거나 아래 링크를 복사하세요.",
       securityWarning:

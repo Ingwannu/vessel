@@ -2138,6 +2138,8 @@ export const es: TranslationResources = {
       tailscaleDocs: "Configurar Tailscale",
       tailscaleDocsAccessibility: "Leer cómo conectarse con Tailscale",
       updateRequired: "Actualice el host para habilitar el relé desde Vessel Desktop.",
+      relayEndpointRequired:
+        "Vessel no tiene un relé predeterminado. Configure el suyo en este host con vessel-app daemon config set daemon.relay.endpoint <host:port>, reinicie su daemon y luego habilite el relé.",
       unavailable: "Oferta de maridaje no disponible.",
       hint: "Escanee este código QR con Vessel en su teléfono o copie el enlace a continuación.",
       securityWarning:

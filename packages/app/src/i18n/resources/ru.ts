@@ -2122,6 +2122,8 @@ export const ru: TranslationResources = {
       tailscaleDocs: "Настроить Tailscale",
       tailscaleDocsAccessibility: "Узнать, как подключиться через Tailscale",
       updateRequired: "Обновите хост, чтобы включить ретранслятор из Vessel Desktop.",
+      relayEndpointRequired:
+        "У Vessel нет ретранслятора по умолчанию. Укажите свой на этом хосте командой vessel-app daemon config set daemon.relay.endpoint <host:port>, перезапустите демон, затем включите ретранслятор.",
       unavailable: "Данные для сопряжения недоступны.",
       hint: "Отсканируйте этот QR-код с помощью Vessel на телефоне или скопируйте ссылку ниже.",
       securityWarning:

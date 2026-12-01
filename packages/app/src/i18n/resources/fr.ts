@@ -2135,6 +2135,8 @@ export const fr: TranslationResources = {
       tailscaleDocs: "Configurer Tailscale",
       tailscaleDocsAccessibility: "Lire comment se connecter via Tailscale",
       updateRequired: "Mettez à jour l’hôte pour activer le relais depuis Vessel Desktop.",
+      relayEndpointRequired:
+        "Vessel n’a pas de relais par défaut. Configurez le vôtre sur cet hôte avec vessel-app daemon config set daemon.relay.endpoint <host:port>, redémarrez son daemon, puis activez le relais.",
       unavailable: "Offre d’association indisponible.",
       hint: "Scannez ce code QR avec Vessel sur votre téléphone, ou copiez le lien ci-dessous.",
       securityWarning:

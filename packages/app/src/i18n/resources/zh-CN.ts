@@ -2060,6 +2060,8 @@ export const zhCN: TranslationResources = {
       tailscaleDocs: "设置 Tailscale",
       tailscaleDocsAccessibility: "了解如何通过 Tailscale 连接",
       updateRequired: "请更新主机，以便从 Vessel Desktop 启用中继。",
+      relayEndpointRequired:
+        "Vessel 没有默认中继。请在此主机上运行 vessel-app daemon config set daemon.relay.endpoint <host:port> 设置你自己的中继，重启其 Daemon，然后启用中继。",
       unavailable: "配对 offer 不可用。",
       hint: "用手机上的 Vessel 扫描此二维码，或复制下方链接。",
       securityWarning: "请像保管密码一样保管此配对链接。任何获得此链接的人都可以访问此守护进程。",

@@ -5,7 +5,7 @@ import {
   openSettingsHostSection,
   selectSettingsHost,
 } from "../support/helpers/settings";
-import { test } from "../support/fixtures";
+import { expect, test } from "../support/fixtures";
 import { startTailscaleTestDaemon } from "../support/helpers/tailscale-daemon";
 import { startIsolatedHostDaemon } from "../support/helpers/isolated-host-daemon";
 import {
@@ -38,6 +38,22 @@ test("opens relay consent in browser web", async ({ page }) => {
     await preparePairingHost(page, daemon);
     await openPairDeviceModal(page);
     await expectRelayConsent(page);
+  } finally {
+    await daemon.close();
+  }
+});
+
+// Vessel: no Paseo hosted relay, so a host without an endpoint of its own gets setup steps.
+test("asks for a relay endpoint on a host without one", async ({ page }) => {
+  const daemon = await startIsolatedHostDaemon("pair-device-browser-no-relay-endpoint");
+  try {
+    await preparePairingHost(page, daemon);
+    await openPairDeviceModal(page);
+    const modal = page.getByTestId("devices-relay-pairing");
+    await expect(modal.getByTestId("pair-device-relay-endpoint-required")).toContainText(
+      "vessel-app daemon config set daemon.relay.endpoint",
+    );
+    await expect(modal.getByRole("button", { name: "Enable relay", exact: true })).toHaveCount(0);
   } finally {
     await daemon.close();
   }
