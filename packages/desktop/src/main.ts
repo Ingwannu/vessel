@@ -147,8 +147,16 @@ let bootstrapIsComplete = false;
 app.setName(APP_NAME);
 // Vessel: Electron names its data and log folders after the app ("Vessel"). On macOS and Windows
 // that is the same folder as Rust Vessel's config dir ("vessel"), so keep both under vessel-app.
+// A forced folder (PASEO_ELECTRON_USER_DATA_DIR, applied again below) wins without asking for
+// appData: on Windows appData needs an existing %USERPROFILE%\AppData\Roaming, and the packaged
+// smoke points USERPROFILE at an empty folder. The throw here, before the first log line, left
+// Electron's modal error box open and the app hung without a window.
 const USER_DATA_DIRNAME = "vessel-app";
-app.setPath("userData", path.join(app.getPath("appData"), USER_DATA_DIRNAME));
+app.setPath(
+  "userData",
+  process.env.PASEO_ELECTRON_USER_DATA_DIR?.trim() ||
+    path.join(app.getPath("appData"), USER_DATA_DIRNAME),
+);
 log.transports.file.resolvePathFn = (variables) =>
   path.join(app.getPath("userData"), "logs", variables.fileName ?? "main.log");
 log.info("[desktop] app startup", {
