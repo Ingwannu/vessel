@@ -1,4 +1,5 @@
 import { type Page } from "@playwright/test";
+import { VESSEL_HAS_DISCORD } from "@/constants/vessel";
 import { test, expect } from "../support/fixtures";
 
 async function openProjectHome(page: Page) {
@@ -13,7 +14,10 @@ async function scrollToHomeFooter(page: Page) {
 
 async function expectHomeActionsReachable(page: Page) {
   const providers = page.getByTestId("open-project-setup-providers");
-  const community = page.getByRole("button", { name: "Community", exact: true });
+  // Vessel hides the Discord ("Community") button; Sponsor then ends the community row.
+  const community = VESSEL_HAS_DISCORD
+    ? page.getByRole("button", { name: "Community", exact: true })
+    : page.getByTestId("community-links-sponsor");
   await expect(providers).toBeInViewport({ ratio: 1 });
   await expect(community).toBeInViewport({ ratio: 1 });
   const providerBounds = await providers.boundingBox();

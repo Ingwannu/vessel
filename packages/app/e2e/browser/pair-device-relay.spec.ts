@@ -1,3 +1,4 @@
+import { VESSEL_HAS_MOBILE_APP } from "@/constants/vessel";
 import { gotoAppShell, openSettings } from "../support/helpers/app";
 import {
   addDirectHostFromSettings,
@@ -93,9 +94,14 @@ test("turns Tailscale on and off from Devices, asking first over Tailscale", asy
     await test.step("While its status loads, the row never shows Tailscale off", async () => {
       const address = daemon.tailscaleAddress;
       await expectTailscaleRowLoadsOn(page, address, () => preparePairingHost(page, daemon));
-      await expectTailscaleRowLoadsOn(page, address, () => openSetupMobileStep(page, daemon));
+      // Vessel has no phone app, so setup has no Mobile step; Devices still runs both checks.
+      if (VESSEL_HAS_MOBILE_APP) {
+        await expectTailscaleRowLoadsOn(page, address, () => openSetupMobileStep(page, daemon));
+      }
       const restoreSpeed = await slowConnectionToHost(page, daemon.port, 300);
-      await expectTailscaleRowLoadsOn(page, address, () => openSetupMobileStep(page, daemon));
+      if (VESSEL_HAS_MOBILE_APP) {
+        await expectTailscaleRowLoadsOn(page, address, () => openSetupMobileStep(page, daemon));
+      }
       await expectTailscaleRowLoadsOn(page, address, () => preparePairingHost(page, daemon));
       await test.step("Turning Tailscale off and back on settles over a slow connection", async () => {
         await disableTailscale(page, address);
@@ -156,6 +162,8 @@ test("refreshes Tailscale availability in place after Tailscale starts", async (
     });
 
     await test.step("Setup mobile step also refreshes Tailscale availability in place", async () => {
+      // Vessel has no phone app, so setup has no Mobile step.
+      if (!VESSEL_HAS_MOBILE_APP) return;
       await daemon.setTailscaleAvailable(false);
       await openSetupMobileStep(page, daemon);
       await expectTailscaleUnavailable(page);

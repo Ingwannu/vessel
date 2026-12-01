@@ -112,6 +112,8 @@ test("a new user is walked through setup once", async ({ page }, testInfo) => {
     });
 
     await test.step("Skip setup closes it for good", async () => {
+      // Without the phone step Orchestration is the last step, which offers Finish, not Skip.
+      if (!VESSEL_HAS_MOBILE_APP) await goToSetupStep(page, "Projects");
       await skipSetup(page);
       await page.reload();
       await expect(
