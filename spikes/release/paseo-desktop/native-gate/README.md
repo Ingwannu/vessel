@@ -97,9 +97,11 @@ The URI-enabled preview runs the full suite through macOS Launch Services
 and the Windows Start menu. After the project click, each OS opens a cold
 agent link and a second link with the app already running. The second
 agent must appear in the original process and window. Windows also checks
-that reopening the app restores that window. The separate Windows direct
-and portable tests keep their ordinary launch checks because the OS
-handles URI activation outside the directly launched executable.
+that reopening the app restores that window. The receipt records warm URI
+and reopen success only after matching the original PID and window handle.
+The separate Windows direct and portable tests keep their ordinary launch
+checks because the OS handles URI activation outside the directly
+launched executable.
 
 The job summary contains fixed witness names and checked source and
 package hashes. Screenshots, synthetic credentials, packages and raw

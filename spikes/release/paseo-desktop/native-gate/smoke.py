@@ -552,14 +552,16 @@ class Gate:
         first = self.observe(self.desktop.exe, cold["marker"], "cold_uri")
         self.focus_other(first)
         self.desktop.launch(warm["uri"])
-        after = self.observe(self.desktop.exe, warm["marker"], "warm_uri")
+        after = self.observe(self.desktop.exe, warm["marker"], "warm_uri_content")
         require((after.pid, after.handle) == (first.pid, first.handle), "warm_uri_replaced_window")
+        self.evidence["warm_uri"] = self.evidence.pop("warm_uri_content")
         if isinstance(self.desktop, Windows):
             self.focus_other(after)
             self.desktop.launch()
-            reopened = self.observe(self.desktop.exe, warm["marker"], "ordinary_reopen")
+            reopened = self.observe(self.desktop.exe, warm["marker"], "ordinary_reopen_content")
             require((reopened.pid, reopened.handle) == (after.pid, after.handle),
                     "reopen_replaced_window")
+            self.evidence["ordinary_reopen"] = self.evidence.pop("ordinary_reopen_content")
             after = reopened
         self.close(after)
 
