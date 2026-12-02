@@ -20,7 +20,7 @@ import tempfile
 import time
 
 from desktop import Failure, HERE, Mac, WINDOWS_OCR_FAILURES, Window, Windows, require, run
-from macos_frame_log import FRAME_DIAGNOSTICS_ENV, FRAME_RECEIPT, FRAME_STAGES, observed_stages
+from macos_frame_log import FRAME_DIAGNOSTICS_ENV, FRAME_RECEIPT, FRAME_STAGES, RENDER_ERRORS_ENV, collect_log
 
 PIN = "7d74ecb74dc4502b90ad11a9c3a97d4ab9db2302"
 PORT = 7767
@@ -642,7 +642,7 @@ def macos_frame_probe_needed(receipt):
             and all(comparison.get(key, {}).get("projectVisible") is False for key in ("window", "screen")))
 
 
-def exercise_macos_frames(desktop, inputs, artifacts, observations, cleanup):
+def exercise_macos_frames(desktop, inputs, artifacts, observations, renderer_errors, cleanup):
     # The ordinary receipt is already complete. Start a new fixture so its
     # app requests, credentials and teardown belong to this diagnostic only.
     require(desktop.gone() and desktop.running_application() is None, "macos_frame_profile_not_fresh")
@@ -661,10 +661,18 @@ def exercise_macos_frames(desktop, inputs, artifacts, observations, cleanup):
             desktop.launch_frame_diagnostic(log)
             app = wait_for(desktop.running_application, "macos_frame_process_unverified", 10)
             gate.windows.append(app)
+            stages_complete_at = None
 
             def collect():
-                observations.update(observed_stages(log))
-                return len(observations) == len(FRAME_STAGES)
+                nonlocal stages_complete_at
+                collect_log(log, observations, renderer_errors)
+                if len(observations) != len(FRAME_STAGES):
+                    return False
+                # GPUI's frame callback can precede renderer submission.
+                now = time.monotonic()
+                if stages_complete_at is None:
+                    stages_complete_at = now
+                return now - stages_complete_at >= 1.2
 
             wait_for(collect, "macos_frame_stages_incomplete", 15)
         finally:
@@ -674,7 +682,11 @@ def exercise_macos_frames(desktop, inputs, artifacts, observations, cleanup):
                     if app is not None:
                         gate.windows.append(app)
             finally:
-                finalize_fixture(gate, desktop, daemon, True, cleanup)
+                try:
+                    finalize_fixture(gate, desktop, daemon, True, cleanup)
+                finally:
+                    if launch_attempted and log.is_file():
+                        collect_log(log, observations, renderer_errors)
 
 
 def write_macos_frame_report(desktop, inputs, artifacts, ordinary_output):
@@ -682,13 +694,16 @@ def write_macos_frame_report(desktop, inputs, artifacts, ordinary_output):
     if output.exists() or output.is_symlink():
         return
     observations = set()
+    renderer_errors = {"bridgeReady": False, "categories": {}}
     cleanup = {}
     diagnostic = {"ordinaryReceiptSha256": hashlib.sha256(ordinary_output.read_bytes()).hexdigest()}
     try:
-        diagnosed("macos_frame_diagnostic", exercise_macos_frames, desktop, inputs, artifacts, observations, cleanup)
+        diagnosed("macos_frame_diagnostic", exercise_macos_frames,
+                  desktop, inputs, artifacts, observations, renderer_errors, cleanup)
     except Failure as error:
         diagnostic["failure"] = str(error)
     diagnostic["stages"] = {key: key in observations for key in FRAME_STAGES}
+    diagnostic["rendererErrors"] = renderer_errors
     diagnostic["cleanup"] = cleanup
     with output.open("x", encoding="ascii") as receipt:
         receipt.write(json.dumps(diagnostic, indent=2) + "\n")
@@ -702,7 +717,8 @@ def dispatch(args):
                 "VESSEL_GPUI_SERVER_ID", "VESSEL_GPUI_PASSWORD_FILE"):
         require(key not in os.environ, "desktop_environment_not_clean")
     if not windows:
-        require(FRAME_DIAGNOSTICS_ENV not in os.environ, "macos_ordinary_frame_diagnostics_enabled")
+        require(FRAME_DIAGNOSTICS_ENV not in os.environ and RENDER_ERRORS_ENV not in os.environ,
+                "macos_ordinary_frame_diagnostics_enabled")
     require(not args.elevated_diagnostics or (windows and args.windows_launch == "shortcut"),
             "elevated_diagnostics_requires_shortcut")
     inputs = args.inputs.resolve()

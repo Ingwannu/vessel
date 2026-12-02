@@ -93,8 +93,9 @@ If the two stable macOS captures both lack the project, the fixture first
 saves the ordinary failure and verifies cleanup. It then uses the same
 checked bundle in a new process and fresh isolated daemon to measure the
 app's CPU scene and frame callbacks. The diagnostic reads protected stderr
-and supplies seven fixed booleans in a separate report. The ordinary
-visual and pointer witnesses determine the job result.
+and supplies seven fixed frame booleans in a separate report. It also
+records the renderer bridge readiness flag and allowlisted error categories.
+The ordinary visual and pointer witnesses determine the job result.
 
 The URI-enabled preview runs the full suite through macOS Launch Services
 and the Windows Start menu. After the project click, each OS opens a cold

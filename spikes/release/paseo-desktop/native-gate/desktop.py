@@ -14,7 +14,7 @@ import subprocess
 import sys
 import zipfile
 
-from macos_frame_log import FRAME_DIAGNOSTICS_ENV
+from macos_frame_log import FRAME_DIAGNOSTICS_ENV, RENDER_ERRORS_ENV
 
 HERE = Path(__file__).resolve().parent
 WINDOWS_OCR_FAILURES = frozenset({"windows_ocr_helper_timeout", "windows_ocr_helper_failed",
@@ -487,7 +487,8 @@ class Mac:
     def launch_frame_diagnostic(self, log):
         log.touch(mode=0o600, exist_ok=False)
         run(["open", "-n", "--env", f"{FRAME_DIAGNOSTICS_ENV}=1",
-             "--env", "RUST_LOG=off,vessel_gpui_macos_frame=info",
+             "--env", f"{RENDER_ERRORS_ENV}=1",
+             "--env", "RUST_LOG=off,vessel_gpui_macos_frame=info,vessel_gpui_macos_render_error=info",
              "--stderr", log, "--stdout", os.devnull, self.app], timeout=8)
 
     @staticmethod

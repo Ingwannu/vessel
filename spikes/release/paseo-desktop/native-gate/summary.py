@@ -8,7 +8,7 @@ import re
 import sys
 
 from desktop import WINDOWS_OCR_FAILURES
-from macos_frame_log import FRAME_RECEIPT, FRAME_STAGES
+from macos_frame_log import FRAME_RECEIPT, FRAME_STAGES, RENDER_ERROR_CATEGORIES
 
 WITNESSES = {
     "package_installed": "Package installed and registration verified",
@@ -95,7 +95,13 @@ def macos_frame_summary(path, ordinary_receipt):
     stages = diagnostic.get("stages")
     if not isinstance(stages, dict):
         return None
-    return {key: stages.get(key) is True for key in FRAME_STAGES}
+    renderer = diagnostic.get("rendererErrors", {})
+    categories = renderer.get("categories", {})
+    return {
+        "stages": {key: stages.get(key) is True for key in FRAME_STAGES},
+        "rendererErrors": {"bridgeReady": renderer.get("bridgeReady") is True,
+                           "categories": {key: categories.get(key) is True for key in RENDER_ERROR_CATEGORIES}},
+    }
 
 
 def main():
@@ -206,7 +212,10 @@ def main():
     if report.get("platform") == "darwin" and report.get("failure") == "ordinary_authenticated_launch":
         frame_stages = macos_frame_summary(path, ordinary_receipt)
         if frame_stages is not None:
-            lines.extend(["", "### macOS opt-in frame stages", "", "```json", json.dumps(frame_stages), "```"])
+            lines.extend(["", "### macOS opt-in frame stages", "", "```json",
+                          json.dumps(frame_stages["stages"]), "```",
+                          "", "### macOS opt-in renderer errors", "", "```json",
+                          json.dumps(frame_stages["rendererErrors"], sort_keys=True), "```"])
     if report.get("suite") == "ordinary":
         lines.extend(["", "This route verifies ordinary launch. The OS-handler route exercises cold and warm links."])
     for key, label in (("artifactCommit", "Desktop source"), ("daemonCommit", "Daemon source"),
