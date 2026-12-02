@@ -31,7 +31,9 @@ launcher's privilege and the installed application's token. The test
 accepts the hosted Windows Server desktop as evidence for that image.
 Windows OCR must be available in English. The macOS fixture requires
 a logged-in GUI session with screen capture and native pointer input
-available. The workflow reports an unmet requirement as a failure.
+available. Missing capability fails the affected witness and the job.
+Install and foreground launch are recorded independently of GUI capture.
+The summary exposes the two macOS capability checks separately.
 
 The ordinary suite is the gate for the first packaged GPUI preview.
 Cold and warm URI activation need a later package with the desktop URI

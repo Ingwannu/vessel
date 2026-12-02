@@ -6,10 +6,10 @@ import Vision
 enum FixtureError: Error { case unavailable, invalidCommand }
 let arguments = Array(CommandLine.arguments.dropFirst())
 switch arguments.first {
-case "preflight":
-    guard CGPreflightScreenCaptureAccess(), CGPreflightPostEventAccess() else {
-        throw FixtureError.unavailable
-    }
+case "permissions":
+    let permissions = ["screenCapture": CGPreflightScreenCaptureAccess(),
+                       "pointerInput": CGPreflightPostEventAccess()]
+    FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: permissions))
 case "click":
     guard arguments.count == 3, let x = Double(arguments[1]), let y = Double(arguments[2])
     else { throw FixtureError.invalidCommand }
