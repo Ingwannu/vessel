@@ -4,7 +4,14 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $Inputs = (Resolve-Path $Inputs).Path
-$python = (Get-Command python -CommandType Application).Source
+# A hosted image can advertise both CPython and the WindowsApps alias.
+# Resolve one executable before constructing either native invocation.
+$python = Get-Command python.exe -CommandType Application -All |
+    Where-Object { $_.Path -notlike '*\Microsoft\WindowsApps\*' } |
+    Select-Object -First 1 -ExpandProperty Path
+if (-not $python) { throw 'The Windows fixture requires an installed Python executable.' }
+& $python -I -B -c 'import sys; sys.exit(0 if sys.platform == "win32" and sys.version_info >= (3, 11) else 1)'
+if ($LASTEXITCODE -ne 0) { throw 'The Windows fixture requires native Python 3.11 or newer.' }
 $smoke = Join-Path $PSScriptRoot 'smoke.py'
 $report = Join-Path $Inputs 'receipt.json'
 $arguments = @('-B', $smoke, '--inputs', $Inputs, '--report', $report,
@@ -33,12 +40,14 @@ function Test-OrdinaryReceipt {
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $principal = [Security.Principal.WindowsPrincipal]::new($identity)
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    Write-Host 'Windows launcher token is unelevated.'
     & $python @arguments
     if ($LASTEXITCODE -ne 0 -or -not (Test-OrdinaryReceipt)) {
         throw 'The standard-user Windows fixture did not verify every required checkpoint.'
     }
     exit 0
 }
+Write-Host 'Windows launcher token is elevated.'
 
 # Try an unelevated token in the current desktop login. The child and
 # its receipt must both explicitly report success.

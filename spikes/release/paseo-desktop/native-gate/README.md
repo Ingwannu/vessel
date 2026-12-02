@@ -32,6 +32,8 @@ It attempts package removal even if window cleanup fails and also
 verifies the daemon no longer listens on its local port.
 
 Windows requires the native x64 desktop and an unelevated fixture token.
+The launcher checks one installed Python 3.11+ executable and skips the
+WindowsApps alias before dispatching either token path.
 On an elevated hosted login, the launcher attempts Windows' Basic User
 restriction in the same login. The fixture independently checks the
 launcher's privilege and the installed application's token. A successful
