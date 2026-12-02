@@ -123,6 +123,12 @@ this startup requirement in its Debian control template.
 
 ## macOS recipe
 
+Vessel enables the GPUI platform's `font-kit` feature for macOS. The pinned
+macOS backend uses it to select `AppleTextSystem` and rasterize text. Without
+it, an app can connect to the daemon and build project rows while rendering
+no glyphs. The packaging script checks the resolved backend feature, and the
+hosted fixture verifies the visible project and the native pointer click.
+
 On Apple Silicon macOS 15 with Xcode, Node/npm, Rust, resvg and
 ImageMagick, run `spikes/release/paseo-desktop/build-macos.sh 1.0.0 NEW_DIR`
 from a clean integrated checkout. The ZIP expands to `Vessel GPUI.app`,

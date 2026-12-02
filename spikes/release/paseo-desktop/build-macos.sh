@@ -37,6 +37,12 @@ unset VESSEL_UPDATE_KEY VESSEL_UPDATE_CHANNEL VESSEL_UPDATE_FEED VESSEL_UPDATE_F
 export VESSEL_BUILD_LABEL="$label" MACOSX_DEPLOYMENT_TARGET=15.0
 (
     cd "$repo/spikes/native"
+    # A bundle can authenticate and receive frame callbacks with GPUI's no-op text backend.
+    # Verify the selected platform backend before accepting the package for GUI tests.
+    cargo tree --locked --target aarch64-apple-darwin --package vessel-app --features paseo-desktop \
+        --edges normal --prefix none --format '{p}|,{f},' |
+        awk -F '[|]' '$1 ~ /^gpui-pre-macos v/ && $2 ~ /,font-kit,/ { print; found = 1 }
+                     END { if (!found) print "macOS GPUI text backend missing" > "/dev/stderr"; exit !found }'
     cargo build --locked --release --package vessel-app --bin vessel-app --features paseo-desktop
 )
 binary="$CARGO_TARGET_DIR/release/vessel-app"

@@ -75,6 +75,8 @@ futures-lite = "2"
 sha2 = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+# The macOS backend otherwise substitutes its no-op text system for glyph rendering.
+gpui-platform = { workspace = true, features = ["font-kit"] }
 log = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
