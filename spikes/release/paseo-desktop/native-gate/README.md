@@ -20,7 +20,9 @@ existing Vessel Electron product and handler separate from Vessel GPUI.
 
 The fixture starts a loopback-only daemon in a fresh application home. It
 generates a disposable password, proves that an unauthenticated client is
-refused, and seeds a project with the pinned SDK. The installed desktop
+refused, then seeds and reads back a project with the pinned SDK. It uses
+a project display name distinct from the path, so OCR cannot direct a
+click to the path beneath the project control. The installed desktop
 must show that project from the pinned daemon. Native pointer input clicks
 the on-screen project and the same window must display the fixture
 workspace. Windows also opens the portable ZIP's application. Removal
@@ -43,6 +45,10 @@ a logged-in GUI session with screen capture and native pointer input
 available. Missing capability fails the affected witness and the job.
 Install and foreground launch are recorded independently of GUI capture.
 The summary exposes the two macOS capability checks separately.
+If a project label is missing, the summary distinguishes a missing native
+window, unstable capture, unreadable text, and recognized connection
+states. Only fixed observations are emitted. The project and click
+witnesses still require the native window to show the synthetic labels.
 
 The ordinary suite is the gate for the first packaged GPUI preview.
 Cold and warm URI activation need a later package with the desktop URI

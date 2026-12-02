@@ -154,7 +154,7 @@ class Daemon:
             return False
 
     def seed(self, scratch):
-        repo = scratch / PROJECT_MARKER
+        repo = scratch / "fixture-repository"
         repo.mkdir()
         (repo / "fixture.txt").write_text("Private desktop package fixture\n", encoding="utf-8")
         git = ["git", "-C", repo]
@@ -163,7 +163,7 @@ class Daemon:
         run([*git, "-c", "user.name=Vessel Gate", "-c", "user.email=gate@example.invalid",
              "commit", "-qm", "Seed package fixture"], env=self.env)
         manifest = scratch / "fixture.json"
-        run(["node", HERE / "fixture.mjs", self.checkout, self.home, repo, manifest],
+        run(["node", HERE / "fixture.mjs", self.checkout, self.home, repo, manifest, PROJECT_MARKER],
             cwd=self.checkout, env=self.env, timeout=65)
         return json.loads(manifest.read_bytes())
 
@@ -208,6 +208,7 @@ class Gate:
         self.windows = []
         self.evidence = {}
         self.capabilities = {}
+        self.ordinary_visual = {}
 
     def foreground(self, executable):
         observed = diagnosed("native_foreground_probe", self.desktop.foreground)
@@ -227,23 +228,31 @@ class Gate:
             "pid": window.pid, "window": window.handle,
         }
 
-    def observe(self, executable, marker, stage, *, click=False, absent_before_click=None):
+    def observe(self, executable, marker, stage, *, click=False, absent_before_click=None,
+                fixture_server=None):
         frame = self.scratch / "sample.png"
+
         def sample():
             window = self.foreground(executable)
             if window is None or not window.handle:
                 return None
+            if fixture_server is not None:
+                self.ordinary_visual["foregroundWindow"] = True
             frame.unlink(missing_ok=True)
             diagnosed("native_window_capture", self.desktop.screenshot, window, frame)
             lines = diagnosed("native_ocr", self.desktop.ocr, frame)
             point = label_position(lines, marker)
             after = diagnosed("native_foreground_probe", self.desktop.foreground)
-            if point and after and (window.pid, window.handle) == (after.pid, after.handle):
-                if absent_before_click:
-                    require(not label_position(lines, absent_before_click),
-                            "workspace_already_visible_before_click")
-                return window, point
-            return None
+            if not after or (window.pid, window.handle) != (after.pid, after.handle):
+                return None
+            if fixture_server is not None:
+                self.record_ordinary_visual(lines, fixture_server)
+            if not point:
+                return None
+            if absent_before_click:
+                require(not label_position(lines, absent_before_click),
+                        "workspace_already_visible_before_click")
+            return window, point
 
         window, point = wait_for(sample, stage)
         if click:
@@ -254,6 +263,21 @@ class Gate:
                       struct.unpack(">II", header[16:24]))
         self.evidence[stage] = {"pid": window.pid, "window": window.handle, "shown": marker}
         return window
+
+    def record_ordinary_visual(self, lines, fixture_server):
+        # Store fixed observations only. The frame may show host or path text.
+        visual = self.ordinary_visual
+        visual["stableCapture"] = True
+        if lines:
+            visual["recognizedText"] = True
+        if label_position(lines, fixture_server):
+            visual["fixtureIdentity"] = True
+        if label_position(lines, "No projects on this host"):
+            visual["emptyProjectList"] = True
+        for status in ("Connected", "Connecting", "Reconnecting", "Disconnected"):
+            if label_position(lines, status, exact=True):
+                visual["lastConnectionLabel"] = status
+                break
 
     def focus_other(self, window):
         self.desktop.distract(self.scratch)
@@ -277,7 +301,8 @@ class Gate:
     def scenarios(self, portable, fixture):
         if isinstance(self.desktop, Mac):
             require(self.capabilities.get("screenCapture") is True, "macos_screen_capture_unavailable")
-        self.observe(self.desktop.exe, PROJECT_MARKER, "ordinary_authenticated_launch")
+        self.observe(self.desktop.exe, PROJECT_MARKER, "ordinary_authenticated_launch",
+                     fixture_server=fixture["serverId"])
         if isinstance(self.desktop, Mac):
             require(self.capabilities.get("pointerInput") is True, "macos_pointer_input_unavailable")
         ordinary = self.observe(self.desktop.exe, PROJECT_MARKER, "ordinary_pointer_attempt",
@@ -312,7 +337,7 @@ def foreground_other(desktop, window):
     return current is not None and current.pid != window.pid
 
 
-def label_position(lines, label):
+def label_position(lines, label, *, exact=False):
     expected = normalize(label)
     for line in lines:
         tokens = line["words"]
@@ -320,7 +345,7 @@ def label_position(lines, label):
             for end in range(start + 1, len(tokens) + 1):
                 words = tokens[start:end]
                 found = normalize(" ".join(word["text"] for word in words))
-                if expected in found:
+                if found == expected or (not exact and expected in found):
                     left = min(word["x"] for word in words)
                     top = min(word["y"] for word in words)
                     right = max(word["x"] + word["w"] for word in words)
@@ -402,6 +427,7 @@ def dispatch(args):
                     receipt["launchFailure"] = str(launch_error)
                 raise
             receipt["unauthenticatedClientRejected"] = True
+            receipt["fixtureProjectListed"] = True
             receipt["fixtureServerId"] = fixture["serverId"]
             gate.launch_installed()
             gate.scenarios(portable, fixture)
@@ -415,6 +441,7 @@ def dispatch(args):
             finally:
                 receipt["stages"] = gate.evidence
                 receipt["capabilities"] = gate.capabilities
+                receipt["ordinaryVisual"] = gate.ordinary_visual
                 if windows:
                     receipt["capabilities"]["windowsFixtureElevated"] = desktop.fixture_elevated
                     if desktop.app_elevated:

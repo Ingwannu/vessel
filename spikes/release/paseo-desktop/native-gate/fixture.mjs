@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { randomUUID } from "node:crypto";
 
-const [fork, home, repo, output] = process.argv.slice(2);
+const [fork, home, repo, output, projectName] = process.argv.slice(2);
 const source = (file) => pathToFileURL(join(fork, file)).href;
 const { createHostClient } = await import(source("packages/client/dist/node/index.js"));
 const { readLocalCredentialForTarget } = await import(
@@ -36,6 +36,8 @@ try {
   assert.equal(serverId, readFileSync(join(home, "server-id"), "utf8").trim());
   const project = (await client.addProject(repo)).project;
   assert.ok(project?.projectId);
+  // The clickable project label must be distinct from the path drawn below it.
+  await client.renameProject(project.projectId, projectName);
   const workspace = (await client.createWorkspace({
     source: { kind: "directory", path: repo, projectId: project.projectId },
     title: "Vessel Fixture Workshop",
@@ -68,6 +70,9 @@ try {
       uri: `vessel-gpui://h/${encodeURIComponent(serverId)}/agent/${encodeURIComponent(agent.id)}`,
     });
   }
+  const { projects } = await client.listProjects();
+  assert.equal(projects.find(({ projectId }) => projectId === project.projectId)?.projectDisplayName,
+    projectName);
   writeFileSync(output, JSON.stringify({ serverId, routes }), { flag: "wx" });
 } finally {
   await client.close();

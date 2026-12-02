@@ -35,6 +35,21 @@ def main():
         lines.append(f"| {title} | {result} |")
     lines.append("| Credential-free fixture client was refused | "
                  + ("Passed |" if report.get("unauthenticatedClientRejected") is True else "Unverified |"))
+    lines.append("| Authenticated SDK read back the named fixture project | "
+                 + ("Passed |" if report.get("fixtureProjectListed") is True else "Unverified |"))
+    visual = report.get("ordinaryVisual", {})
+    for key, title in (
+        ("foregroundWindow", "Native foreground window present"),
+        ("stableCapture", "Foreground window stable during capture"),
+        ("recognizedText", "Text recognized in a stable capture"),
+        ("fixtureIdentity", "Fixture daemon identity recognized"),
+        ("emptyProjectList", "Empty project list recognized"),
+    ):
+        observed = "Observed" if visual.get(key) is True else "Unverified"
+        lines.append(f"| {title} | {observed} |")
+    connection = visual.get("lastConnectionLabel")
+    if connection in ("Connected", "Connecting", "Reconnecting", "Disconnected"):
+        lines.append(f"| Last recognized app connection status | {connection} |")
     for key, title in (("desktopClosed", "Observed desktop processes closed"), ("removed", "Package removed"),
                        ("daemonCleaned", "Daemon exited and released its listener")):
         status = "Passed" if report.get(key) is True else "Unverified or failed"
