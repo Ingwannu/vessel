@@ -333,6 +333,37 @@ class Mac:
     def permissions(self):
         return json.loads(run([self.visual, "permissions"], capture=True))
 
+    def hardware(self):
+        return json.loads(run([self.visual, "hardware"], timeout=8, capture=True))
+
+    def frame_sample(self, window, frame):
+        sample = json.loads(run([self.visual, "frame", frame], timeout=8, capture=True))
+        _, _, width, height = window.rect
+        sample.update(pointWidth=round(width), pointHeight=round(height),
+                      scaleXPercent=round(100 * sample["pixelWidth"] / width),
+                      scaleYPercent=round(100 * sample["pixelHeight"] / height))
+        return sample
+
+    def launch_reference(self, scratch):
+        # Bundle the checked-in AppKit helper so it appears as its own app.
+        # Keep the process handle for cleanup even if its window never appears.
+        contents = scratch / "Capture Reference.app/Contents"
+        binary = contents / "MacOS/capture-reference"
+        binary.parent.mkdir(parents=True)
+        shutil.copy2(self.visual, binary)
+        with (contents / "Info.plist").open("xb") as info:
+            plistlib.dump({
+                "CFBundleIdentifier": "org.vessel.fixture.capture-reference",
+                "CFBundleExecutable": binary.name,
+                "CFBundleName": "Capture Reference",
+                "CFBundlePackageType": "APPL",
+                "NSPrincipalClass": "NSApplication",
+            }, info)
+        run(["codesign", "--force", "--sign", "-", contents.parent], timeout=15)
+        process = subprocess.Popen([binary, "reference"], stdin=subprocess.DEVNULL,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return process, binary
+
     def foreground(self):
         data = json.loads(run([self.visual, "foreground"], timeout=8, capture=True))
         if data is None:

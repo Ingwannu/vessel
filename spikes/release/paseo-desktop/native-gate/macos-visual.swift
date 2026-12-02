@@ -1,15 +1,87 @@
 import AppKit
 import CoreGraphics
 import Foundation
+import Metal
 import Vision
 
 enum FixtureError: Error { case unavailable, invalidCommand }
+
+func captureBitmap(_ path: String) throws -> CGImage {
+    guard let image = NSImage(contentsOfFile: path),
+          let bitmap = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
+    else { throw FixtureError.unavailable }
+    return bitmap
+}
+
+func samplePixels(_ bitmap: CGImage) throws -> [String: Int] {
+    let side = 48
+    var sampled = [UInt8](repeating: 0, count: side * side * 4)
+    return try sampled.withUnsafeMutableBytes { data in
+        let rgba = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+        guard let context = CGContext(data: data.baseAddress, width: side, height: side,
+                                      bitsPerComponent: 8, bytesPerRow: side * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: rgba)
+        else { throw FixtureError.unavailable }
+        context.interpolationQuality = .none
+        context.draw(bitmap, in: CGRect(x: 0, y: 0, width: CGFloat(side), height: CGFloat(side)))
+        var colors = Set<Int>()
+        var darkest = 255, brightest = 0, opaque = 0
+        for index in stride(from: 0, to: data.count, by: 4) {
+            let r = Int(data[index]), g = Int(data[index + 1]), b = Int(data[index + 2])
+            let luma = (3 * r + 6 * g + b) / 10
+            darkest = min(darkest, luma)
+            brightest = max(brightest, luma)
+            colors.insert((r >> 4) << 8 | (g >> 4) << 4 | (b >> 4))
+            if data[index + 3] == 255 { opaque += 1 }
+        }
+        return ["pixelWidth": bitmap.width, "pixelHeight": bitmap.height,
+                "colorBuckets": colors.count, "lumaRange": brightest - darkest,
+                "opaquePercent": opaque * 100 / (side * side)]
+    }
+}
+
 let arguments = Array(CommandLine.arguments.dropFirst())
 switch arguments.first {
 case "permissions":
     let permissions = ["screenCapture": CGPreflightScreenCaptureAccess(),
                        "pointerInput": CGPreflightPostEventAccess()]
     FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: permissions))
+case "hardware":
+    let device = MTLCreateSystemDefaultDevice()
+    var result = ["metalDevice": device != nil]
+    if let device {
+        result["metalHeadless"] = device.isHeadless
+        result["metalLowPower"] = device.isLowPower
+        result["metalUnifiedMemory"] = device.hasUnifiedMemory
+    }
+    FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: result))
+case "reference":
+    // This native control isolates window capture and Vision from GPUI/Metal.
+    let app = NSApplication.shared
+    app.setActivationPolicy(.regular)
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 260),
+                          styleMask: [.titled, .closable], backing: .buffered, defer: false)
+    window.title = "Native visual probe"
+    window.isReleasedWhenClosed = false
+    let content = NSView(frame: NSRect(x: 0, y: 0, width: 560, height: 260))
+    content.wantsLayer = true
+    content.layer?.backgroundColor = NSColor.white.cgColor
+    let label = NSTextField(labelWithString: "Vessel Capture Reference")
+    label.frame = NSRect(x: 24, y: 150, width: 512, height: 54)
+    label.textColor = .black
+    label.font = .systemFont(ofSize: 32, weight: .semibold)
+    content.addSubview(label)
+    let control = NSButton(title: "Reference Button", target: nil, action: nil)
+    control.frame = NSRect(x: 24, y: 56, width: 200, height: 50)
+    content.addSubview(control)
+    window.contentView = content
+    window.center()
+    DispatchQueue.main.async {
+        window.makeKeyAndOrderFront(nil)
+        app.activate()
+    }
+    app.run()
 case "foreground":
     guard let app = NSWorkspace.shared.frontmostApplication,
           let path = app.executableURL?.path else {
@@ -43,10 +115,8 @@ case "click":
     down.post(tap: .cghidEventTap)
     up.post(tap: .cghidEventTap)
 case "ocr":
-    guard arguments.count == 2,
-          let image = NSImage(contentsOfFile: arguments[1]),
-          let bitmap = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
-    else { throw FixtureError.unavailable }
+    guard arguments.count == 2 else { throw FixtureError.invalidCommand }
+    let bitmap = try captureBitmap(arguments[1])
     let request = VNRecognizeTextRequest()
     request.recognitionLanguages = ["en-US"]
     try VNImageRequestHandler(cgImage: bitmap).perform([request])
@@ -59,6 +129,10 @@ case "ocr":
                            "h": Double(box.height) * height]]]
     }
     FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: lines))
+case "frame":
+    guard arguments.count == 2 else { throw FixtureError.invalidCommand }
+    let sample = try samplePixels(captureBitmap(arguments[1]))
+    FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: sample))
 default:
     throw FixtureError.invalidCommand
 }

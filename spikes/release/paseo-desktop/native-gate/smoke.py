@@ -265,6 +265,7 @@ class Gate:
         self.evidence = {}
         self.capabilities = {}
         self.ordinary_visual = {}
+        self.ordinary_sample = None
 
     def foreground(self, executable, expected_pid=None):
         observed = diagnosed("native_foreground_probe", self.desktop.foreground)
@@ -317,6 +318,10 @@ class Gate:
                 return None
             if fixture_server is not None:
                 self.record_ordinary_visual(lines, fixture_server)
+                if isinstance(self.desktop, Mac):
+                    saved = self.scratch / "last-stable-app.png"
+                    frame.replace(saved)
+                    self.ordinary_sample = (window, saved)
             if not point:
                 return None
             if absent_before_click:
@@ -350,6 +355,65 @@ class Gate:
             if label_position(lines, status, exact=True):
                 visual["lastConnectionLabel"] = status
                 break
+
+    def macos_diagnostics(self):
+        try:
+            self.capabilities.update(diagnosed("macos_hardware_probe", self.desktop.hardware))
+        except Failure as error:
+            self.capabilities["hardwareFailure"] = str(error)
+        if self.ordinary_sample is not None:
+            try:
+                self.capabilities["appFrame"] = diagnosed("macos_app_frame_sample", self.desktop.frame_sample,
+                                                           *self.ordinary_sample)
+            except Failure as error:
+                self.capabilities["appFrameFailure"] = str(error)
+        if self.capabilities.get("screenCapture") is True and not self.ordinary_visual.get("recognizedText"):
+            reference = {}
+            self.capabilities["captureReference"] = reference
+            try:
+                diagnosed("macos_capture_reference", self.macos_reference, reference)
+            except Failure as error:
+                reference["failure"] = str(error)
+
+    def macos_reference(self, reference):
+        process, binary = self.desktop.launch_reference(self.scratch)
+        frame = self.scratch / "capture-reference.png"
+
+        def sample():
+            window = self.desktop.foreground()
+            if window is None or window.pid != process.pid or window.executable.resolve() != binary.resolve():
+                return False
+            if not window.handle:
+                return False
+            reference["foregroundWindow"] = True
+            frame.unlink(missing_ok=True)
+            self.desktop.screenshot(window, frame)
+            lines = self.desktop.ocr(frame)
+            if window != self.desktop.foreground():
+                return False
+            reference["stableCapture"] = True
+            reference["frame"] = self.desktop.frame_sample(window, frame)
+            if lines:
+                reference["recognizedText"] = True
+            label_seen = label_position(lines, "Vessel Capture Reference") is not None
+            button_seen = label_position(lines, "Reference Button") is not None
+            reference["labelRecognized"] = label_seen
+            reference["buttonRecognized"] = button_seen
+            if label_seen and button_seen:
+                reference["recognizedControls"] = True
+                return True
+            return False
+
+        try:
+            wait_for(sample, "macos_reference_controls_unverified", 12)
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=5)
 
     def focus_other(self, window):
         self.desktop.distract(self.scratch)
@@ -524,6 +588,8 @@ def dispatch(args):
             try:
                 finalize_fixture(gate, desktop, daemon, installed, receipt)
             finally:
+                if not windows:
+                    gate.macos_diagnostics()
                 receipt["stages"] = gate.evidence
                 receipt["capabilities"] = gate.capabilities
                 receipt["ordinaryVisual"] = gate.ordinary_visual

@@ -17,6 +17,43 @@ WITNESSES = {
     "ordinary_reopen": "Relaunch returns to the existing window",
 }
 
+FRAME_LIMITS = {
+    "pixelWidth": 32768, "pixelHeight": 32768, "pointWidth": 32768, "pointHeight": 32768,
+    "scaleXPercent": 2000, "scaleYPercent": 2000, "colorBuckets": 2304,
+    "lumaRange": 255, "opaquePercent": 100,
+}
+
+
+def bounded_frame(sample):
+    if not isinstance(sample, dict):
+        return {}
+    return {key: value for key, limit in FRAME_LIMITS.items()
+            if type(value := sample.get(key)) is int and 0 <= value <= limit}
+
+
+def macos_visual_summary(capabilities):
+    details = {key: value for key in ("metalDevice", "metalHeadless", "metalLowPower", "metalUnifiedMemory")
+               if type(value := capabilities.get(key)) is bool}
+    app_frame = bounded_frame(capabilities.get("appFrame"))
+    if app_frame:
+        details["appFrame"] = app_frame
+    reference = capabilities.get("captureReference")
+    if isinstance(reference, dict):
+        details["captureReference"] = {key: reference.get(key) is True
+                                       for key in ("foregroundWindow", "stableCapture", "recognizedText",
+                                                   "labelRecognized", "buttonRecognized", "recognizedControls")}
+        reference_frame = bounded_frame(reference.get("frame"))
+        if reference_frame:
+            details["captureReference"]["frame"] = reference_frame
+        failure = reference.get("failure")
+        if failure in ("macos_capture_reference", "macos_reference_controls_unverified"):
+            details["captureReference"]["failure"] = failure
+    for key, expected in (("hardwareFailure", "macos_hardware_probe"),
+                          ("appFrameFailure", "macos_app_frame_sample")):
+        if capabilities.get(key) == expected:
+            details[key] = expected
+    return details
+
 
 def main():
     path = Path(sys.argv[1])
@@ -74,6 +111,13 @@ def main():
         if key in capabilities:
             status = "Available" if capabilities[key] is True else "Unavailable"
             lines.append(f"| {title} | {status} |")
+    visual_details = macos_visual_summary(capabilities) if report.get("platform") == "darwin" else {}
+    if "metalDevice" in visual_details:
+        status = "Present" if visual_details["metalDevice"] else "Unavailable"
+        lines.append(f"| macOS default Metal device | {status} |")
+    if "captureReference" in visual_details:
+        status = "Observed" if visual_details["captureReference"]["recognizedControls"] else "Unverified"
+        lines.append(f"| Same-login AppKit reference controls recognized | {status} |")
     if route in ("direct", "shortcut"):
         bound = "Passed" if "windows_shortcut_target_verified" in stages else "Unverified"
         lines.append(f"| Start menu target matches the manifest-verified installed executable | {bound} |")
@@ -93,6 +137,8 @@ def main():
         value = report.get(key)
         if isinstance(value, str) and re.fullmatch(r"[a-z_]{1,72}", value):
             lines.append(f"| {title} | `{value}` |")
+    if visual_details:
+        lines.extend(["", "```json", json.dumps(visual_details, sort_keys=True), "```"])
     lines.extend(["", "The ordinary suite leaves cold and warm URI navigation pending the URI-enabled source."])
     for key, label in (("artifactCommit", "Desktop source"), ("daemonCommit", "Daemon source"),
                        ("manifestSha256", "Package checksum manifest")):

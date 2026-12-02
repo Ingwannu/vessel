@@ -58,6 +58,13 @@ exceeds the seed SDK's single read. The fixture excludes both seed SDK
 identities. These diagnostics do not substitute for the project and
 click witnesses. macOS window capture excludes the shadow because it
 would offset the click when mapping screenshot pixels to screen points.
+If macOS OCR returns no text, the fixture renders a known AppKit window
+in the same desktop login and runs the same capture and Vision path. The
+summary includes fixed default Metal device properties, pixel and point
+dimensions, scale, a sampled color count and luminance range. This helps
+locate failures in rendering, window capture or OCR without sharing a
+frame. The reference uses no app or daemon data and runs after the GPUI
+fixture cleanup. A visible reference does not credit any GPUI action.
 
 The ordinary suite is the gate for the first packaged GPUI preview.
 Cold and warm URI activation need a later package with the desktop URI
