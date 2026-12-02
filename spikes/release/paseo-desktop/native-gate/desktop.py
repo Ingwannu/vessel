@@ -364,8 +364,8 @@ class Mac:
         return sample
 
     def launch_reference(self, scratch):
-        # Bundle the checked-in AppKit helper so it appears as its own app.
-        # Keep the process handle for cleanup even if its window never appears.
+        # Launch Services gives the control the same activation path as a
+        # native application opened from the logged-in user's desktop.
         contents = scratch / "Capture Reference.app/Contents"
         binary = contents / "MacOS/capture-reference"
         binary.parent.mkdir(parents=True)
@@ -379,12 +379,18 @@ class Mac:
                 "NSPrincipalClass": "NSApplication",
             }, info)
         run(["codesign", "--force", "--sign", "-", contents.parent], timeout=15)
-        process = subprocess.Popen([binary, "reference"], stdin=subprocess.DEVNULL,
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        return process, binary
+        pid_file = scratch / "capture-reference.pid"
+        run(["open", "-n", contents.parent, "--args", "reference", pid_file], timeout=8)
+        return binary, pid_file
 
     def foreground(self):
-        data = json.loads(run([self.visual, "foreground"], timeout=8, capture=True))
+        return self.window_info(["foreground"])
+
+    def window_for_pid(self, pid):
+        return self.window_info(["window", str(pid)])
+
+    def window_info(self, command):
+        data = json.loads(run([self.visual, *command], timeout=8, capture=True))
         if data is None:
             return None
         box = data["bounds"]

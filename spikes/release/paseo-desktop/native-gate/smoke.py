@@ -19,7 +19,7 @@ import sys
 import tempfile
 import time
 
-from desktop import Failure, HERE, Mac, Windows, require, run
+from desktop import Failure, HERE, Mac, Window, Windows, require, run
 
 PIN = "7d74ecb74dc4502b90ad11a9c3a97d4ab9db2302"
 PORT = 7767
@@ -397,20 +397,35 @@ class Gate:
                 reference["failure"] = str(error)
 
     def macos_reference(self, reference):
-        process, binary = self.desktop.launch_reference(self.scratch)
+        binary, pid_file = self.desktop.launch_reference(self.scratch)
+        reference["launchServicesDispatched"] = True
         frame = self.scratch / "capture-reference.png"
 
+        def started_pid():
+            try:
+                value = pid_file.read_text(encoding="ascii")
+            except FileNotFoundError:
+                return None
+            require(re.fullmatch(r"[1-9][0-9]{0,9}", value), "macos_reference_invalid_pid")
+            return int(value)
+
+        pid = wait_for(started_pid, "macos_reference_process_unverified", 8)
+        reference["processReported"] = True
+
         def sample():
-            window = self.desktop.foreground()
-            if window is None or window.pid != process.pid or window.executable.resolve() != binary.resolve():
+            window = self.desktop.window_for_pid(pid)
+            if window is None or window.pid != pid or window.executable.resolve() != binary.resolve():
                 return False
+            reference["processKnownToWorkspace"] = True
             if not window.handle:
                 return False
-            reference["foregroundWindow"] = True
+            reference["windowPresent"] = True
+            if self.desktop.foreground() == window:
+                reference["foregroundWindow"] = True
             frame.unlink(missing_ok=True)
             self.desktop.screenshot(window, frame)
             lines = self.desktop.ocr(frame)
-            if window != self.desktop.foreground():
+            if window != self.desktop.window_for_pid(pid):
                 return False
             reference["stableCapture"] = True
             reference["frame"] = self.desktop.frame_sample(window, frame)
@@ -428,13 +443,16 @@ class Gate:
         try:
             wait_for(sample, "macos_reference_controls_unverified", 12)
         finally:
-            if process.poll() is None:
-                process.terminate()
-                try:
-                    process.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait(timeout=5)
+            def close_reference():
+                if self.desktop.alive(pid):
+                    self.desktop.post_close(Window(pid, 0, binary))
+                    wait_for(lambda: not self.desktop.alive(pid), "macos_reference_process_close", 5)
+
+            try:
+                diagnosed("macos_reference_cleanup", close_reference)
+                reference["processClosed"] = True
+            except Failure as error:
+                reference["cleanupFailure"] = str(error)
 
     def focus_other(self, window):
         self.desktop.distract(self.scratch)

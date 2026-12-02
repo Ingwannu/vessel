@@ -71,7 +71,10 @@ summary includes fixed default Metal device properties, pixel and point
 dimensions, scale, a sampled color count and luminance range. This helps
 locate failures in rendering, window capture or OCR without sharing a
 frame. The reference uses no app or daemon data and runs after the GPUI
-fixture cleanup. A visible reference does not credit any GPUI action.
+fixture cleanup. Launch Services starts its signed fixture bundle. The
+diagnostic records the reference process, owned window, foreground status
+and capture independently. This preserves window evidence when another app
+holds focus. A visible reference does not credit any GPUI action.
 
 The ordinary suite is the gate for the first packaged GPUI preview.
 Cold and warm URI activation need a later package with the desktop URI

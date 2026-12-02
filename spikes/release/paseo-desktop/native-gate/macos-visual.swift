@@ -58,6 +58,10 @@ case "hardware":
     FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: result))
 case "reference":
     // This native control isolates window capture and Vision from GPUI/Metal.
+    guard arguments.count == 2 else { throw FixtureError.invalidCommand }
+    let pidFile = URL(fileURLWithPath: arguments[1])
+    let pid = ProcessInfo.processInfo.processIdentifier
+    try Data(String(pid).utf8).write(to: pidFile, options: .atomic)
     let app = NSApplication.shared
     app.setActivationPolicy(.regular)
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 260),
@@ -81,10 +85,18 @@ case "reference":
         window.makeKeyAndOrderFront(nil)
         app.activate()
     }
+    // Keep the isolated control bounded even if its driver cannot discover it.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 25) { app.terminate(nil) }
     app.run()
-case "foreground":
-    guard let app = NSWorkspace.shared.frontmostApplication,
-          let path = app.executableURL?.path else {
+case "foreground", "window":
+    let process: NSRunningApplication?
+    if arguments.first == "window" {
+        guard arguments.count == 2, let pid = Int32(arguments[1]) else { throw FixtureError.invalidCommand }
+        process = NSRunningApplication(processIdentifier: pid)
+    } else {
+        process = NSWorkspace.shared.frontmostApplication
+    }
+    guard let app = process, let path = app.executableURL?.path else {
         FileHandle.standardOutput.write(Data("null".utf8))
         break
     }

@@ -40,14 +40,20 @@ def macos_visual_summary(capabilities):
     reference = capabilities.get("captureReference")
     if isinstance(reference, dict):
         details["captureReference"] = {key: reference.get(key) is True
-                                       for key in ("foregroundWindow", "stableCapture", "recognizedText",
-                                                   "labelRecognized", "buttonRecognized", "recognizedControls")}
+                                       for key in ("launchServicesDispatched", "processReported",
+                                                   "processKnownToWorkspace", "windowPresent", "foregroundWindow",
+                                                   "stableCapture", "recognizedText", "labelRecognized",
+                                                   "buttonRecognized", "recognizedControls", "processClosed")}
         reference_frame = bounded_frame(reference.get("frame"))
         if reference_frame:
             details["captureReference"]["frame"] = reference_frame
         failure = reference.get("failure")
-        if failure in ("macos_capture_reference", "macos_reference_controls_unverified"):
+        if failure in ("macos_capture_reference", "macos_reference_invalid_pid",
+                       "macos_reference_process_unverified", "macos_reference_controls_unverified"):
             details["captureReference"]["failure"] = failure
+        cleanup = reference.get("cleanupFailure")
+        if cleanup in ("macos_reference_cleanup", "macos_reference_process_close", "macos_window_owner_changed"):
+            details["captureReference"]["cleanupFailure"] = cleanup
     for key, expected in (("hardwareFailure", "macos_hardware_probe"),
                           ("appFrameFailure", "macos_app_frame_sample")):
         if capabilities.get(key) == expected:
