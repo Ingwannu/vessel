@@ -7,6 +7,8 @@ import re
 import sys
 
 WITNESSES = {
+    "package_installed": "Package installed and registration verified",
+    "ordinary_process_launch": "Installed executable reached the native foreground",
     "ordinary_authenticated_launch": "Installed app displays the authenticated fixture project",
     "ordinary_project_click": "Native pointer input opens the fixture project's workspace",
     "portable_authenticated_launch": "Windows portable executable also displays the fixture project",
@@ -36,6 +38,15 @@ def main():
     lines.append("| Package removal and fixture cleanup | "
                  + ("Passed |" if report.get("removed") is True and report.get("daemonCleaned") is True
                     else "Unverified |"))
+    capabilities = report.get("capabilities", {})
+    for key, title in (("screenCapture", "macOS screen capture"), ("pointerInput", "macOS native pointer input")):
+        if key in capabilities:
+            status = "Available" if capabilities[key] is True else "Unavailable"
+            lines.append(f"| {title} | {status} |")
+    for key, title in (("failure", "Failed checkpoint"), ("launchFailure", "Failed launch checkpoint")):
+        value = report.get(key)
+        if isinstance(value, str) and re.fullmatch(r"[a-z_]{1,72}", value):
+            lines.append(f"| {title} | `{value}` |")
     lines.extend(["", "The ordinary suite leaves cold and warm URI navigation pending the URI-enabled source."])
     for key, label in (("artifactCommit", "Desktop source"), ("daemonCommit", "Daemon source"),
                        ("manifestSha256", "Package checksum manifest")):

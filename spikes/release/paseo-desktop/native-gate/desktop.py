@@ -266,16 +266,18 @@ class Mac:
         self.exe = self.app / "Contents/MacOS/vessel-gpui"
         self.bundle_id = "net.teamwicked.vessel.gpui"
         self.visual = Path(os.environ["VESSEL_MACOS_VISUAL"])
-        run([self.visual, "preflight"])
+
+    def permissions(self):
+        return json.loads(run([self.visual, "permissions"], capture=True))
 
     def foreground(self):
         data = json.loads(run(["osascript", "-l", "JavaScript", HERE / "macos-window.js"],
                               timeout=8, capture=True))
-        if not data["window"]:
+        if not data["path"]:
             return None
         box = data["bounds"]
-        return Window(data["pid"], data["window"], Path(data["path"]),
-                      (box["X"], box["Y"], box["Width"], box["Height"]))
+        rect = (box["X"], box["Y"], box["Width"], box["Height"]) if box else ()
+        return Window(data["pid"], data["window"], Path(data["path"]), rect)
 
     def screenshot(self, window, output):
         run(["screencapture", "-x", "-l", str(window.handle), output], timeout=8)

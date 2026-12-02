@@ -5,8 +5,9 @@ ObjC.import("CoreGraphics");
 function run() {
   const app = $.NSWorkspace.sharedWorkspace.frontmostApplication;
   const pid = app.processIdentifier;
-  const path = ObjC.unwrap(app.executableURL.path);
-  const windows = ObjC.deepUnwrap($.CGWindowListCopyWindowInfo(17, 0));
+  const executable = app.executableURL;
+  const path = executable ? ObjC.unwrap(executable.path) : null;
+  const windows = ObjC.deepUnwrap($.CGWindowListCopyWindowInfo(17, 0)) || [];
   const window = windows.find((entry) => entry.kCGWindowOwnerPID === pid
     && entry.kCGWindowLayer === 0 && entry.kCGWindowBounds.Width > 150
     && entry.kCGWindowBounds.Height > 150);

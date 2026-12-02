@@ -26,6 +26,17 @@ PROJECT_MARKER = "Vessel Fixture Project"
 SHA = re.compile(r"[a-f0-9]{40}")
 
 
+def diagnosed(stage, operation, *args):
+    try:
+        return operation(*args)
+    except Failure:
+        raise
+    except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
+        # As the fixture may contain synthetic credentials, never emit commands,
+        # raw diagnostics or stdout as a substitute for a specific stage.
+        raise Failure(stage) from None
+
+
 def wait_for(probe, failure, seconds=35):
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
@@ -185,21 +196,36 @@ class Gate:
         self.suite = suite
         self.windows = []
         self.evidence = {}
+        self.capabilities = {}
+
+    def foreground(self, executable):
+        observed = diagnosed("native_foreground_probe", self.desktop.foreground)
+        if observed is None or observed.executable.resolve() != executable.resolve():
+            return None
+        if not any(window.pid == observed.pid for window in self.windows):
+            self.windows.append(observed)
+        elif observed.handle:
+            self.windows = [window if window.pid != observed.pid else observed
+                            for window in self.windows]
+        return observed
+
+    def launch_installed(self):
+        diagnosed("installed_os_launch", self.desktop.launch)
+        window = wait_for(lambda: self.foreground(self.desktop.exe), "installed_app_not_foreground")
+        self.evidence["ordinary_process_launch"] = {
+            "pid": window.pid, "window": window.handle,
+        }
 
     def observe(self, executable, marker, stage, *, click=False):
         frame = self.scratch / "sample.png"
-        expected = executable.resolve()
-
         def sample():
-            window = self.desktop.foreground()
-            if window is None or window.executable.resolve() != expected:
+            window = self.foreground(executable)
+            if window is None or not window.handle:
                 return None
-            if window not in self.windows:
-                self.windows.append(window)
             frame.unlink(missing_ok=True)
-            self.desktop.screenshot(window, frame)
-            point = label_position(self.desktop.ocr(frame), marker)
-            after = self.desktop.foreground()
+            diagnosed("native_window_capture", self.desktop.screenshot, window, frame)
+            point = label_position(diagnosed("native_ocr", self.desktop.ocr, frame), marker)
+            after = diagnosed("native_foreground_probe", self.desktop.foreground)
             if point and after and (window.pid, window.handle) == (after.pid, after.handle):
                 return window, point
             return None
@@ -209,7 +235,8 @@ class Gate:
             with frame.open("rb") as png:
                 header = png.read(24)
             require(header.startswith(b"\x89PNG\r\n\x1a\n"), "desktop_frame_format")
-            self.desktop.click(window, point, struct.unpack(">II", header[16:24]))
+            diagnosed("native_pointer_input", self.desktop.click, window, point,
+                      struct.unpack(">II", header[16:24]))
         self.evidence[stage] = {"pid": window.pid, "window": window.handle, "shown": marker}
         return window
 
@@ -229,8 +256,12 @@ class Gate:
         self.desktop.cleanup()
 
     def scenarios(self, portable, fixture):
-        self.desktop.launch()
-        ordinary = self.observe(self.desktop.exe, PROJECT_MARKER, "ordinary_authenticated_launch", click=True)
+        if isinstance(self.desktop, Mac):
+            require(self.capabilities.get("screenCapture") is True, "macos_screen_capture_unavailable")
+        self.observe(self.desktop.exe, PROJECT_MARKER, "ordinary_authenticated_launch")
+        if isinstance(self.desktop, Mac):
+            require(self.capabilities.get("pointerInput") is True, "macos_pointer_input_unavailable")
+        ordinary = self.observe(self.desktop.exe, PROJECT_MARKER, "ordinary_pointer_attempt", click=True)
         selected = self.observe(self.desktop.exe, "Vessel Fixture Workshop", "ordinary_project_click")
         require((selected.pid, selected.handle) == (ordinary.pid, ordinary.handle), "project_click_replaced_window")
         self.close(selected)
@@ -307,20 +338,34 @@ def dispatch(args):
         installed = False
         passed = False
         try:
-            daemon.start()
-            fixture = daemon.seed(scratch)
+            installed = True
+            portable = diagnosed("package_install", desktop.install, artifacts, scratch)
+            wait_for(desktop.installed, "package_registration")
+            gate.evidence["package_installed"] = {}
+            if isinstance(desktop, Mac):
+                gate.capabilities = diagnosed("macos_permission_probe", desktop.permissions)
+            diagnosed("pinned_daemon_start", daemon.start)
+            try:
+                fixture = diagnosed("authenticated_fixture_seed", daemon.seed, scratch)
+            except Failure:
+                try:
+                    gate.launch_installed()
+                except Failure as launch_error:
+                    receipt["launchFailure"] = str(launch_error)
+                raise
             receipt["unauthenticatedClientRejected"] = True
             receipt["fixtureServerId"] = fixture["serverId"]
-            installed = True
-            portable = desktop.install(artifacts, scratch)
-            wait_for(desktop.installed, "package_registration")
+            gate.launch_installed()
             gate.scenarios(portable, fixture)
             passed = True
+        except Failure as error:
+            receipt["failure"] = str(error)
+            raise
         finally:
             try:
                 gate.cleanup()
                 if installed and not desktop.gone():
-                    desktop.uninstall()
+                    diagnosed("package_uninstall", desktop.uninstall)
                     wait_for(desktop.gone, "package_removal", 40)
                     receipt["removed"] = True
             finally:
@@ -329,6 +374,7 @@ def dispatch(args):
                     receipt["daemonCleaned"] = True
                 finally:
                     receipt["stages"] = gate.evidence
+                    receipt["capabilities"] = gate.capabilities
                     receipt["passed"] = (passed and receipt.get("removed") is True
                                          and receipt.get("daemonCleaned") is True)
                     output.write_text(json.dumps(receipt, indent=2) + "\n", encoding="ascii")
