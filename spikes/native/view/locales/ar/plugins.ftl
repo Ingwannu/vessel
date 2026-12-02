@@ -196,3 +196,45 @@ plugins-paseo-back = العودة إلى الإضافات
 plugins-paseo-stdout = المخرجات القياسية
 
 plugins-paseo-stderr = مجرى الأخطاء القياسي
+
+plugins-paseo-enable-action = تفعيل
+
+plugins-paseo-disable-action = تعطيل
+
+plugins-paseo-changing = جارٍ تغيير الإضافة…
+
+plugins-paseo-change-refused = رفضت الخدمة الخلفية تغيير الإضافة.
+
+plugins-paseo-change-unconfirmed = تعذّر تأكيد تغيير الإضافة. تحقّق من حالتها الحالية.
+
+plugins-paseo-native-host-agents = وكلاء المضيف
+
+plugins-paseo-native-workspace-sidebar = مساحات عمل نموذجية
+
+plugins-paseo-native-counter = عدّاد الإضافة
+
+plugins-paseo-native-list-agents = عرض وكلاء المضيف المحدد
+
+plugins-paseo-native-agent-count = عدد الوكلاء الذين أعادهم هذا المضيف: { $count }
+
+plugins-paseo-native-page-count = عدد الوكلاء في الصفحة الأولى: { $count }
+
+plugins-paseo-native-increment = عدّاد RPC: { $value }
+
+plugins-paseo-native-choose-workspace = افتح مساحة عمل لاستخدام لوحة الإضافة هذه.
+
+plugins-paseo-native-request-pending = في انتظار ردّ الخدمة الخلفية…
+
+plugins-paseo-native-read-failed = تعذّر إكمال طلب الإضافة.
+
+plugins-paseo-native-projects = المشاريع
+
+plugins-paseo-native-workspaces = مساحات العمل
+
+plugins-paseo-native-choose-project = اختر مشروعًا.
+
+plugins-paseo-native-no-projects = لا توجد مشاريع على هذا المضيف.
+
+plugins-paseo-native-no-workspaces = لا توجد مساحات عمل نشطة في هذا المشروع.
+
+plugins-paseo-native-more = تحميل المزيد من مساحات العمل

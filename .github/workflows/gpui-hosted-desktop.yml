@@ -102,7 +102,7 @@ jobs:
           VESSEL_MACOS_VISUAL="$RUNNER_TEMP/vessel-macos-visual" \
             python3 -B spikes/release/paseo-desktop/native-gate/smoke.py \
               --inputs "$inputs" --report "$inputs/receipt.json" --commit "$GITHUB_SHA" \
-              --manifest-sha256 "$VESSEL_EXPECTED_MANIFEST" --suite ordinary
+              --manifest-sha256 "$VESSEL_EXPECTED_MANIFEST" --suite full --macos-region-comparison
       - name: Summarize reviewed results
         if: always()
         shell: bash

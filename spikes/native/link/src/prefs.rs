@@ -284,6 +284,16 @@ impl Prefs {
         self.save_at(&Self::path()?)
     }
 
+    /// Persist one local preference against the latest document under the
+    /// preference writer's lock. The returned settings are the committed values.
+    ///
+    /// # Errors
+    /// The configuration directory or document could be unavailable, the
+    /// typed change refused, or the private atomic write could fail.
+    pub fn save_change(change: &PreferenceChange) -> Result<Preferences, LinkError> {
+        document::change(&Self::path()?, change)
+    }
+
     pub(crate) fn save_remembered(&self) -> Result<(), LinkError> {
         if !matches!(self.kept, prefs::Kept::File { .. }) {
             return Ok(());

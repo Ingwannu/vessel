@@ -75,6 +75,12 @@ impl Render for SettingsView {
                     .w_full()
                     .max_w(px(PAGE_WIDTH))
                     .p(px(spacing::S6))
+                    .child(super::local_preferences::draw::render(
+                        self,
+                        &tokens,
+                        surface.compact,
+                        cx,
+                    ))
                     .child(heading)
                     .child(body),
             )

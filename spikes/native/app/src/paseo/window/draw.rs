@@ -3,13 +3,13 @@
 
 use gpui::{Context, Div, IntoElement, Window, div, prelude::*, px};
 use vessel_app_kit::{
-    Tokens, Type, TypeExt as _, chrome, mark_mono,
+    Tokens, Type, TypeExt as _, chrome, mark_mono, outline_button,
     theme::{radius, spacing},
     tokens,
 };
 
 use super::{Connection, Desktop, Route};
-use crate::paseo::TITLE;
+use crate::paseo::{TITLE, settings::local_preferences};
 
 pub(super) fn desktop(
     desktop: &Desktop,
@@ -31,8 +31,11 @@ pub(super) fn desktop(
         .bg(tokens.bg_shell)
         .text_color(tokens.text_primary)
         .child(chrome)
-        .child(connection(desktop, &tokens))
+        .on_key_up(cx.listener(|this, _, _, _| this.keyboard.release()))
+        .child(super::keyboard::toolbar(desktop.route, &tokens, cx))
+        .child(connection(desktop, &tokens, cx))
         .child(navigation(desktop.route, &tokens, cx))
+        .children(desktop.workspace_tabs().cloned())
         .child(
             div()
                 .flex()
@@ -43,16 +46,24 @@ pub(super) fn desktop(
                 .bg(tokens.bg_base)
                 .children(desktop.page()),
         )
+        .children(super::keyboard::overlay(desktop, window, &tokens, cx))
 }
 
-fn connection(desktop: &Desktop, tokens: &Tokens) -> Div {
+fn connection(desktop: &Desktop, tokens: &Tokens, cx: &mut Context<'_, Desktop>) -> Div {
     let scope = desktop.scope.as_ref();
     let (status, color, error) = match scope.map(|scope| &scope.connection) {
-        None => ("Disconnected", tokens.danger, desktop.startup_error),
+        None => (
+            "Disconnected",
+            tokens.danger,
+            desktop.startup_error.map(str::to_owned),
+        ),
+        Some(Connection::Connecting) if scope.is_some_and(|scope| scope.server.is_some()) => {
+            ("Reconnecting", tokens.text_secondary, None)
+        }
         Some(Connection::Connecting) => ("Connecting", tokens.text_secondary, None),
         Some(Connection::Connected) => ("Connected", tokens.st_ready, None),
         Some(Connection::Reconnecting(error)) => {
-            ("Reconnecting", tokens.danger, Some(error.as_str()))
+            ("Reconnecting", tokens.danger, Some(error.to_string()))
         }
     };
     let server = scope.and_then(|scope| scope.server.as_deref());
@@ -83,7 +94,7 @@ fn connection(desktop: &Desktop, tokens: &Tokens) -> Div {
                 .child(host),
         );
     }
-    if let Some(error) = desktop.switch_error.as_deref().or(error) {
+    if let Some(error) = desktop.switch_error.as_deref().or(error.as_deref()) {
         row = row.child(
             div()
                 .type_(Type::Meta)
@@ -91,10 +102,41 @@ fn connection(desktop: &Desktop, tokens: &Tokens) -> Div {
                 .child(error.to_owned()),
         );
     }
-    row
+    row.children(start_control(desktop, tokens, cx))
+}
+
+fn start_control(desktop: &Desktop, tokens: &Tokens, cx: &mut Context<'_, Desktop>) -> Option<Div> {
+    if !desktop.can_start() {
+        return None;
+    }
+    let pending = desktop.start.pending();
+    let label = if pending {
+        "Starting Vessel 1 daemon…"
+    } else {
+        "Start Vessel 1 daemon"
+    };
+    let button = outline_button("paseo-start-daemon", label, !pending, tokens)
+        .debug_selector(|| "paseo-start-daemon".to_owned())
+        .when(!pending, |button| {
+            button.on_click(cx.listener(|desktop, _, _, cx| desktop.start_daemon(cx)))
+        });
+    Some(
+        div()
+            .flex()
+            .items_center()
+            .gap(px(spacing::S2))
+            .child(button)
+            .children(
+                desktop
+                    .start
+                    .feedback()
+                    .map(|feedback| div().type_(Type::Meta).child(feedback.to_owned())),
+            ),
+    )
 }
 
 fn navigation(route: Route, tokens: &Tokens, cx: &mut Context<'_, Desktop>) -> Div {
+    let words = local_preferences::words(cx);
     div()
         .flex()
         .flex_wrap()
@@ -104,15 +146,16 @@ fn navigation(route: Route, tokens: &Tokens, cx: &mut Context<'_, Desktop>) -> D
         .border_b_1()
         .border_color(tokens.border_faint)
         .children(Route::ALL.into_iter().map(|entry| {
-            let label = entry.label();
+            let id = entry.label();
+            let label = entry.title(words);
             let color = if route == entry {
                 tokens.text_primary
             } else {
                 tokens.text_secondary
             };
             div()
-                .id(format!("paseo-route-{label}"))
-                .debug_selector(move || format!("paseo-route-{}", label.to_ascii_lowercase()))
+                .id(id)
+                .debug_selector(move || format!("paseo-route-{}", id.to_ascii_lowercase()))
                 .role(gpui::Role::Button)
                 .aria_label(label)
                 .cursor_pointer()

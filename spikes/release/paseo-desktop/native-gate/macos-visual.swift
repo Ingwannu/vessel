@@ -47,6 +47,12 @@ case "permissions":
     let permissions = ["screenCapture": CGPreflightScreenCaptureAccess(),
                        "pointerInput": CGPreflightPostEventAccess()]
     FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: permissions))
+case "main-display":
+    let display = CGMainDisplayID()
+    let bounds = CGDisplayBounds(display)
+    let coordinates = [Double(bounds.minX), Double(bounds.minY), Double(bounds.width), Double(bounds.height),
+                       Double(CGDisplayPixelsWide(display)), Double(CGDisplayPixelsHigh(display))]
+    FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: coordinates))
 case "hardware":
     let device = MTLCreateSystemDefaultDevice()
     var result = ["metalDevice": device != nil]
@@ -88,11 +94,17 @@ case "reference":
     // Keep the isolated control bounded even if its driver cannot discover it.
     DispatchQueue.main.asyncAfter(deadline: .now() + 25) { app.terminate(nil) }
     app.run()
-case "foreground", "window":
+case "foreground", "window", "application":
     let process: NSRunningApplication?
     if arguments.first == "window" {
         guard arguments.count == 2, let pid = Int32(arguments[1]) else { throw FixtureError.invalidCommand }
         process = NSRunningApplication(processIdentifier: pid)
+    } else if arguments.first == "application" {
+        guard arguments.count == 2 else { throw FixtureError.invalidCommand }
+        let executable = URL(fileURLWithPath: arguments[1]).resolvingSymlinksInPath().path
+        process = NSWorkspace.shared.runningApplications.first {
+            $0.executableURL?.resolvingSymlinksInPath().path == executable
+        }
     } else {
         process = NSWorkspace.shared.frontmostApplication
     }

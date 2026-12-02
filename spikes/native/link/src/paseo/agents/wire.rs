@@ -1,7 +1,10 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, from_value, json};
 
-use crate::paseo::transport::{PaseoClient, PaseoError, PaseoGeneration};
+use crate::paseo::{
+    composer::interaction::Snapshot,
+    transport::{PaseoClient, PaseoError, PaseoGeneration},
+};
 
 /// A failure reading the original daemon's agent state.
 #[derive(Debug, thiserror::Error)]
@@ -46,6 +49,9 @@ pub struct Agent {
     /// An unavailable provider cannot accept a prompt.
     #[serde(default)]
     pub provider_unavailable: bool,
+    /// Outstanding requests and the turn from this same authorized snapshot.
+    #[serde(flatten)]
+    pub interactions: Snapshot,
 }
 
 /// The daemon's lifecycle state.

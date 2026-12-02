@@ -1,12 +1,12 @@
 //! Identity and descriptor fields consumed by navigation. Host paths are opaque
 //! strings because the daemon and desktop may run on different platforms.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 macro_rules! directory_text {
     ($name:ident, $doc:literal) => {
         #[doc = $doc]
-        #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Hash)]
+        #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Hash, Serialize)]
         #[serde(try_from = "String")]
         pub struct $name(String);
 
@@ -96,6 +96,35 @@ pub struct HostSummary {
     pub label: Option<String>,
     /// Advertised route availability.
     pub status: HostStatus,
+    #[serde(default)]
+    metadata: HostMetadata,
+}
+
+impl HostSummary {
+    /// A registration can be selected only after the manager admitted it and
+    /// its authenticated ID agrees with any native relay invitation on file.
+    #[must_use]
+    pub fn verified_server_id(&self) -> Option<&HostId> {
+        let server = self.server_id.as_ref()?;
+        (self.status == HostStatus::Online && !self.identity_mismatch()).then_some(server)
+    }
+
+    /// An authenticated ID disagrees with the ID reviewed at enrollment.
+    #[must_use]
+    pub fn identity_mismatch(&self) -> bool {
+        self.server_id.as_ref().is_some_and(|actual| {
+            self.metadata
+                .expected_server_id
+                .as_deref()
+                .is_some_and(|expected| expected != actual.as_str())
+        })
+    }
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+struct HostMetadata {
+    #[serde(rename = "vessel.gpui.expected_server_id")]
+    expected_server_id: Option<String>,
 }
 
 /// One authenticated managing daemon's directory of known hosts.

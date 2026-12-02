@@ -1,10 +1,13 @@
 """Publish only bounded, fixed-column results to the workflow summary."""
 
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import sys
+
+from macos_frame_log import FRAME_RECEIPT, FRAME_STAGES
 
 WITNESSES = {
     "package_installed": "Package installed and registration verified",
@@ -37,6 +40,21 @@ def macos_visual_summary(capabilities):
     app_frame = bounded_frame(capabilities.get("appFrame"))
     if app_frame:
         details["appFrame"] = app_frame
+    comparison = capabilities.get("appRegionComparison")
+    if isinstance(comparison, dict):
+        observed = {"sameForeground": comparison.get("sameForeground") is True,
+                    "clickConfirmed": comparison.get("clickConfirmed") is True}
+        for key in ("window", "screen"):
+            sample = comparison.get(key)
+            if isinstance(sample, dict):
+                observed[key] = {"frame": bounded_frame(sample.get("frame")),
+                                 "recognizedText": sample.get("recognizedText") is True,
+                                 "projectVisible": sample.get("projectVisible") is True}
+        failure = comparison.get("failure")
+        if failure in ("macos_region_comparison", "macos_region_window_changed", "macos_region_integral_bounds",
+                       "macos_region_outside_main_display", "macos_region_png", "macos_region_display_scale"):
+            observed["failure"] = failure
+        details["appRegionComparison"] = observed
     reference = capabilities.get("captureReference")
     if isinstance(reference, dict):
         details["captureReference"] = {key: reference.get(key) is True
@@ -61,14 +79,34 @@ def macos_visual_summary(capabilities):
     return details
 
 
+def macos_frame_summary(path, ordinary_receipt):
+    try:
+        with path.with_name(FRAME_RECEIPT).open("rb") as stream:
+            content = stream.read(16_385)
+        if len(content) > 16_384:
+            return None
+        diagnostic = json.loads(content)
+    except (OSError, ValueError):
+        return None
+    if (not isinstance(diagnostic, dict)
+            or diagnostic.get("ordinaryReceiptSha256") != hashlib.sha256(ordinary_receipt).hexdigest()):
+        return None
+    stages = diagnostic.get("stages")
+    if not isinstance(stages, dict):
+        return None
+    return {key: stages.get(key) is True for key in FRAME_STAGES}
+
+
 def main():
     path = Path(sys.argv[1])
     route = sys.argv[2] if len(sys.argv) > 2 else None
+    ordinary_receipt = b""
     if not path.is_file():
         report = {}
     else:
         with path.open("rb") as stream:
-            report = json.loads(stream.read(16_385))
+            ordinary_receipt = stream.read(16_385)
+        report = json.loads(ordinary_receipt)
         if not isinstance(report, dict):
             report = {}
     if route is not None and report.get("windowsRoute") != route:
@@ -127,6 +165,12 @@ def main():
     if "captureReference" in visual_details:
         status = "Observed" if visual_details["captureReference"]["recognizedControls"] else "Unverified"
         lines.append(f"| Same-login AppKit reference controls recognized | {status} |")
+    if "appRegionComparison" in visual_details:
+        region = visual_details["appRegionComparison"]
+        match = "Passed" if region["sameForeground"] else "Unverified"
+        click = "Passed" if region["clickConfirmed"] else "Unverified"
+        lines.append(f"| Window and screen region matched the same foreground window | {match} |")
+        lines.append(f"| Actual project click verified on screen region | {click} |")
     if route in ("direct", "shortcut"):
         bound = "Passed" if "windows_shortcut_target_verified" in stages else "Unverified"
         lines.append(f"| Start menu target matches the manifest-verified installed executable | {bound} |")
@@ -150,7 +194,12 @@ def main():
             lines.append(f"| {title} | `{value}` |")
     if visual_details:
         lines.extend(["", "```json", json.dumps(visual_details, sort_keys=True), "```"])
-    lines.extend(["", "The ordinary suite leaves cold and warm URI navigation pending the URI-enabled source."])
+    if report.get("platform") == "darwin" and report.get("failure") == "ordinary_authenticated_launch":
+        frame_stages = macos_frame_summary(path, ordinary_receipt)
+        if frame_stages is not None:
+            lines.extend(["", "### macOS opt-in frame stages", "", "```json", json.dumps(frame_stages), "```"])
+    if report.get("suite") == "ordinary":
+        lines.extend(["", "This route verifies ordinary launch. The OS-handler route exercises cold and warm links."])
     for key, label in (("artifactCommit", "Desktop source"), ("daemonCommit", "Daemon source"),
                        ("manifestSha256", "Package checksum manifest")):
         value = report.get(key, "")

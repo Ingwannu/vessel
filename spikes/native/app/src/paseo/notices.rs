@@ -2,6 +2,9 @@
 //! mount lifetime. Link owns wire messages, while each view owns its state.
 
 mod attention;
+mod delivery_settings;
+mod desktop;
+pub(super) use desktop::{install_desktop, viewing_agent};
 mod usage;
 mod usage_card;
 
@@ -16,10 +19,10 @@ use vessel_app_view::localization::{LanguagePreference, Translator};
 use super::PageContext;
 
 /// Mount once per selected host so live events arrive with either page open.
-pub(super) fn mount(page: &PageContext, _window: &mut Window, cx: &mut App) -> AnyView {
+pub(super) fn mount(page: &PageContext, window: &mut Window, cx: &mut App) -> AnyView {
     use gpui::AppContext as _;
 
-    cx.new(|cx| attention::Page::new(page, cx)).into()
+    cx.new(|cx| attention::Page::new(page, window, cx)).into()
 }
 
 /// Retain the Usage view across reconnection and tab switches.

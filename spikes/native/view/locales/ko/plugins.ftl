@@ -189,3 +189,45 @@ plugins-paseo-back = 플러그인 목록으로
 plugins-paseo-stdout = 표준 출력
 
 plugins-paseo-stderr = 표준 오류
+
+plugins-paseo-enable-action = 활성화
+
+plugins-paseo-disable-action = 비활성화
+
+plugins-paseo-changing = 플러그인 상태 변경 중…
+
+plugins-paseo-change-refused = 데몬이 플러그인 변경을 거부했습니다.
+
+plugins-paseo-change-unconfirmed = 플러그인 변경을 확인하지 못했습니다. 현재 상태를 확인하세요.
+
+plugins-paseo-native-host-agents = 호스트 에이전트
+
+plugins-paseo-native-workspace-sidebar = 워크스페이스 예제
+
+plugins-paseo-native-counter = 플러그인 카운터
+
+plugins-paseo-native-list-agents = 선택한 호스트의 에이전트 목록
+
+plugins-paseo-native-agent-count = 이 호스트가 반환한 에이전트 수: { $count }
+
+plugins-paseo-native-page-count = 첫 페이지의 에이전트 수: { $count }
+
+plugins-paseo-native-increment = RPC 카운터: { $value }
+
+plugins-paseo-native-choose-workspace = 이 플러그인 패널을 사용하려면 워크스페이스를 여세요.
+
+plugins-paseo-native-request-pending = 데몬 응답을 기다리는 중…
+
+plugins-paseo-native-read-failed = 플러그인 요청을 완료하지 못했습니다.
+
+plugins-paseo-native-projects = 프로젝트
+
+plugins-paseo-native-workspaces = 워크스페이스
+
+plugins-paseo-native-choose-project = 프로젝트를 선택하세요.
+
+plugins-paseo-native-no-projects = 이 호스트에 프로젝트가 없습니다.
+
+plugins-paseo-native-no-workspaces = 이 프로젝트에 활성 워크스페이스가 없습니다.
+
+plugins-paseo-native-more = 워크스페이스 더 불러오기

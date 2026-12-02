@@ -158,6 +158,13 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 rustls-native-certs = "0.8"
 tokio-tungstenite = { version = "0.29", features = ["rustls-tls-native-roots"] }
 url = "2.5"
+# The desktop reuses locked parser and OS packages for static previews,
+# process identity, and local activation forwarding.
+html5ever = "0.27"
+markup5ever_rcdom = "0.3"
+rustix = { version = "1", default-features = false, features = ["std", "fs", "process"] }
+hmac = "0.13"
+sysinfo = { version = "0.31.4", default-features = false, features = ["system"] }
 chrono = { version = "0.4", features = ["serde"] }
 # ADR 0072: share the scheduler's bundled IANA rules for preview display.
 jiff = { version = "=0.2.39", default-features = false, features = ["std", "tzdb-bundle-always"] }

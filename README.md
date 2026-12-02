@@ -685,9 +685,11 @@ new output arrives, while the inspected rows are still retained.
 The copy shortcut works on selected output while new output is parsing.
 
 The private Vessel 1.0 GPUI desktop has a Paseo terminal page for the
-selected workspace. It opens, attaches to, sizes and closes shells through
-the Paseo daemon. See [ADR 0145](docs/adr/0145-paseo-terminal-streams.md) for
-its scope and integrated validation.
+selected workspace. It opens, sizes and closes shells through the Paseo
+daemon and reattaches to the same shell after reconnect. The terminal page
+also opens advertised profiles and manages configured script runs and their
+output. See [ADR 0145](docs/adr/0145-paseo-terminal-streams.md) for its scope
+and integrated validation.
 
 Scripts and services are named in the project's `vessel.toml`, beside
 `[worktree]`, and run under the same approval:

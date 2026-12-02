@@ -87,6 +87,7 @@ impl Shell {
                     | PreferenceChange::Delivery(_)
                     | PreferenceChange::Alerts(_)
                     | PreferenceChange::TitleCount(_)
+                    | PreferenceChange::PaseoNotice { .. }
                     | PreferenceChange::SidebarGroup(_)
                     | PreferenceChange::SidebarSort(_)
                     | PreferenceChange::SidebarEnded(_)

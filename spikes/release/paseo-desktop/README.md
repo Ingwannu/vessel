@@ -104,6 +104,23 @@ existing release compiler's compile-only path, assembles the package set and ver
 Windows x64 setup EXE and portable ZIP, `build.txt`, and `SHA256SUMS`.
 `$OUT` receives only the text receipt and checksums from this script.
 
+The Windows release compiler checks the executable's PE imports against
+its Windows 10/11 system DLL list. The per-user desktop activation code
+uses `sysinfo` to scope the IPC rendezvous to the current Windows session.
+Its linked `pdh.dll`, `powrprof.dll`, and `psapi.dll` are supplied by Windows
+and need no bundled copies. Microsoft documents their exports in
+[PdhCloseQuery](https://learn.microsoft.com/en-us/windows/win32/api/pdh/nf-pdh-pdhclosequery),
+[CallNtPowerInformation](https://learn.microsoft.com/en-us/windows/win32/api/powerbase/nf-powerbase-callntpowerinformation),
+and [GetModuleFileNameExW](https://learn.microsoft.com/en-us/windows/win32/api/psapi/nf-psapi-getmodulefilenameexw).
+
+Both Linux package variants require `fonts-dejavu-core` or `fonts-noto-core`.
+GPUI and its component library resolve `.SystemUIFont` during startup, before
+Vessel applies the bundled Geist and Pretendard theme. The pinned GPUI can
+resolve either package's sans face from its fallback list. The dependency lets
+APT supply that face on minimal desktops with the stock font configuration.
+ELF dependency scanning only detects linked libraries, so the archive declares
+this startup requirement in its Debian control template.
+
 ## macOS recipe
 
 On Apple Silicon macOS 15 with Xcode, Node/npm, Rust, resvg and
@@ -193,8 +210,29 @@ when both apps are installed.
 - macOS: inspect `CFBundleURLTypes` in the installed bundle and pass the
   fixture link to `open` from the desktop session.
 
-OS link delivery remains pending the integrated gate on each platform.
+The installed Linux fixture has exercised cold and warm links, including return
+to the same window with the original unsent draft. The hosted suite records
+Windows and macOS results separately for each published source revision.
 
 The build and installer carry the source license and the notices for the
 embedded fonts and GPUI. See the
 [packaging decision](../../../docs/adr/vessel-1-gpui-desktop-packaging.md).
+
+## Optional Linux WebView
+
+To build the Debian package with the managed GTK window, set
+`VESSEL_GPUI_TARGETS=linux-x64` and `VESSEL_GPUI_LINUX_WEBVIEW=1` when
+running `build.sh`. The build requires GTK 3.24 and WebKitGTK 4.1 version
+2.42 or newer, including their development headers. The separate helper
+runs under the desktop user's account. The package owns the helper and
+includes a path-specific AppArmor profile so WebKit can create its renderer
+sandbox on Ubuntu. The build receipt records both library versions and the
+helper digest. See [WebView implementation and verification](../paseo-webview/README.md).
+
+## Desktop notifications
+
+Linux uses the desktop session's freedesktop notification service. The
+Windows package uses the app identity `Vessel.Gpui`; macOS requests
+notification permission for the installed application bundle. Delivery and
+click activation need a platform-specific test with the matching session
+and notification service. See [notification routing](../../../docs/adr/0154-paseo-native-os-notification-routing.md).

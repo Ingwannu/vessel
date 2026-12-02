@@ -23,6 +23,12 @@ impl TabIndex {
     pub const fn new(index: usize) -> Self {
         Self(index)
     }
+
+    /// Read the pane-local zero-based index for another tab strip.
+    #[must_use]
+    pub const fn get(self) -> usize {
+        self.0
+    }
 }
 impl Layout {
     /// Reordering never creates resource ids or changes the selected panel.

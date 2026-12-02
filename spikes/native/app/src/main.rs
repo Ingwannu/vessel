@@ -73,7 +73,9 @@ fn main() {
     let _log = vessel_app_log::init(LABEL);
     #[cfg(feature = "paseo-desktop")]
     if cfg!(feature = "paseo-desktop") {
-        paseo::run(gpui_platform::application());
+        if let Some(startup) = paseo::Startup::prepare() {
+            paseo::run(gpui_platform::application(), startup);
+        }
         return;
     }
     let choice = scheme_choice();

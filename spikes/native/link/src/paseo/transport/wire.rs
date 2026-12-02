@@ -296,10 +296,24 @@ pub(super) fn request_id(message: &Value) -> Result<Option<&str>, PaseoError> {
 }
 
 pub(super) fn refusal(message: &Value) -> PaseoError {
-    let code = message
-        .get("payload")
-        .and_then(|payload| payload.get("code"))
+    let payload = message.get("payload");
+    let code = payload
+        .and_then(|value| value.get("code"))
         .and_then(Value::as_str);
+    if code == Some("handler_error")
+        && let Some(payload) = payload
+        && payload.get("requestType").and_then(Value::as_str) == Some("set_daemon_config_request")
+        && let Some(error) = payload.get("error").and_then(Value::as_str)
+    {
+        // These pinned daemon classes retain an actionable reason without
+        // copying arbitrary peer text (which may include a credential).
+        if error.starts_with("Request failed: Relay is controlled by a daemon launch override") {
+            return PaseoError::RelayLaunchOverride;
+        }
+        if error.starts_with("Request failed: Invalid host:port") {
+            return PaseoError::RelayEndpointInvalid;
+        }
+    }
     match code {
         Some("access_denied" | "permission_denied" | "forbidden") => PaseoError::PermissionDenied,
         Some("host_offline" | "host_unknown" | "host_disabled") => PaseoError::HostOffline,

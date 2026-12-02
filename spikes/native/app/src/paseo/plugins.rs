@@ -2,8 +2,10 @@
 //! read to the current authenticated daemon generation.
 
 mod draw;
+mod lifecycle;
+mod surfaces;
 
-use gpui::{AnyView, App, AppContext as _, Context, Task, Window};
+use gpui::{AnyView, App, AppContext as _, Context, Subscription, Task, Window};
 use vessel_app_link::paseo::{
     plugins::{self, Inventory, LogEntry, PluginId},
     transport::{PaseoClient, PaseoConnection, PaseoGeneration},
@@ -51,7 +53,11 @@ struct Plugins {
     connection: Connection,
     inventory: Read<Inventory>,
     details: Option<Details>,
+    lifecycle: lifecycle::Lifecycle,
+    surface: Option<surfaces::Open>,
+    surface_read: Option<Task<()>>,
     _connection_watch: Task<()>,
+    _selection_watch: Subscription,
     inventory_read: Option<Task<()>>,
     log_read: Option<Task<()>>,
 }
@@ -75,6 +81,10 @@ impl Plugins {
                 }
             }
         });
+        let selection_watch = cx.observe(&page.selection, |page, selection, cx| {
+            let workspace = selection.read(cx).workspace_id.clone();
+            page.surface_workspace_changed(workspace.as_deref(), cx);
+        });
         Self {
             page,
             words: crate::language::Language::new()
@@ -83,7 +93,11 @@ impl Plugins {
             connection: Connection::Connecting,
             inventory: Read::Loading,
             details: None,
+            lifecycle: lifecycle::Lifecycle::new(),
+            surface: None,
+            surface_read: None,
             _connection_watch: watch,
+            _selection_watch: selection_watch,
             inventory_read: None,
             log_read: None,
         }
@@ -96,9 +110,11 @@ impl Plugins {
         // A reconnect starts a fresh catalog. Even a reply queued before the
         // socket dropped cannot put old plugin details back on screen.
         self.connection = connection;
+        self.lifecycle.disconnected();
         self.inventory = Read::Loading;
         self.inventory_read = None;
         self.close_logs();
+        self.close_surface();
         self.refresh(cx);
         cx.notify();
     }

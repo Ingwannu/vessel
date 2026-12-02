@@ -7,6 +7,7 @@ pub mod agents;
 pub mod changes;
 pub mod composer;
 pub mod files;
+pub mod host_setup;
 pub mod notices;
 pub mod plugins;
 pub mod projects;

@@ -1,8 +1,12 @@
 //! Typed Paseo directory RPCs. JSON is confined to the transport boundary;
 //! host routing, selection and presentation belong to the desktop shell.
 
+pub mod creation;
 mod descriptor;
 mod wire;
+
+pub mod lifecycle;
+pub mod tabs_store;
 
 #[cfg(test)]
 mod tests;
@@ -22,7 +26,7 @@ use wire::{
 };
 
 /// An opaque workspace continuation issued by the selected daemon.
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Hash, Serialize)]
 #[serde(try_from = "String")]
 pub struct WorkspaceCursor(String);
 

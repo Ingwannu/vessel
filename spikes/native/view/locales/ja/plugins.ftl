@@ -196,3 +196,45 @@ plugins-paseo-back = プラグイン一覧に戻る
 plugins-paseo-stdout = 標準出力
 
 plugins-paseo-stderr = 標準エラー出力
+
+plugins-paseo-enable-action = 有効にする
+
+plugins-paseo-disable-action = 無効にする
+
+plugins-paseo-changing = プラグインを変更中…
+
+plugins-paseo-change-refused = デーモンがプラグインの変更を拒否しました。
+
+plugins-paseo-change-unconfirmed = プラグインの変更を確認できませんでした。現在の状態を確認してください。
+
+plugins-paseo-native-host-agents = ホストのエージェント
+
+plugins-paseo-native-workspace-sidebar = ワークスペースの例
+
+plugins-paseo-native-counter = プラグインのカウンター
+
+plugins-paseo-native-list-agents = 選択したホストのエージェントを表示
+
+plugins-paseo-native-agent-count = このホストから取得したエージェント数：{ $count }
+
+plugins-paseo-native-page-count = 最初のページのエージェント数：{ $count }
+
+plugins-paseo-native-increment = RPC カウンター：{ $value }
+
+plugins-paseo-native-choose-workspace = このプラグインパネルを使うには、ワークスペースを開いてください。
+
+plugins-paseo-native-request-pending = デーモンの応答を待っています…
+
+plugins-paseo-native-read-failed = プラグインのリクエストを完了できませんでした。
+
+plugins-paseo-native-projects = プロジェクト
+
+plugins-paseo-native-workspaces = ワークスペース
+
+plugins-paseo-native-choose-project = プロジェクトを選択してください。
+
+plugins-paseo-native-no-projects = このホストにプロジェクトはありません。
+
+plugins-paseo-native-no-workspaces = このプロジェクトにアクティブなワークスペースはありません。
+
+plugins-paseo-native-more = ワークスペースをさらに読み込む

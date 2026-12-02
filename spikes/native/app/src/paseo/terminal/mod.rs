@@ -2,7 +2,9 @@
 //! root, while a runtime task owns the terminal parser and the daemon slot.
 
 mod input;
+mod relative;
 mod surface;
+mod toolbar;
 mod worker;
 
 use std::cell::Cell;
@@ -13,19 +15,21 @@ use gpui::{AnyView, App, AppContext as _, FocusHandle, Subscription, Task, Windo
 use vessel_app_kit::terminal_grid::GridFrame;
 use vessel_app_kit::theme::spacing::{S2, S3};
 use vessel_app_kit::ui::{
-    AnyElement, Bounds, Context, FluentBuilder as _, IntoElement, ParentElement as _, Pixels,
+    AnyElement, Bounds, Context, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
     Render, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use vessel_app_kit::{
     ButtonKind, ButtonState, DialogContent, DialogSize, DialogState, Scheme, Tokens, Type,
     TypeExt as _, breakpoint, button_with_kind, dialog, tokens,
 };
-use vessel_app_link::paseo::terminals::{TerminalId, Workspace};
+use vessel_app_link::paseo::terminals::{ProfileId, TerminalId, Workspace};
 use vessel_app_view::terminal::Focus;
 
 use crate::areas::terminal::scroll::Wheel;
 
 use super::{PageContext, Selection};
+pub(super) use relative::{DesktopTerminalKeyboard, terminal_tab_action, terminal_tab_focused};
+use toolbar::Drawer;
 use worker::{Action, Controls, Screen, Stage, State, Surface};
 
 /// Mount in the current host's shell. A host switch drops this page and its subscriptions.
@@ -44,6 +48,7 @@ struct Page {
     probe: Rc<Cell<Option<Bounds<Pixels>>>>,
     wheel: Wheel,
     confirm: Option<TerminalId>,
+    drawer: Option<Drawer>,
     dialog: DialogState,
     cached: Option<(Arc<Screen>, Scheme, Rc<GridFrame>)>,
     preedit: Option<String>,
@@ -76,6 +81,7 @@ impl Page {
                 view.workspace.clone_from(&workspace);
                 view.focus_next = false;
                 view.confirm = None;
+                view.drawer = None;
                 view.preedit = None;
                 view.cached = None;
                 view.local_error = None;
@@ -99,6 +105,7 @@ impl Page {
             probe: Rc::default(),
             wheel: Wheel::default(),
             confirm: None,
+            drawer: None,
             dialog: DialogState::new(cx),
             cached: None,
             preedit: None,
@@ -133,11 +140,18 @@ impl Page {
         }
     }
 
-    fn create(&mut self, cx: &mut Context<'_, Self>) {
+    fn create(&mut self, profile: Option<ProfileId>, cx: &mut Context<'_, Self>) {
+        if matches!(
+            self.state.stage,
+            Stage::Offline | Stage::Loading | Stage::Creating | Stage::Attaching
+        ) {
+            return;
+        }
         if let Some(workspace) = self.workspace.clone()
-            && self.action(Action::Create(workspace), cx)
+            && self.action(Action::Create { workspace, profile }, cx)
         {
             self.focus_next = true;
+            self.drawer = None;
             // The worker's next state replaces this provisional busy state.
             self.state.stage = Stage::Creating;
             cx.notify();
@@ -149,6 +163,19 @@ impl Page {
             self.focus_next = true;
             cx.notify();
         }
+    }
+
+    fn detach(&mut self, cx: &mut Context<'_, Self>) {
+        if let Some(id) = self.state.selected.clone()
+            && self.action(Action::Detach(id), cx)
+        {
+            self.focus_next = true;
+        }
+    }
+
+    fn toggle(&mut self, drawer: Drawer, cx: &mut Context<'_, Self>) {
+        self.drawer = (self.drawer != Some(drawer)).then_some(drawer);
+        cx.notify();
     }
 
     fn ask_close(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
@@ -218,75 +245,6 @@ impl Page {
         ))
     }
 
-    fn toolbar(&self, ready: bool, tokens: &Tokens, cx: &Context<'_, Self>) -> AnyElement {
-        let choices = self
-            .state
-            .terminals
-            .iter()
-            .enumerate()
-            .filter(|_| ready)
-            .map(|(index, terminal)| {
-                let id = terminal.id().clone();
-                let kind = if self.state.selected.as_ref() == Some(&id) {
-                    ButtonKind::Primary
-                } else {
-                    ButtonKind::Secondary
-                };
-                button_with_kind(
-                    ("paseo-terminal", index),
-                    terminal.label().to_owned(),
-                    kind,
-                    ButtonState::Enabled,
-                    tokens,
-                )
-                .on_click(cx.listener(move |view, _, _, cx| view.select(id.clone(), cx)))
-                .into_any_element()
-            });
-        let can_create = ready
-            && self.workspace.is_some()
-            && !matches!(
-                self.state.stage,
-                Stage::Offline | Stage::Loading | Stage::Creating | Stage::Attaching
-            );
-        let can_close = ready
-            && self.state.selected.is_some()
-            && !matches!(
-                self.state.stage,
-                Stage::Offline | Stage::Loading | Stage::Creating
-            );
-        div()
-            .flex()
-            .items_center()
-            .flex_wrap()
-            .gap(px(S2))
-            .px(px(S3))
-            .py(px(S2))
-            .child(
-                button_with_kind(
-                    "paseo-terminal-new",
-                    "New terminal",
-                    ButtonKind::Primary,
-                    enabled(can_create),
-                    tokens,
-                )
-                .on_click(cx.listener(|view, _, _, cx| view.create(cx))),
-            )
-            .children(choices)
-            .when(can_close, |bar| {
-                bar.child(
-                    button_with_kind(
-                        "paseo-terminal-close",
-                        "Close terminal",
-                        ButtonKind::Secondary,
-                        ButtonState::Enabled,
-                        tokens,
-                    )
-                    .on_click(cx.listener(|view, _, window, cx| view.ask_close(window, cx))),
-                )
-            })
-            .into_any_element()
-    }
-
     fn status(&self, ready: bool) -> Option<&'static str> {
         if self.workspace.is_none() {
             return Some("Select a workspace to use its terminals.");
@@ -299,6 +257,7 @@ impl Page {
             Stage::Loading => Some("Loading terminals…"),
             Stage::Idle => Some("Open or create a terminal"),
             Stage::Creating => Some("Creating terminal…"),
+            Stage::Attaching if self.state.screen.is_some() => Some("Restoring terminal output…"),
             Stage::Attaching => Some("Attaching to terminal…"),
             Stage::Exited => Some("Terminal exited"),
             Stage::Live | Stage::Failed => None,
@@ -323,6 +282,7 @@ impl Render for Page {
             .flex()
             .flex_col()
             .relative()
+            .capture_key_down(relative::capture(cx.weak_entity()))
             .child(toolbar)
             .children(pane)
             .children(status.map(|text| {

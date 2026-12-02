@@ -41,3 +41,7 @@ paseo-notices-balance-used = { $amount } used
 paseo-notices-balance-remaining = { $amount } remaining
 # $amount is an amount with the source's unit, such as 5 USD.
 paseo-notices-balance-limit = { $amount } limit
+# Toggle label for system alerts when an agent asks for permission.
+paseo-notices-agent-permission = Agent needs permission
+# Toggle label for optional sound on a delivered system notification.
+paseo-notices-play-sound = Play notification sound

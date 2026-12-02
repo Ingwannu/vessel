@@ -1,0 +1,11 @@
+abi <abi/4.0>,
+
+include <tunables/global>
+
+# WebKitGTK uses Bubblewrap to create its renderer sandbox. Attach to the
+# exact installed helper so Ubuntu can permit that helper's user namespace.
+profile vessel-gpui-webview /usr/libexec/vessel-gpui/vessel-gpui-webview flags=(unconfined) {
+  userns,
+
+  include if exists <local/vessel-gpui-webview>
+}

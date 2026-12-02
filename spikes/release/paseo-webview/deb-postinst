@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+
+profile=/etc/apparmor.d/vessel-gpui-webview
+if [ "$1" = configure ] && [ -d /sys/kernel/security/apparmor ] &&
+    [ ! -L /etc/apparmor.d/disable/vessel-gpui-webview ] &&
+    command -v apparmor_parser >/dev/null 2>&1; then
+    # Image builders and confined containers can install this package while
+    # the active AppArmor policy is managed by the outer system.
+    apparmor_parser -r -T "$profile" ||
+        printf '%s\n' 'vessel-gpui: could not load the WebView AppArmor profile' >&2
+fi

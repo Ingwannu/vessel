@@ -29,7 +29,10 @@ mod explorer;
 mod folds;
 mod keys;
 mod language;
+mod notifications;
 mod order;
+mod paseo_notices;
+pub use paseo_notices::{NoticePlugin, PaseoNoticeSetting, PaseoNotices};
 mod projects;
 mod send;
 mod usage;
@@ -54,6 +57,7 @@ pub use editors::{HeaderChoice, MAX_PREFERRED_EDITORS, PreferredEditor, Preferre
 pub use explorer::ExplorerSort;
 pub use folds::FoldedProjects;
 pub use keys::{ActionId, Bindings, InvalidActionId, InvalidKeyBinding, KeyBinding, TooMany};
+pub use notifications::{Alerts, Notifications};
 pub use order::ProjectOrder;
 pub use projects::{ProjectKey, ProjectKeyed};
 pub use send::{EnterPress, send_key_label, sends, sends_other};
@@ -142,6 +146,12 @@ pub struct Preferences {
     /// How sessions are announced.
     #[serde(deserialize_with = "lenient")]
     pub notifications: Notifications,
+    /// OS delivery settings for the Paseo build, stored on this desktop.
+    #[serde(
+        deserialize_with = "lenient",
+        skip_serializing_if = "PaseoNotices::is_default"
+    )]
+    pub paseo_notices: PaseoNotices,
     /// How the sidebar lists sessions.
     #[serde(deserialize_with = "lenient")]
     pub sidebar: SidebarView,
@@ -282,65 +292,6 @@ pub enum TurnDelivery {
 impl TurnDelivery {
     /// Every way, in the order Settings offers them.
     pub const ALL: [Self; 3] = [Self::Queue, Self::Steer, Self::Interrupt];
-}
-
-/// How sessions are announced.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Notifications {
-    /// How a session that needs the person, or finished, is announced.
-    #[serde(deserialize_with = "lenient")]
-    pub alerts: Alerts,
-    /// A count of notices in the window's title.
-    #[serde(deserialize_with = "lenient_true")]
-    pub title: bool,
-}
-
-impl Default for Notifications {
-    fn default() -> Self {
-        Self {
-            alerts: Alerts::default(),
-            title: true,
-        }
-    }
-}
-
-/// `title`'s default is on, which `bool`'s is not.
-fn lenient_true<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
-    let read: Option<bool> = lenient(deserializer)?;
-    Ok(read.unwrap_or(true))
-}
-
-/// How a notice is announced.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Alerts {
-    /// Not at all.
-    #[default]
-    Off,
-    /// A system notification.
-    System,
-    /// A sound.
-    Sound,
-    /// Both.
-    SystemAndSound,
-}
-
-impl Alerts {
-    /// Every way, in the order Settings offers them (the page's select).
-    pub const ALL: [Self; 4] = [Self::Off, Self::System, Self::Sound, Self::SystemAndSound];
-
-    /// Whether the system's notification is shown.
-    #[must_use]
-    pub const fn system(self) -> bool {
-        matches!(self, Self::System | Self::SystemAndSound)
-    }
-
-    /// Whether the sound plays.
-    #[must_use]
-    pub const fn sound(self) -> bool {
-        matches!(self, Self::Sound | Self::SystemAndSound)
-    }
 }
 
 /// What a sidebar row shows after its name (Paseo's Display trailing).

@@ -68,7 +68,7 @@ fn configured_status_and_catalog_are_independent() {
 #[test]
 fn invalid_configured_identity_leaves_the_catalog_visible() {
     let list = payload::<Installed>(json!({ "payload": { "plugins": [
-        { "id": "../invalid", "status": "running" }
+        { "id": "../invalid", "enabled": true, "status": "running" }
     ] } }));
     let catalog = payload::<Catalog>(json!({ "payload": { "plugins": [
         { "id": "kept", "clientBundle": "" }
@@ -80,6 +80,31 @@ fn invalid_configured_identity_leaves_the_catalog_visible() {
         inventory.plugins.first().map(|row| row.id.as_str()),
         Some("kept")
     );
+}
+
+#[test]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "fixtures return decode errors and assert the wire result"
+)]
+fn enablement_ack_is_for_the_exact_plugin_and_uses_configured_state()
+-> Result<(), super::PluginError> {
+    let plugin = serde_json::from_value(json!("fixture")).map_err(super::PluginError::Response)?;
+    let reply = |id| {
+        json!({ "type": "plugin.enable.response", "payload": {
+        "requestId": "change-1",
+        "plugin": { "id": id, "enabled": true, "status": "disabled", "path": "/fixture" }
+    } })
+    };
+    assert_eq!(
+        super::wire::enablement_reply(&plugin, reply("fixture"))?,
+        super::Enablement::Enabled
+    );
+    assert!(matches!(
+        super::wire::enablement_reply(&plugin, reply("another-plugin")),
+        Err(super::PluginError::WrongPlugin)
+    ));
+    Ok(())
 }
 
 #[test]

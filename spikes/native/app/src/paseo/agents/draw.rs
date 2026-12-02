@@ -13,7 +13,6 @@ use vessel_app_link::paseo::agents::{Agent, Entry, Item, Status};
 use super::{AgentPane, matches_workspace, selected_agent};
 
 // Leave a readable measure on wide desktops and allow the column to shrink on phones.
-const CHAT_COLUMN_WIDTH: f32 = 832.0;
 // Shorter user bubbles keep an inset on the opposite side of the conversation.
 const USER_BUBBLE_WIDTH: f32 = 688.0;
 
@@ -145,6 +144,7 @@ impl AgentPane {
         let agent = selected_agent(&self.selection).unwrap_or_default();
         let timeline_id = format!("paseo-chat:{agent}:{}", history.epoch);
         let theme = *theme;
+        let width = self.geometry.width;
         column.child(
             div()
                 .id("paseo-conversation-history")
@@ -154,7 +154,7 @@ impl AgentPane {
                 .child(self.list.element(move |index, window, cx| {
                     rows.get(index).map_or_else(
                         || div().into_any_element(),
-                        |entry| timeline_row(entry, &timeline_id, &theme, window, cx),
+                        |entry| timeline_row(entry, &timeline_id, &theme, width, window, cx),
                     )
                 })),
         )
@@ -270,6 +270,7 @@ fn timeline_row(
     entry: &Entry,
     timeline_id: &str,
     theme: &Tokens,
+    width: Option<u16>,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
@@ -282,8 +283,9 @@ fn timeline_row(
     let draft = div()
         .w_full()
         .min_w(px(S0))
-        .max_w(px(CHAT_COLUMN_WIDTH))
-        .mx_auto()
+        .when_some(width, |column, points| {
+            column.max_w(px(f32::from(points))).mx_auto()
+        })
         .px(px(S4))
         .py(px(S1_5));
     let message = match &entry.item {

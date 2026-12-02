@@ -4,9 +4,11 @@
 //! only the fields the desktop can display and never expose daemon error text.
 
 mod feed;
+mod presence;
 mod usage;
 
-pub use feed::{Attention, AttentionKind, Feed, NoticeTopics};
+pub use feed::{Attention, AttentionKind, Claims, Delivery, Feed, NoticeAgent, NoticeTopics};
+pub use presence::{Presence, Visibility, presence};
 pub use usage::{
     Balance, BalanceUnit, Detail, PreviousReport, QuotaTone, QuotaWindow, ReportId, ReportRead,
     ReportState, UsageObservation, UsageReport, daemon_usage_enabled, list_usage,

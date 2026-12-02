@@ -47,12 +47,42 @@ replays during catch-up. The dedicated link adapter preserves both
 boundaries and reuses the native parser, key encoding, scrollback and grid
 without running a Rust node.
 
-The initial page keeps one active output attachment. Selecting another
-shell detaches the stream and leaves the shell running. Script terminals
-are managed on the workspace script surface. Terminal profiles, pane
-splits, find and mouse-selection actions are outside this page's initial
-scope. The integration writer owns the combined build and isolated daemon
-gate. The shipped Electron entry point remains the operator's default.
+The terminal page keeps one active output attachment and remembers each
+recent workspace's open tabs and selection by daemon ID. Selecting
+another shell detaches output and leaves the shell running. A recently
+rendered screen can remain visible during reattach. Only the complete
+replacement replay becomes the next screen, so interim replay bytes
+cannot duplicate cached output. The daemon's retained history is the
+authority when a tab is reopened or a connection is restored. Queued
+actions from earlier generations are discarded.
+
+Relative terminal tab navigation uses Cmd+Shift+brackets on macOS
+and Alt+Shift+brackets on Linux and Windows. The worker resolves the
+target in current tab order so repeated moves wrap correctly while
+each attachment is restored. The shared desktop shortcut dispatcher
+can take ownership of these bindings and use the same step and jump
+actions. This prevents the terminal defaults from reviving an
+explicitly unassigned shortcut.
+
+The terminal profile drawer uses the selected host's advertised
+`terminalProfiles`. The terminal menu launches without a prompt, using
+Paseo's empty-prompt argument substitution through
+`create_terminal_request`. Keeping the command and argument vector at
+the Link edge also avoids passing them through shell interpolation.
+
+The workspace script drawer uses the daemon's list, start and stop
+operations. It uses a script receipt's terminal ID for output, through
+the same stream and native parser as a shell. A separate owned events
+subscription invalidates script status and profiles without blocking
+initial terminal attachment. Run and Stop results are reconciled on the
+terminal worker, which prevents an earlier push from replacing a later
+receipt.
+
+Tab memory is bounded to the mounted host. Up to three recent frames
+are cached for the current workspace. Pane splits, terminal find and
+mouse-selection actions are outside this page's scope. The integration
+writer owns the combined build and isolated daemon gate. Electron
+remains the shipped default.
 
 ## Validation
 
@@ -64,3 +94,20 @@ and reopen the connection, and confirm the correct shell is restored.
 Cancel one close confirmation, then confirm a close and verify the shell
 is removed from the daemon's list. The link unit cases cover frame slots,
 opcode families, replay metadata and preservation of split ANSI bytes.
+
+For workspace tabs, keep two shells open, switch between them and detach
+one. Reopen it and verify the original terminal ID and output produced
+during detachment. Interrupt the authenticated transport while keeping
+the daemon and PTY alive. After reconnect, verify that the same ID is
+selected, retained output returns, and input still reaches that shell.
+Configure an explicit terminal profile with distinct output and select
+it by its advertised label. Run a configured workspace script, open its
+output after switching away, and Stop it through the script control.
+Verify the script's terminal ID and lifecycle separately through the
+daemon.
+
+In the mounted desktop, focus one of two real terminal tabs and use the
+native previous and next chords, including a move past each end of the
+strip. Confirm that the other platform's chords leave its selection
+alone. After each switch verify the selected tab's terminal ID and an
+output marker unique to its shell.

@@ -38,6 +38,8 @@ impl Render for Changes {
             .flex_col()
             .relative()
             .child(self.toolbar(&tokens, cx))
+            .children(self.commit_form(&tokens, window, cx))
+            .children(self.commit_success(&tokens))
             .children(self.operation_error.as_ref().map(|error| {
                 note_row(error.clone(), &tokens).text_color(tokens.neutral.destructive)
             }))
@@ -49,7 +51,7 @@ impl Render for Changes {
 
 impl Changes {
     fn toolbar(&self, tokens: &Tokens, cx: &mut Context<'_, Self>) -> Div {
-        let ready = self.read.is_none() && self.client(cx).is_some();
+        let ready = self.read.is_none() && !self.commit.is_pending() && self.client(cx).is_some();
         let mut bar = div()
             .flex()
             .flex_wrap()
@@ -85,6 +87,7 @@ impl Changes {
                     }),
                 )
                 .child(self.comparison_trigger(ready, tokens, cx))
+                .child(self.commit_trigger(status, ready, tokens, cx))
                 .child(div().flex_1())
                 .children(
                     diff.as_ref()

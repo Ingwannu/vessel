@@ -20,6 +20,7 @@ import tempfile
 import time
 
 from desktop import Failure, HERE, Mac, Window, Windows, require, run
+from macos_frame_log import FRAME_DIAGNOSTICS_ENV, FRAME_RECEIPT, FRAME_STAGES, observed_stages
 
 PIN = "7d74ecb74dc4502b90ad11a9c3a97d4ab9db2302"
 PORT = 7767
@@ -277,11 +278,12 @@ def normalize(value):
 
 
 class Gate:
-    def __init__(self, desktop, scratch, suite, windows_route):
+    def __init__(self, desktop, scratch, suite, windows_route, macos_region_comparison=False):
         self.desktop = desktop
         self.scratch = scratch
         self.suite = suite
         self.windows_route = windows_route
+        self.macos_region_comparison = macos_region_comparison
         self.windows = []
         self.evidence = {}
         self.capabilities = {}
@@ -321,25 +323,28 @@ class Gate:
                 "windows_app_has_administrator_membership")
 
     def observe(self, executable, marker, stage, *, click=False, absent_before_click=None,
-                fixture_server=None, expected_pid=None, token_key=None):
+                fixture_server=None, expected_pid=None, token_key=None, region_window=None):
         frame = self.scratch / "sample.png"
+        capture = self.desktop.screenshot if region_window is None else self.desktop.screenshot_region
 
         def sample():
             window = self.foreground(executable, expected_pid)
             if window is None or not window.handle:
                 return None
+            if region_window is not None and window != region_window:
+                return None
             if fixture_server is not None:
                 self.ordinary_visual["foregroundWindow"] = True
             frame.unlink(missing_ok=True)
-            diagnosed("native_window_capture", self.desktop.screenshot, window, frame)
+            diagnosed("native_window_capture", capture, window, frame)
             lines = diagnosed("native_ocr", self.desktop.ocr, frame)
             point = label_position(lines, marker)
             after = diagnosed("native_foreground_probe", self.desktop.foreground)
-            if not after or (window.pid, window.handle, window.rect) != (after.pid, after.handle, after.rect):
+            if after != window:
                 return None
             if fixture_server is not None:
                 self.record_ordinary_visual(lines, fixture_server)
-                if isinstance(self.desktop, Mac):
+                if isinstance(self.desktop, Mac) and region_window is None:
                     saved = self.scratch / "last-stable-app.png"
                     frame.replace(saved)
                     self.ordinary_sample = (window, saved)
@@ -357,10 +362,43 @@ class Gate:
             with frame.open("rb") as png:
                 header = png.read(24)
             require(header.startswith(b"\x89PNG\r\n\x1a\n"), "desktop_frame_format")
+            if region_window is not None:
+                current = diagnosed("native_foreground_probe", self.desktop.foreground)
+                require(current == region_window, "macos_region_window_changed")
             diagnosed("native_pointer_input", self.desktop.click, window, point,
                       struct.unpack(">II", header[16:24]))
         self.evidence[stage] = {"pid": window.pid, "window": window.handle, "shown": marker}
         return window
+
+    def compare_macos_region(self):
+        window, _ = self.ordinary_sample
+        comparison = {}
+        self.capabilities["appRegionComparison"] = comparison
+
+        def capture_pair():
+            for key, capture in (("window", self.desktop.screenshot), ("screen", self.desktop.screenshot_region)):
+                frame = self.scratch / f"comparison-{key}.png"
+                require(self.desktop.foreground() == window, "macos_region_window_changed")
+                capture(window, frame)
+                require(self.desktop.foreground() == window, "macos_region_window_changed")
+                # Record each stable sample independently so an unavailable
+                # second capture cannot erase evidence from the first.
+                observed = {"frame": self.desktop.frame_sample(window, frame)}
+                comparison[key] = observed
+                lines = self.desktop.ocr(frame)
+                observed["recognizedText"] = bool(lines)
+                observed["projectVisible"] = label_position(lines, PROJECT_MARKER) is not None
+            require(self.desktop.foreground() == window, "macos_region_window_changed")
+            comparison["sameForeground"] = True
+
+        try:
+            diagnosed("macos_region_comparison", capture_pair)
+        except Failure as error:
+            comparison["failure"] = str(error)
+            return None
+        if comparison["screen"]["projectVisible"]:
+            return window
+        return None
 
     def record_ordinary_visual(self, lines, fixture_server):
         # Store fixed observations only. The frame may show host or path text.
@@ -476,16 +514,32 @@ class Gate:
     def scenarios(self, portable, fixture, installed_window):
         if isinstance(self.desktop, Mac):
             require(self.capabilities.get("screenCapture") is True, "macos_screen_capture_unavailable")
-        self.observe(self.desktop.exe, PROJECT_MARKER, "ordinary_authenticated_launch",
-                     fixture_server=fixture["serverId"], expected_pid=installed_window.pid)
+        region_window = None
+        try:
+            self.observe(self.desktop.exe, PROJECT_MARKER, "ordinary_authenticated_launch",
+                         fixture_server=fixture["serverId"], expected_pid=installed_window.pid)
+        except Failure as error:
+            if (not isinstance(self.desktop, Mac) or not self.macos_region_comparison
+                    or str(error) != "ordinary_authenticated_launch" or self.ordinary_sample is None):
+                raise
+            region_window = self.compare_macos_region()
+            window_pair = self.capabilities["appRegionComparison"].get("window", {})
+            if region_window is None and not window_pair.get("projectVisible"):
+                raise
+            self.observe(self.desktop.exe, PROJECT_MARKER, "ordinary_authenticated_launch",
+                         fixture_server=fixture["serverId"], expected_pid=installed_window.pid,
+                         region_window=region_window)
         if isinstance(self.desktop, Mac):
             require(self.capabilities.get("pointerInput") is True, "macos_pointer_input_unavailable")
         ordinary = self.observe(self.desktop.exe, PROJECT_MARKER, "ordinary_pointer_attempt",
                                 click=True, absent_before_click=WORKSPACE_MARKER,
-                                expected_pid=installed_window.pid)
-        selected = self.observe(self.desktop.exe, WORKSPACE_MARKER, "ordinary_project_click",
-                                expected_pid=installed_window.pid)
+                                expected_pid=installed_window.pid, region_window=region_window)
+        selected = self.observe(self.desktop.exe, WORKSPACE_MARKER, "ordinary_workspace_after_click",
+                                expected_pid=installed_window.pid, region_window=region_window)
         require((selected.pid, selected.handle) == (ordinary.pid, ordinary.handle), "project_click_replaced_window")
+        self.evidence["ordinary_project_click"] = self.evidence.pop("ordinary_workspace_after_click")
+        if region_window is not None:
+            self.capabilities["appRegionComparison"]["clickConfirmed"] = True
         self.close(selected)
         if portable is not None and self.windows_route == "direct":
             pid = diagnosed("windows_portable_direct_launch", self.desktop.launch_direct, portable)
@@ -562,6 +616,66 @@ def finalize_fixture(gate, desktop, daemon, installed, receipt):
         raise failure
 
 
+def macos_frame_probe_needed(receipt):
+    comparison = receipt.get("capabilities", {}).get("appRegionComparison", {})
+    return (receipt.get("failure") == "ordinary_authenticated_launch"
+            and all(receipt.get(key) is True for key in ("desktopClosed", "removed", "daemonCleaned"))
+            and comparison.get("sameForeground") is True
+            and all(comparison.get(key, {}).get("projectVisible") is False for key in ("window", "screen")))
+
+
+def exercise_macos_frames(desktop, inputs, artifacts, observations, cleanup):
+    # The ordinary receipt is already complete. Start a new fixture so its
+    # app requests, credentials and teardown belong to this diagnostic only.
+    require(desktop.gone() and desktop.running_application() is None, "macos_frame_profile_not_fresh")
+    with tempfile.TemporaryDirectory(prefix="vessel-macos-frame-") as work:
+        scratch = Path(work)
+        daemon = Daemon(inputs / "vessel-fork", scratch)
+        gate = Gate(desktop, scratch, "ordinary", "direct")
+        log = scratch / "frame-stderr.log"
+        launch_attempted = False
+        try:
+            desktop.install(artifacts, scratch)
+            wait_for(desktop.installed, "macos_frame_package_registration")
+            daemon.start()
+            daemon.seed(scratch)
+            launch_attempted = True
+            desktop.launch_frame_diagnostic(log)
+            app = wait_for(desktop.running_application, "macos_frame_process_unverified", 10)
+            gate.windows.append(app)
+
+            def collect():
+                observations.update(observed_stages(log))
+                return len(observations) == len(FRAME_STAGES)
+
+            wait_for(collect, "macos_frame_stages_incomplete", 15)
+        finally:
+            try:
+                if launch_attempted and not gate.windows:
+                    app = desktop.running_application()
+                    if app is not None:
+                        gate.windows.append(app)
+            finally:
+                finalize_fixture(gate, desktop, daemon, True, cleanup)
+
+
+def write_macos_frame_report(desktop, inputs, artifacts, ordinary_output):
+    output = ordinary_output.with_name(FRAME_RECEIPT)
+    if output.exists() or output.is_symlink():
+        return
+    observations = set()
+    cleanup = {}
+    diagnostic = {"ordinaryReceiptSha256": hashlib.sha256(ordinary_output.read_bytes()).hexdigest()}
+    try:
+        diagnosed("macos_frame_diagnostic", exercise_macos_frames, desktop, inputs, artifacts, observations, cleanup)
+    except Failure as error:
+        diagnostic["failure"] = str(error)
+    diagnostic["stages"] = {key: key in observations for key in FRAME_STAGES}
+    diagnostic["cleanup"] = cleanup
+    with output.open("x", encoding="ascii") as receipt:
+        receipt.write(json.dumps(diagnostic, indent=2) + "\n")
+
+
 def dispatch(args):
     require(SHA.fullmatch(args.commit), "invalid_dispatch_commit")
     windows = sys.platform == "win32"
@@ -569,6 +683,8 @@ def dispatch(args):
     for key in ("VESSEL_APP_HOME", "VESSEL_APP_HOST", "VESSEL_GPUI_PORT", "VESSEL_GPUI_ENDPOINT",
                 "VESSEL_GPUI_SERVER_ID", "VESSEL_GPUI_PASSWORD_FILE"):
         require(key not in os.environ, "desktop_environment_not_clean")
+    if not windows:
+        require(FRAME_DIAGNOSTICS_ENV not in os.environ, "macos_ordinary_frame_diagnostics_enabled")
     require(not args.elevated_diagnostics or (windows and args.windows_launch == "shortcut"),
             "elevated_diagnostics_requires_shortcut")
     inputs = args.inputs.resolve()
@@ -603,7 +719,7 @@ def dispatch(args):
             receipt["failure"] = str(error)
             output.write_text(json.dumps(receipt, indent=2) + "\n", encoding="ascii")
             raise
-        gate = Gate(desktop, scratch, args.suite, args.windows_launch)
+        gate = Gate(desktop, scratch, args.suite, args.windows_launch, args.macos_region_comparison)
         installed = False
         passed = False
         launch_ms = None
@@ -666,6 +782,12 @@ def dispatch(args):
                 receipt["passed"] = (receipt["lifecyclePassed"]
                                      and (not windows or receipt["standardUserVerified"]))
                 output.write_text(json.dumps(receipt, indent=2) + "\n", encoding="ascii")
+                if not windows and macos_frame_probe_needed(receipt):
+                    try:
+                        write_macos_frame_report(desktop, inputs, artifacts, output)
+                    except OSError:
+                        # The independently recorded ordinary failure owns the exit.
+                        pass
     result = "lifecyclePassed" if windows and args.windows_launch == "shortcut" else "passed"
     require(receipt[result], "package_evidence_incomplete")
     print("Native desktop package fixture passed.")
@@ -680,6 +802,7 @@ def main():
     parser.add_argument("--suite", choices=["ordinary", "full"], default="full")
     parser.add_argument("--windows-launch", choices=["direct", "shortcut"], default="direct")
     parser.add_argument("--elevated-diagnostics", action="store_true")
+    parser.add_argument("--macos-region-comparison", action="store_true")
     args = parser.parse_args()
     try:
         dispatch(args)

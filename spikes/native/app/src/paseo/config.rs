@@ -4,13 +4,31 @@
 use std::{env, ffi::OsString, fs, path::PathBuf};
 use vessel_app_link::paseo::transport::{LOCAL_PORT, PaseoAuth, PaseoConfig};
 
-pub(super) fn from_environment() -> Result<PaseoConfig, &'static str> {
+#[derive(Clone)]
+pub(super) struct LocalEndpoint {
+    pub(super) port: u16,
+    pub(super) home: PathBuf,
+}
+
+pub(super) struct Endpoint {
+    pub(super) transport: PaseoConfig,
+    pub(super) local: Option<LocalEndpoint>,
+}
+
+pub(super) fn from_environment() -> Result<Endpoint, &'static str> {
     if let Some(endpoint) = read_text("VESSEL_GPUI_ENDPOINT")? {
-        return direct(&endpoint);
+        return Ok(Endpoint {
+            transport: direct(&endpoint)?,
+            local: None,
+        });
     }
     let port = local_port(read_text("VESSEL_GPUI_PORT")?.as_deref())?;
     let home = daemon_home(env::var_os("VESSEL_APP_HOME"), dirs::home_dir())?;
-    Ok(PaseoConfig::local(port, home))
+    let transport = PaseoConfig::local(port, home.clone());
+    Ok(Endpoint {
+        transport,
+        local: Some(LocalEndpoint { port, home }),
+    })
 }
 
 fn direct(endpoint: &str) -> Result<PaseoConfig, &'static str> {
@@ -19,9 +37,8 @@ fn direct(endpoint: &str) -> Result<PaseoConfig, &'static str> {
     let auth = match env::var_os("VESSEL_GPUI_PASSWORD_FILE") {
         None => PaseoAuth::None,
         Some(path) => {
-            // Paths and transport inputs can disclose credential locations.
             let password = fs::read_to_string(path)
-                .map_err(|_source| "Could not read VESSEL_GPUI_PASSWORD_FILE.")?;
+                .map_err(|_redacted| "Could not read VESSEL_GPUI_PASSWORD_FILE.")?;
             let password = password
                 .strip_suffix("\r\n")
                 .or_else(|| password.strip_suffix('\n'))
@@ -30,7 +47,7 @@ fn direct(endpoint: &str) -> Result<PaseoConfig, &'static str> {
         }
     };
     PaseoConfig::direct(endpoint, &server_id, auth)
-        .map_err(|_source| "Check the Paseo WebSocket endpoint and trusted server ID.")
+        .map_err(|_redacted| "Check the Paseo WebSocket endpoint and trusted server ID.")
 }
 
 fn read_text(key: &str) -> Result<Option<String>, &'static str> {
@@ -47,7 +64,7 @@ fn local_port(value: Option<&str>) -> Result<u16, &'static str> {
         Some(value) => value
             .parse::<std::num::NonZeroU16>()
             .map(std::num::NonZeroU16::get)
-            .map_err(|_source| "Set VESSEL_GPUI_PORT to a port between 1 and 65535."),
+            .map_err(|_redacted| "Set VESSEL_GPUI_PORT to a port between 1 and 65535."),
     }
 }
 

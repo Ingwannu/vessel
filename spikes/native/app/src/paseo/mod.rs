@@ -2,10 +2,16 @@
 //! connection from this entry point.
 
 mod agents;
+mod browser;
 mod changes;
 mod composer;
 mod config;
+mod daemon_start;
+mod desktop_entry;
 mod files;
+mod host_setup;
+#[cfg(target_os = "macos")]
+mod macos_frame;
 mod notices;
 mod plugins;
 mod projects;
@@ -16,7 +22,7 @@ mod terminal;
 mod navigation;
 mod window;
 
-use gpui::{AppContext as _, Application, Bounds, Entity, px, size};
+use gpui::{App, AppContext as _, Application, Bounds, Entity, px, size};
 use tokio::runtime::{Builder, Handle};
 use vessel_app_link::paseo::transport::PaseoClient;
 
@@ -35,6 +41,27 @@ struct PageContext {
     client: PaseoClient,
     runtime: Handle,
     selection: Entity<Selection>,
+    workspace_restore: Entity<WorkspaceRestore>,
+}
+
+impl PageContext {
+    /// Check immediately before applying a validated passive restore. A
+    /// daemon response can arrive after desktop or manual navigation.
+    fn may_restore_workspace(&self, cx: &App) -> bool {
+        *self.workspace_restore.read(cx) == WorkspaceRestore::Available
+    }
+
+    fn prevent_workspace_restore(&self, cx: &mut App) {
+        self.workspace_restore.update(cx, |restore, _| {
+            *restore = WorkspaceRestore::Blocked;
+        });
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WorkspaceRestore {
+    Available,
+    Blocked,
 }
 
 /// Paseo's opaque IDs and daemon-side directory, scoped to one host.
@@ -46,8 +73,19 @@ struct Selection {
     agent_id: Option<String>,
 }
 
-/// Run the desktop against an existing Vessel 1 daemon.
-pub(super) fn run(application: Application) {
+/// Own the desktop activation inbox before creating a GPUI application.
+pub(super) struct Startup(desktop_entry::LaunchInbox);
+
+impl Startup {
+    /// Forward a secondary launch, or retain the inbox for this window.
+    pub(super) fn prepare() -> Option<Self> {
+        desktop_entry::LaunchInbox::start(std::env::args_os().skip(1)).map(Self)
+    }
+}
+
+/// Run the desktop against the configured Vessel 1 daemon.
+pub(super) fn run(application: Application, startup: Startup) {
+    startup.0.register_urls(&application);
     let endpoint = config::from_environment();
     let runtime = match Builder::new_multi_thread()
         .worker_threads(1)
@@ -71,6 +109,15 @@ pub(super) fn run(application: Application) {
                 return;
             }
             cx.set_app_identity(APP_ID, TITLE);
+            notices::install_desktop(cx, startup.0.notification_sender());
+            projects::install_workspace_persistence(&handle, cx);
+            cx.on_app_quit(|cx| {
+                // Window close and OS Quit both reach this hook before the
+                // transport runtime shuts down.
+                projects::flush_workspace_persistence(cx);
+                std::future::ready(())
+            })
+            .detach();
             crate::motion::follow(cx);
             cx.on_window_closed(|cx, _closed| cx.quit()).detach();
             let (width, height) = crate::window_size();
@@ -78,10 +125,22 @@ pub(super) fn run(application: Application) {
             let options = vessel_app_kit::chrome::window_options(TITLE.to_owned(), bounds);
             match cx.open_window(options, move |window, cx| {
                 crate::motion::note_renderer(window, cx);
-                let desktop = cx.new(|cx| window::Desktop::new(endpoint, handle, cx));
-                vessel_app_kit::root(desktop, window, cx)
+                settings::local_preferences::install(window, cx);
+                let desktop = cx.new(|cx| {
+                    let mut desktop = window::Desktop::new(endpoint, handle, cx);
+                    desktop.track_window(startup.0, window, cx);
+                    desktop
+                });
+                let root = vessel_app_kit::root(desktop, window, cx);
+                #[cfg(target_os = "macos")]
+                macos_frame::window_root_ready(window);
+                root
             }) {
-                Ok(_window) => cx.activate(true),
+                Ok(_window) => {
+                    #[cfg(target_os = "macos")]
+                    macos_frame::window_opened();
+                    cx.activate(true);
+                }
                 Err(error) => {
                     tracing::error!(%error, "the Paseo desktop window could not open");
                     cx.quit();

@@ -1,8 +1,13 @@
 //! Typed Paseo terminal RPCs and slot ownership at the JSON/binary transport edge.
 
+mod catalog;
 mod stream;
 mod wire;
 
+pub use catalog::{
+    CatalogChange, CatalogChanges, Profile, ProfileId, Script, ScriptAction, ScriptLifecycle,
+    ScriptName,
+};
 pub use stream::{StreamEvent, TerminalStream};
 pub use wire::{Terminal, TerminalId, Workspace};
 
@@ -98,17 +103,18 @@ impl Terminals {
     ///
     /// Returns an error on refusal, disconnect, or a malformed receipt.
     pub async fn create(&self, workspace: &Workspace) -> Result<Terminal, TerminalError> {
+        self.create_request(json!({
+            "type": "create_terminal_request",
+            "workspaceId": workspace.id(),
+            "cwd": workspace.cwd(),
+        }))
+        .await
+    }
+
+    async fn create_request(&self, message: serde_json::Value) -> Result<Terminal, TerminalError> {
         let response = self
             .client
-            .request_on(
-                self.generation,
-                json!({
-                    "type": "create_terminal_request",
-                    "workspaceId": workspace.id(),
-                    "cwd": workspace.cwd(),
-                }),
-                "create_terminal_response",
-            )
+            .request_on(self.generation, message, "create_terminal_response")
             .await?;
         let created: Created = payload(response)?;
         created.terminal.ok_or(TerminalError::Refused)

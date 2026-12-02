@@ -4,7 +4,7 @@ Architecture: amd64
 Section: devel
 Priority: optional
 Maintainer: Ingwannu <ingwannu@teamwicked.me>
-Depends: {DEPENDS}, libvulkan1
+Depends: {DEPENDS}, libvulkan1, fonts-dejavu-core | fonts-noto-core
 Description: Vessel GPUI desktop for the Vessel 1 daemon
  A native desktop for workspaces and agents. Open Vessel GPUI from the
  application menu to connect to the separate Vessel 1 daemon.

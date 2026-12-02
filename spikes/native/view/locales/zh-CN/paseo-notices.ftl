@@ -19,3 +19,5 @@ paseo-notices-tokens = 令牌
 paseo-notices-balance-used = 已使用 { $amount }
 paseo-notices-balance-remaining = 剩余 { $amount }
 paseo-notices-balance-limit = 限额 { $amount }
+paseo-notices-agent-permission = 智能体需要权限
+paseo-notices-play-sound = 播放通知声音

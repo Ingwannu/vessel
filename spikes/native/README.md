@@ -43,12 +43,27 @@ cargo run --locked -p vessel-app --features paseo-desktop
 
 Use **Hosts** to select a registered destination and **Projects** to select a
 workspace. The status row shows the authenticated identity and connection
-state. See the [shell ADR](../../docs/adr/0146-vessel-1-gpui-desktop.md) for how
+state. See the [shell ADR](../../docs/adr/0163-vessel-1-gpui-desktop.md) for how
 the mounted views follow host selection and reconnect.
 
 The hosted desktop workflow builds the checked-out native commit, starts the pinned TypeScript daemon in isolation, and records the installation and launch results. Linux and Windows packaging recipes
 and the separate macOS workflow are described in the
 [packaging guide](../release/paseo-desktop/README.md).
+
+The desktop can route project folders and agent links to the authenticated
+daemon, restore locally retained workspace tabs, and start the local
+daemon on explicit request through the Vessel 1 CLI. The
+[activation ADR](../../docs/adr/0164-vessel-1-gpui-activation.md) explains
+the process and host ownership boundaries. Optional integrated witnesses
+write separate ledgers alongside the baseline
+[desktop flow gate](scripts/paseo-gate/README.md).
+
+Open **Hosts → Add host** to register a destination through the managing
+daemon. The review shows the endpoint and, for a relay invitation, the
+expected daemon ID and public-key fingerprint. **Pair device** shows an
+invitation from the local or selected registered daemon. See the
+[host setup ADR](../../docs/adr/vessel-1-gpui-pairing-and-registration.md)
+for supported connection links, relay consent and the isolated gate cases.
 
 Settings › Agents shows **Enable Vessel tools** and **System prompt** for
 machines that advertise those controls at protocol 49. Tool injection applies
@@ -87,6 +102,9 @@ authenticated link. Notifications stays subscribed while its tab is hidden.
 Usage reads when opened and explicitly refreshes the selected account or all
 accounts. See [ADR 0134](../../docs/adr/0134-paseo-native-notices-usage.md)
 for lifetime and writer-gate cases.
+[ADR 0154](../../docs/adr/0154-paseo-native-os-notification-routing.md)
+covers elected system notifications, local opt-out and authenticated agent
+activation on the packaged GPUI desktop.
 
 ## Crates, and what may depend on what
 
@@ -249,7 +267,9 @@ In the Vessel 1.0 GPUI shell, choose a workspace in Projects and open
 **Changes** for the current branch and working diff. The comparison picker
 offers Uncommitted, Committed and All changes. Click a file header to fold
 it, and use **Refresh** after an external edit. The branch picker searches
-the daemon and switches a clean checkout. The adapter and isolated gate
+the daemon and switches a clean checkout. **Commit changes** takes a message
+and offers **Commit staged** and **Stage all and commit**. The message stays
+in the selected workspace after a refusal. The adapter and isolated gate
 cases are recorded in [ADR 0135](../../docs/adr/0135-paseo-desktop-changes.md).
 
 Review comments on the Changes diff (ADR 0124) live in
@@ -1939,6 +1959,14 @@ and the exact prompt and response in the timeline. Include an active-turn
 queue, a switch while a receipt is outstanding, and an uploaded file when
 reporting those paths as verified. See
 [ADR 0140](../../docs/adr/0140-paseo-composer-delivery.md).
+
+The interaction successor shows pending provider requests above the chat
+editor. Choose the provider's action, or fill its question form and select
+**Submit answers**. The **Stop** button targets the current foreground turn.
+**Stop acknowledged** is the daemon's reply. The timeline shows the agent's
+subsequent state. The isolated desktop gate uses the mock provider to
+exercise these actions against the same authenticated daemon. See
+[ADR 0146](../../docs/adr/0146-paseo-agent-interactions.md).
 
 ### Schedules on the Vessel 1.0 GPUI desktop
 

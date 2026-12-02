@@ -45,6 +45,24 @@ pub(in crate::paseo) fn select_opened(
     });
 }
 
+/// A startup bookmark supplies an agent only after the same daemon validates its workspace.
+pub(super) fn restore_opened(
+    selection: &Entity<Selection>,
+    workspace: &Workspace,
+    agent_id: Option<String>,
+    cx: &mut App,
+) {
+    selection.update(cx, |state, cx| {
+        *state = Selection {
+            project_id: Some(workspace.project.id.as_str().to_owned()),
+            workspace_id: Some(workspace.id.as_str().to_owned()),
+            workspace_cwd: Some(workspace.directory.as_str().to_owned()),
+            agent_id,
+        };
+        cx.notify();
+    });
+}
+
 pub(super) fn clear_project(selection: &Entity<Selection>, cx: &mut App) {
     selection.update(cx, |state, cx| {
         if *state != Selection::default() {

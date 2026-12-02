@@ -13,8 +13,9 @@ use std::time::Duration;
 use bytes::Bytes;
 use serde_json::Value;
 use tokio::runtime::Handle;
-use tokio::sync::{Semaphore, broadcast, mpsc, oneshot, watch};
+use tokio::sync::{Notify, Semaphore, broadcast, mpsc, oneshot, watch};
 
+pub(super) use config::server_id as validated_server_id;
 pub use config::{LOCAL_PORT, PaseoAuth, PaseoConfig};
 
 const COMMANDS: usize = 32;
@@ -67,6 +68,10 @@ pub struct PaseoFeatures {
     pub plugin_notifications: bool,
     /// The daemon exposes filesystem entry operations (create, rename and delete).
     pub fs_entry_ops: bool,
+    /// The daemon implements its status and device-offer request API.
+    pub daemon_status_rpc: bool,
+    /// The daemon can change its relay configuration through the live API.
+    pub relay_config: bool,
 }
 
 /// Last known connection state. Consumers re-establish subscriptions on a new generation.
@@ -158,6 +163,12 @@ pub enum PaseoError {
     /// A daemon `rpc_error` carried this request's ID.
     #[error("Paseo daemon refused the request")]
     Refused,
+    /// Relay enable is controlled by the daemon's launch configuration.
+    #[error("Relay is controlled by a daemon launch override")]
+    RelayLaunchOverride,
+    /// Relay enable rejected the configured endpoint.
+    #[error("Invalid host:port in the selected host's relay configuration")]
+    RelayEndpointInvalid,
     /// The daemon specifically refused due to access permissions.
     #[error("Paseo daemon denied permission")]
     PermissionDenied,
@@ -193,6 +204,7 @@ pub struct PaseoClient {
     commands: mpsc::Sender<command::Command>,
     cleanup: mpsc::Sender<command::Cleanup>,
     budget: Arc<Semaphore>,
+    retry: Arc<Notify>,
     events: broadcast::Sender<PaseoEvent>,
     state: watch::Receiver<PaseoConnection>,
 }
@@ -229,19 +241,30 @@ impl PaseoClient {
         let (cleanup, cleanup_receiver) = mpsc::channel(ROUTES);
         let (events, _) = broadcast::channel(EVENTS);
         let (state, watcher) = watch::channel(PaseoConnection::Connecting);
+        let retry = Arc::new(Notify::new());
         drop(runtime.spawn(actor::run(
             target,
             receiver,
             cleanup_receiver,
             events.clone(),
             state,
+            Arc::clone(&retry),
         )));
         Self {
             commands,
             cleanup,
             budget: Arc::new(Semaphore::new(QUEUED_BYTES)),
+            retry,
             events,
             state: watcher,
+        }
+    }
+
+    /// Wake the normal reconnect backoff after a user explicitly requests retry.
+    /// Identity or protocol rejection still requires a new trusted connection.
+    pub fn retry_now(&self) {
+        if matches!(&*self.state.borrow(), PaseoConnection::Disconnected { .. }) {
+            self.retry.notify_one();
         }
     }
 

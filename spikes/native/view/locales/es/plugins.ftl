@@ -196,3 +196,45 @@ plugins-paseo-back = Volver a los complementos
 plugins-paseo-stdout = Salida estándar
 
 plugins-paseo-stderr = Error estándar
+
+plugins-paseo-enable-action = Activar
+
+plugins-paseo-disable-action = Desactivar
+
+plugins-paseo-changing = Cambiando el complemento…
+
+plugins-paseo-change-refused = El daemon rechazó el cambio del complemento.
+
+plugins-paseo-change-unconfirmed = No se pudo confirmar el cambio. Comprueba el estado actual del complemento.
+
+plugins-paseo-native-host-agents = Agentes del host
+
+plugins-paseo-native-workspace-sidebar = Espacios de trabajo de ejemplo
+
+plugins-paseo-native-counter = Contador del complemento
+
+plugins-paseo-native-list-agents = Listar agentes del host seleccionado
+
+plugins-paseo-native-agent-count = Agentes devueltos por este host: { $count }
+
+plugins-paseo-native-page-count = Agentes en la primera página: { $count }
+
+plugins-paseo-native-increment = Contador RPC: { $value }
+
+plugins-paseo-native-choose-workspace = Abre un espacio de trabajo para usar este panel del complemento.
+
+plugins-paseo-native-request-pending = Esperando la respuesta del daemon…
+
+plugins-paseo-native-read-failed = No se pudo completar la solicitud del complemento.
+
+plugins-paseo-native-projects = Proyectos
+
+plugins-paseo-native-workspaces = Espacios de trabajo
+
+plugins-paseo-native-choose-project = Selecciona un proyecto.
+
+plugins-paseo-native-no-projects = No hay proyectos en este host.
+
+plugins-paseo-native-no-workspaces = No hay espacios de trabajo activos en este proyecto.
+
+plugins-paseo-native-more = Cargar más espacios de trabajo

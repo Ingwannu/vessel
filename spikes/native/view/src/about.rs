@@ -131,6 +131,15 @@ pub const BUNDLED: &[Bundled] = &[
     ),
     krate("tokio-tungstenite", "MIT", Role::Network),
     krate("url", "MIT OR Apache-2.0", Role::Network),
+    krate("html5ever", "MIT OR Apache-2.0", Role::Data),
+    krate("markup5ever_rcdom", "MIT OR Apache-2.0", Role::Data),
+    krate(
+        "rustix",
+        "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
+        Role::Desktop,
+    ),
+    krate("hmac", "MIT OR Apache-2.0", Role::Desktop),
+    krate("sysinfo", "MIT", Role::Desktop),
     krate("chrono", "MIT OR Apache-2.0", Role::Dates),
     // Jiff 0.2.39 upstream: https://github.com/BurntSushi/jiff
     krate("jiff", "Unlicense OR MIT", Role::Dates),

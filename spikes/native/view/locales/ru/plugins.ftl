@@ -196,3 +196,45 @@ plugins-paseo-back = К списку плагинов
 plugins-paseo-stdout = Стандартный вывод
 
 plugins-paseo-stderr = Стандартный поток ошибок
+
+plugins-paseo-enable-action = Включить
+
+plugins-paseo-disable-action = Выключить
+
+plugins-paseo-changing = Изменение плагина…
+
+plugins-paseo-change-refused = Демон отклонил изменение плагина.
+
+plugins-paseo-change-unconfirmed = Не удалось подтвердить изменение. Проверьте текущее состояние плагина.
+
+plugins-paseo-native-host-agents = Агенты хоста
+
+plugins-paseo-native-workspace-sidebar = Примеры рабочих пространств
+
+plugins-paseo-native-counter = Счётчик расширения
+
+plugins-paseo-native-list-agents = Показать агентов выбранного хоста
+
+plugins-paseo-native-agent-count = Агентов в ответе хоста: { $count }
+
+plugins-paseo-native-page-count = Агентов на первой странице: { $count }
+
+plugins-paseo-native-increment = Счётчик RPC: { $value }
+
+plugins-paseo-native-choose-workspace = Откройте рабочее пространство, чтобы использовать эту панель расширения.
+
+plugins-paseo-native-request-pending = Ожидание ответа демона…
+
+plugins-paseo-native-read-failed = Не удалось выполнить запрос расширения.
+
+plugins-paseo-native-projects = Проекты
+
+plugins-paseo-native-workspaces = Рабочие пространства
+
+plugins-paseo-native-choose-project = Выберите проект.
+
+plugins-paseo-native-no-projects = На этом хосте нет проектов.
+
+plugins-paseo-native-no-workspaces = В этом проекте нет активных рабочих пространств.
+
+plugins-paseo-native-more = Загрузить ещё рабочие пространства

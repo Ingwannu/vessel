@@ -19,3 +19,5 @@ paseo-notices-tokens = トークン
 paseo-notices-balance-used = 使用済み { $amount }
 paseo-notices-balance-remaining = 残り { $amount }
 paseo-notices-balance-limit = 上限 { $amount }
+paseo-notices-agent-permission = エージェントに許可が必要です
+paseo-notices-play-sound = 通知音を鳴らす

@@ -1,6 +1,7 @@
 //! Vessel 1.0 plugin inventory and diagnostics. The daemon owns plugin
 //! execution. The GPUI client consumes typed, inert catalog metadata.
 
+mod native;
 mod wire;
 
 use std::{collections::BTreeMap, fmt};
@@ -11,6 +12,9 @@ use vessel_proto::plugins::PluginStatus;
 use super::transport::{PaseoClient, PaseoError, PaseoGeneration};
 use wire::{Catalog, Installed, WireLogs, payload};
 
+pub use native::{
+    CounterValue, ListedAgents, NativeContribution, increment_counter, list_host_agents,
+};
 pub use wire::{ClientContribution, LogEntry, LogStream, PluginId};
 
 /// A plugin request failed before a usable response was received.
@@ -22,9 +26,43 @@ pub enum PluginError {
     /// The daemon sent a response outside the supported schema.
     #[error("invalid plugin response")]
     Response(#[source] serde_json::Error),
-    /// The logs response names a different plugin from the requested one.
-    #[error("plugin logs response does not name the requested plugin")]
+    /// The response names a different plugin from the requested one.
+    #[error("plugin response does not name the requested plugin")]
     WrongPlugin,
+    /// The selected plugin ID has no native adapter for this action.
+    #[error("plugin contribution is unavailable in GPUI")]
+    UnsupportedContribution,
+}
+
+/// The configured enablement for one installation. The host-wide switch
+/// and startup failures still influence its separate runtime status.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Enablement {
+    /// The installation is configured to be enabled.
+    Enabled,
+    /// The installation is configured to be disabled.
+    Disabled,
+}
+
+impl Enablement {
+    /// Operation offered for the currently configured state.
+    #[must_use]
+    pub const fn toggled(self) -> Self {
+        match self {
+            Self::Enabled => Self::Disabled,
+            Self::Disabled => Self::Enabled,
+        }
+    }
+}
+
+impl From<bool> for Enablement {
+    fn from(enabled: bool) -> Self {
+        if enabled {
+            Self::Enabled
+        } else {
+            Self::Disabled
+        }
+    }
 }
 
 /// A row may be present in either daemon source. Built-ins can publish a
@@ -38,6 +76,8 @@ pub struct Plugin {
     pub description: Option<String>,
     /// Status reported by the install list or implied by catalog presence.
     pub status: PluginStatus,
+    /// Configured enablement. Built-ins have no mutable installation row.
+    pub enablement: Option<Enablement>,
     /// The daemon's explanation for a failed configured installation.
     pub failure: Option<String>,
     /// A live publication, when visible in the daemon's contribution catalog.
@@ -49,6 +89,7 @@ impl fmt::Debug for Plugin {
         f.debug_struct("Plugin")
             .field("id", &self.id)
             .field("status", &self.status)
+            .field("enablement", &self.enablement)
             .field("contribution", &self.contribution)
             .finish_non_exhaustive()
     }
@@ -111,6 +152,7 @@ fn reconcile(
                         name: plugin.name,
                         description: plugin.description,
                         status: plugin.status,
+                        enablement: Some(plugin.enabled.into()),
                         failure: plugin.error,
                         contribution: None,
                     },
@@ -126,6 +168,7 @@ fn reconcile(
                     name: None,
                     description: None,
                     status: PluginStatus::Running,
+                    enablement: None,
                     failure: None,
                     contribution: None,
                 });
@@ -142,6 +185,32 @@ fn reconcile(
         installations_error,
         catalog_error,
     }
+}
+
+/// Request enable or disable for the exact selected host generation and
+/// configured plugin ID. The daemon supplies the post-operation state.
+///
+/// # Errors
+/// The operation can be refused, interrupted, or answered with an invalid or
+/// mismatched response. The caller must reread state after an unknown outcome.
+pub async fn set_enablement(
+    client: &PaseoClient,
+    generation: PaseoGeneration,
+    plugin: &PluginId,
+    desired: Enablement,
+) -> Result<Enablement, PluginError> {
+    let (request, response) = match desired {
+        Enablement::Enabled => ("plugin.enable.request", "plugin.enable.response"),
+        Enablement::Disabled => ("plugin.disable.request", "plugin.disable.response"),
+    };
+    let reply = client
+        .request_on(
+            generation,
+            json!({ "type": request, "pluginId": plugin.as_str() }),
+            response,
+        )
+        .await?;
+    wire::enablement_reply(plugin, reply)
 }
 
 /// Read the retained log tail for one plugin, including daemon-published

@@ -8,7 +8,7 @@ use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 use vessel_proto::plugins::PluginStatus;
 
-use super::PluginError;
+use super::{Enablement, PluginError};
 
 /// The v1 runtime installation key. The v1 schema has no length bound, so
 /// the Rust node's bounded file-name type would reject valid v1 IDs.
@@ -92,6 +92,7 @@ pub(super) struct InstalledPlugin {
     pub(super) id: PluginId,
     pub(super) name: Option<String>,
     pub(super) description: Option<String>,
+    pub(super) enabled: bool,
     pub(super) status: PluginStatus,
     pub(super) error: Option<String>,
 }
@@ -136,4 +137,16 @@ pub(super) fn payload<T: DeserializeOwned>(mut response: Value) -> Result<T, Plu
             PluginError::Response(serde_json::Error::custom("missing plugin payload"))
         })?;
     serde_json::from_value(payload).map_err(PluginError::Response)
+}
+
+pub(super) fn enablement_reply(plugin: &PluginId, reply: Value) -> Result<Enablement, PluginError> {
+    #[derive(Deserialize)]
+    struct Action {
+        plugin: InstalledPlugin,
+    }
+    let action: Action = payload(reply)?;
+    if &action.plugin.id != plugin {
+        return Err(PluginError::WrongPlugin);
+    }
+    Ok(action.plugin.enabled.into())
 }

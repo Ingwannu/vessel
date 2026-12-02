@@ -69,6 +69,13 @@ pub enum PreferenceChange {
     Alerts(Alerts),
     /// Whether the window's title counts notices.
     TitleCount(bool),
+    /// Change one Paseo desktop delivery choice independently.
+    PaseoNotice {
+        /// Choice that the user changed.
+        setting: super::PaseoNoticeSetting,
+        /// Enable or disable this choice.
+        enabled: bool,
+    },
     /// Lines the built-in terminal keeps above its screen; applies to open
     /// terminals at once.
     TerminalScrollback(crate::terminal::ScrollbackLines),
@@ -234,6 +241,9 @@ impl Preferences {
             PreferenceChange::Delivery(delivery) => self.composer.delivery = *delivery,
             PreferenceChange::Alerts(alerts) => self.notifications.alerts = *alerts,
             PreferenceChange::TitleCount(title) => self.notifications.title = *title,
+            PreferenceChange::PaseoNotice { setting, enabled } => {
+                self.paseo_notices.set(setting, *enabled);
+            }
             PreferenceChange::TerminalScrollback(lines) => self.terminal.scrollback = *lines,
             PreferenceChange::SidebarGroup(group) => self.sidebar.group = *group,
             PreferenceChange::SidebarSort(sort) => self.sidebar.sort = *sort,

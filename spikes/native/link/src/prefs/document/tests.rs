@@ -343,3 +343,40 @@ fn malformed_legacy_import_leaves_current_settings_and_migration_marker_intact()
     assert_eq!(read(&path).unwrap(), stored);
     finish(&path);
 }
+
+#[test]
+fn local_changes_reopen_without_resetting_later_or_unknown_fields() {
+    let path = scratch("local-change").unwrap();
+    seed(
+        &path,
+        &json!({
+            "future_root": true,
+            "settings": {
+                "appearance": {"theme":"future-palette","future_font":23},
+                "language": "future-XX",
+                "composer": {"future_input":true}
+            }
+        }),
+    );
+    let theme = apply_change(&path, &PreferenceChange::Theme(Theme::Midnight)).unwrap();
+    assert_eq!(theme.appearance.theme, Theme::Midnight);
+    assert_eq!(theme.language.tag(), "system");
+    let send = apply_change(&path, &PreferenceChange::Send(SendKey::ModEnter)).unwrap();
+    assert_eq!(send.appearance.theme, Theme::Midnight);
+    assert_eq!(send.composer.send, SendKey::ModEnter);
+
+    let reopened = Prefs::load_at(&path);
+    assert_eq!(reopened.settings, send);
+    let raw = read(&path).unwrap();
+    assert_eq!(raw.pointer("/future_root"), Some(&json!(true)));
+    assert_eq!(raw.pointer("/settings/language"), Some(&json!("future-XX")));
+    assert_eq!(
+        raw.pointer("/settings/appearance/future_font"),
+        Some(&json!(23))
+    );
+    assert_eq!(
+        raw.pointer("/settings/composer/future_input"),
+        Some(&json!(true))
+    );
+    finish(&path);
+}

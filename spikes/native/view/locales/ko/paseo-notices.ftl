@@ -20,3 +20,5 @@ paseo-notices-tokens = 토큰
 paseo-notices-balance-used = { $amount } 사용
 paseo-notices-balance-remaining = { $amount } 남음
 paseo-notices-balance-limit = 한도 { $amount }
+paseo-notices-agent-permission = 에이전트에 권한이 필요합니다
+paseo-notices-play-sound = 알림 소리 재생

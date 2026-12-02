@@ -4,32 +4,37 @@
 mod connection;
 mod draw;
 mod hosts;
+mod launch;
 mod selection;
+mod tabs;
 
 pub(super) use hosts::mount_hosts;
 pub(super) use selection::{select_opened, select_project};
+pub(super) use tabs::{
+    WorkspaceTabAction, flush_workspace_persistence, install_workspace_persistence,
+    mount_workspace_tabs, workspace_tab_action,
+};
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 
-use gpui::{AnyView, App, AppContext as _, Context, Subscription, Task, Window};
+use gpui::{App, AppContext as _, Context, Entity, Subscription, Task, Window};
 use vessel_app_kit::TextField;
 use vessel_app_link::paseo::{
     projects::{
         DirectoryError, DirectoryPath, Project, ProjectDirectory, ProjectId, Workspace,
-        WorkspaceCursor, WorkspacePage,
+        WorkspaceCursor, WorkspacePage, creation::LaunchWorkspace,
     },
     transport::{PaseoConnection, PaseoGeneration},
 };
 
 use super::{PageContext, Selection};
 
-pub(super) fn mount(page: &PageContext, window: &mut Window, cx: &mut App) -> AnyView {
+pub(super) fn mount(page: &PageContext, window: &mut Window, cx: &mut App) -> Entity<ProjectsPage> {
     cx.new(|cx| ProjectsPage::new(page.clone(), window, cx))
-        .into()
 }
 
-struct ProjectsPage {
+pub(super) struct ProjectsPage {
     page: PageContext,
     query: TextField,
     folders: Option<Vec<DirectoryPath>>,
@@ -37,6 +42,7 @@ struct ProjectsPage {
     workspace_project: Option<ProjectId>,
     workspaces: Vec<Workspace>,
     next: Option<WorkspaceCursor>,
+    launches: HashMap<LaunchWorkspace, Entity<launch::AgentLaunchForm>>,
     observed_selection: Selection,
     refresh_after_selection: bool,
     generation: Option<PaseoGeneration>,
@@ -81,6 +87,7 @@ impl ProjectsPage {
             workspace_project: None,
             workspaces: Vec::new(),
             next: None,
+            launches: HashMap::new(),
             observed_selection: Selection::default(),
             refresh_after_selection: false,
             generation: None,
@@ -89,6 +96,40 @@ impl ProjectsPage {
             _connection: connection_task,
             _selection: selection_subscription,
         }
+    }
+
+    fn begin_launch(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let Some(target) = launch::target(self.page.selection.read(cx)) else {
+            return;
+        };
+        if !self.ready() {
+            return;
+        }
+        let page = self.page.clone();
+        let _launch = self
+            .launches
+            .entry(target.clone())
+            .or_insert_with(|| cx.new(|cx| launch::AgentLaunchForm::new(page, target, window, cx)));
+        cx.notify();
+    }
+
+    /// The palette reads the same authenticated directory as the navigation
+    /// page. A stale host or replaced project has no selectable rows.
+    pub(super) fn catalog(&self, cx: &App) -> (&[Project], &[Workspace]) {
+        if !self
+            .generation
+            .is_some_and(|generation| connection::is_current(&self.page.client, generation))
+        {
+            return (&[], &[]);
+        }
+        let selected = self.page.selection.read(cx).project_id.as_deref();
+        let workspace_project = self.workspace_project.as_ref().map(ProjectId::as_str);
+        let workspaces: &[Workspace] = if selected.is_some() && workspace_project == selected {
+            &self.workspaces
+        } else {
+            &[]
+        };
+        (self.projects.as_deref().unwrap_or_default(), workspaces)
     }
 
     fn connection_changed(&mut self, state: &PaseoConnection, cx: &mut Context<'_, Self>) {
@@ -340,6 +381,8 @@ impl ProjectsPage {
 
     fn refreshed(&mut self, projects: Vec<Project>, cx: &mut Context<'_, Self>) {
         self.projects = Some(projects);
+        #[cfg(target_os = "macos")]
+        crate::paseo::macos_frame::project_list_applied();
         self.reset_workspaces();
         if let Some(project) = self.selected_project(cx) {
             let project = project.id.clone();

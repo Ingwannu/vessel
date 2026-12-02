@@ -25,6 +25,26 @@ belongs to the authenticated daemon and may use a different OS path syntax.
 - Refresh sends `checkout.refresh.request` before reading the updated status
   and diff. The daemon invalidates its caches and owns their Git semantics.
 
+## Commit scopes and draft lifetime
+
+Paseo's `checkout_commit_request` has `workspace.write` permission. Its
+`addAll` option offers the two commit paths exposed in the form. **Commit
+staged** sets it to `false` and commits the current index. **Stage all and
+commit** sets it to `true` and stages eligible paths before committing. The
+selected button carries that scope together with a nonblank user message.
+The pinned daemon offers neither standalone staging nor unstaging requests.
+The desktop reuses the multiline form and leaves index changes to the daemon.
+
+An in-flight commit makes its message read-only. The acknowledgement can
+settle the original workspace draft even if the user chooses another
+workspace. Success clears that draft. A refusal or unknown outcome restores
+editing and keeps the text. Unknown outcomes ask the user to check Git
+history before retrying. Reconnect starts a read and sends no second commit.
+If the all-changes path stages files and Git subsequently refuses to commit,
+the index can remain staged. The page shows that possibility and refreshes
+the selected workspace's status. The daemon accepts a cwd and a scope, so
+the current index at execution is authoritative if another Git client edits it.
+
 ## Alternatives and tradeoffs
 
 The existing Rust node commands have a different root identity and protocol.
@@ -52,3 +72,10 @@ and the checkout's HEAD. With local edits, check that a branch refusal leaves
 the original branch and edits in place. Check a plain directory and switch
 workspaces during a request to exercise selection ownership. The link's
 source tests cover wire-to-row conversion and omission handling.
+
+For commits, give a fixture distinct staged and unstaged paths. Verify which
+paths reached HEAD and that the message matches what was entered. With only
+unstaged changes, try Commit staged and verify the refusal and retained text.
+Exercise Stage all and commit with a rejecting hook to check both the draft
+and the resulting index. With an interrupted acknowledgement, verify that
+reconnect rereads and keeps the draft without sending a second commit.

@@ -17,6 +17,15 @@ if [[ -e "$output" || -L "$output" ]]; then
 fi
 
 target_set="${VESSEL_GPUI_TARGETS:-both}"
+linux_webview="${VESSEL_GPUI_LINUX_WEBVIEW:-0}"
+case "$linux_webview" in
+    0) ;;
+    1)
+        [[ "$target_set" == linux-x64 ]] ||
+            { echo "the opt-in WebView package requires VESSEL_GPUI_TARGETS=linux-x64" >&2; exit 2; }
+        ;;
+    *) echo "VESSEL_GPUI_LINUX_WEBVIEW must be 0 or 1" >&2; exit 2 ;;
+esac
 targets=(linux-x64)
 programs=(dpkg-deb dpkg-shlibdeps readelf resvg)
 case "$target_set" in
@@ -46,9 +55,17 @@ case "$target_set" in
         exit 2
         ;;
 esac
+if [[ "$linux_webview" == 1 ]]; then
+    programs+=(pkg-config)
+fi
 for program in "${programs[@]}"; do
     command -v "$program" >/dev/null || { echo "$program is required" >&2; exit 2; }
 done
+
+if [[ "$linux_webview" == 1 ]]; then
+    pkg-config --exists 'gtk+-3.0 >= 3.24' 'webkit2gtk-4.1 >= 2.42' ||
+        { echo "install GTK3 and WebKitGTK 4.1 development packages for the WebView variant" >&2; exit 2; }
+fi
 
 commit="$(git -C "$repo" rev-parse HEAD)"
 git -C "$repo" diff --quiet HEAD -- ||
@@ -88,7 +105,24 @@ package_linux() {
     [[ "$elf" == *"Advanced Micro Devices X86-64"* ]] ||
         { echo "the Linux binary must be amd64" >&2; return 1; }
 
-    local dependencies
+    local dependencies helper
+    local -a dependency_objects=("$compiled/linux-x64/vessel-app")
+    if [[ "$linux_webview" == 1 ]]; then
+        helper="$scratch/vessel-gpui-webview"
+        "$here/../paseo-webview/build.sh" "$helper"
+        elf="$(LC_ALL=C readelf -h "$helper")"
+        [[ "$elf" == *"Advanced Micro Devices X86-64"* ]] ||
+            { echo "the Linux WebView helper must be amd64" >&2; return 1; }
+        dependency_objects+=("$helper")
+        {
+            printf 'linux_webview=1\n'
+            printf 'gtk3=%s\n' "$(pkg-config --modversion gtk+-3.0)"
+            printf 'webkitgtk=%s\n' "$(pkg-config --modversion webkit2gtk-4.1)"
+            printf 'webview_helper_sha256=%s\n' "$(sha256sum < "$helper" | cut -d ' ' -f 1)"
+        } >>"$partial/build.txt"
+        install -d -m 0755 "$stage/usr/libexec" "$stage/usr/libexec/vessel-gpui"
+        install -m 0755 "$helper" "$stage/usr/libexec/vessel-gpui/vessel-gpui-webview"
+    fi
     mkdir "$scratch/debian"
     cat >"$scratch/debian/control" <<'CONTROL'
 Source: vessel-gpui
@@ -100,12 +134,18 @@ Package: vessel-gpui
 Architecture: any
 Description: Vessel GPUI desktop
 CONTROL
-    # Infer linked runtime libraries from the actual executable on the build host.
+    # Infer linked runtime libraries from the packaged ELF files.
     # Vulkan is loaded at runtime and is named separately in deb-control.in.
-    dependencies="$(cd "$scratch" && dpkg-shlibdeps -O "$compiled/linux-x64/vessel-app")"
+    dependencies="$(cd "$scratch" && dpkg-shlibdeps -O "${dependency_objects[@]}")"
     [[ "$dependencies" == shlibs:Depends=* && "$dependencies" != shlibs:Depends= ]] ||
         { echo "could not derive Linux package dependencies" >&2; return 1; }
     dependencies="${dependencies#shlibs:Depends=}"
+    if [[ "$linux_webview" == 1 ]]; then
+        # These tools are spawned by the Linux WebKit sandbox, not ELF-linked.
+        dependencies="$dependencies, bubblewrap, xdg-dbus-proxy"
+    fi
+    mkdir -p "$stage/DEBIAN" "$stage/$doc/licenses"
+    stage_webview_profile "$stage"
 
     install -D -m 0755 "$compiled/linux-x64/vessel-app" "$stage/usr/bin/vessel-gpui"
     install -D -m 0644 "$here/vessel-gpui.desktop" "$stage/usr/share/applications/vessel-gpui.desktop"
@@ -115,11 +155,24 @@ CONTROL
     done
     install -D -m 0644 "$repo/LICENSE.md" "$stage/$doc/copyright"
     install -m 0644 "$here/README.txt" "$partial/build.txt" "$stage/$doc/"
-    mkdir -p "$stage/DEBIAN" "$stage/$doc/licenses"
     install -m 0644 "$compiled"/licenses/*.txt "$stage/$doc/licenses/"
     sed -e "s/{VERSION}/$label/g" -e "s/{DEPENDS}/$dependencies/g" "$here/deb-control.in" >"$stage/DEBIAN/control"
-    chmod -R a+rX "$stage" # Build host's private umask must not become the installed file modes.
+    chmod -R a+rX "$stage" # Use standard readable package modes regardless of the build account umask.
     dpkg-deb --root-owner-group --build "$stage" "$partial/vessel-gpui_${label}_amd64.deb"
+}
+
+stage_webview_profile() {
+    local stage=$1 profile=/etc/apparmor.d/vessel-gpui-webview src="$here/../paseo-webview"
+    if [[ "$linux_webview" == 1 ]]; then
+        install -D -m 0644 "$src/vessel-gpui-webview.apparmor" "$stage$profile"
+        install -m 0755 "$src/deb-postinst" "$stage/DEBIAN/postinst"
+        install -m 0755 "$src/deb-postrm" "$stage/DEBIAN/postrm"
+        printf '%s\n' "$profile" > "$stage/DEBIAN/conffiles"
+    else
+        # Both variants have the same package identity. Remove a previously
+        # shipped WebView conffile when switching back to the ordinary DEB.
+        printf 'remove-on-upgrade %s\n' "$profile" > "$stage/DEBIAN/conffiles"
+    fi
 }
 
 package_windows() {

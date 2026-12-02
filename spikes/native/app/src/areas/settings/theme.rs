@@ -30,7 +30,7 @@ fn resolved(theme: Theme, appearance: WindowAppearance) -> Palette {
 }
 
 /// Avoid a redundant refresh, without collapsing every dark palette to Dark.
-pub(super) fn apply(theme: Theme, appearance: WindowAppearance, cx: &mut App) {
+pub(crate) fn apply(theme: Theme, appearance: WindowAppearance, cx: &mut App) {
     let palette = resolved(theme, appearance);
     if vessel_app_kit::tokens(cx) != Tokens::palette(palette) {
         vessel_app_kit::set_palette(cx, palette);

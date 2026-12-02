@@ -205,3 +205,66 @@ plugins-paseo-stdout = Standard output
 
 # Label on a log line from the process’s stderr stream.
 plugins-paseo-stderr = Standard error
+
+# Button to enable the selected configured v1 plugin.
+plugins-paseo-enable-action = Enable
+
+# Button to disable the selected configured v1 plugin.
+plugins-paseo-disable-action = Disable
+
+# A plugin enable or disable request is awaiting the v1 daemon's answer.
+plugins-paseo-changing = Changing plugin…
+
+# The v1 daemon returned a definite refusal of the plugin action.
+plugins-paseo-change-refused = The daemon refused the plugin change.
+
+# Transport or response failure left the plugin action unconfirmed. The current state is read again.
+plugins-paseo-change-unconfirmed = The plugin change could not be confirmed. Check its current status.
+
+# Title of the native host-agents/main contribution.
+plugins-paseo-native-host-agents = Host agents
+
+# Title of the native sidebar-views/workspaces contribution.
+plugins-paseo-native-workspace-sidebar = Example workspaces
+
+# Title of the native local-example/counter workspace panel.
+plugins-paseo-native-counter = Plugin counter
+
+# Action on the host-agents native screen.
+plugins-paseo-native-list-agents = List selected host agents
+
+# Result when the selected host reports there is no next page.
+plugins-paseo-native-agent-count = Agents returned by this host: { $count }
+
+# Result when the selected host indicates that further agents exist.
+plugins-paseo-native-page-count = Agents on the first page: { $count }
+
+# Action that increments this panel’s current integer via the daemon plugin.
+plugins-paseo-native-increment = RPC counter: { $value }
+
+# The counter example declares workspace context.
+plugins-paseo-native-choose-workspace = Open a workspace to use this plugin panel.
+
+# A known contribution action is awaiting the selected daemon.
+plugins-paseo-native-request-pending = Waiting for the daemon…
+
+# The selected native contribution’s request failed.
+plugins-paseo-native-read-failed = Could not complete the plugin request.
+
+# Project section in the native plugin workspace sidebar.
+plugins-paseo-native-projects = Projects
+
+# Workspace section in the native plugin workspace sidebar.
+plugins-paseo-native-workspaces = Workspaces
+
+# No directory selection in the workspace sidebar.
+plugins-paseo-native-choose-project = Select a project.
+
+# The selected host returned no projects.
+plugins-paseo-native-no-projects = No projects on this host.
+
+# The selected project has no active workspaces.
+plugins-paseo-native-no-workspaces = No active workspaces in this project.
+
+# Load the selected daemon’s next opaque workspace cursor.
+plugins-paseo-native-more = Load more workspaces

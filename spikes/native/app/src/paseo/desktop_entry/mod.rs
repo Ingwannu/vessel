@@ -3,6 +3,8 @@
 
 mod agent;
 mod input;
+#[cfg(any(target_os = "linux", windows))]
+mod ipc;
 
 use std::{ffi::OsString, sync::Arc};
 
@@ -19,39 +21,138 @@ use super::{Selection, projects};
 use agent::AgentPlacement;
 pub(super) use input::LaunchRequest;
 
+/// Lets an OS notification callback enqueue only its retained agent target.
+#[derive(Clone, Debug)]
+pub(super) struct NotificationSender(watch::Sender<Option<LaunchRequest>>);
+
+/// A notification could not enqueue its agent target.
+#[derive(Clone, Copy, Debug, Eq, Error, PartialEq)]
+pub(super) enum NotificationOpenError {
+    /// One of the captured identities is invalid.
+    #[error("The notification has an invalid agent target")]
+    InvalidTarget,
+    /// The shell has already dropped its launch inbox.
+    #[error("The desktop is no longer receiving navigation")]
+    InboxClosed,
+}
+
+impl NotificationSender {
+    /// Queue the exact IDs captured by the notification owner. Enqueueing
+    /// leaves host authorization and placement resolution to the shell.
+    pub(super) fn open_agent(&self, host: &str, agent: &str) -> Result<(), NotificationOpenError> {
+        let target = input::AgentTarget::from_ids(host.to_owned(), agent.to_owned())
+            .ok_or(NotificationOpenError::InvalidTarget)?;
+        self.0
+            .send(Some(LaunchRequest::Agent(target)))
+            .map_err(|_closed| NotificationOpenError::InboxClosed)
+    }
+}
+
+/// A navigation request or a plain request to show the retained window.
+#[derive(Clone, Debug)]
+pub(super) enum LaunchEvent {
+    /// A second invocation with no arguments asks for the existing window.
+    #[cfg(any(target_os = "linux", windows))]
+    Reopen,
+    /// Carry the validated navigation intent through host resolution.
+    Navigate(LaunchRequest),
+}
+
 /// Holds the newest launch until the window can receive it, including a
-/// LaunchServices event delivered before the first GPUI root is mounted.
+/// `LaunchServices` event delivered before the first GPUI root is mounted.
 #[derive(Debug)]
-pub(super) struct LaunchInbox(watch::Receiver<Option<LaunchRequest>>);
+pub(super) struct LaunchInbox {
+    sender: watch::Sender<Option<LaunchRequest>>,
+    receiver: watch::Receiver<Option<LaunchRequest>>,
+    #[cfg(any(target_os = "linux", windows))]
+    reopen: watch::Receiver<()>,
+    #[cfg(any(target_os = "linux", windows))]
+    _owner: Option<ipc::Owner>,
+}
 
 impl LaunchInbox {
-    /// Install the OS callback before running GPUI. Pass argv without argv[0].
-    pub(super) fn register(
-        application: &Application,
-        args: impl IntoIterator<Item = OsString>,
-    ) -> Self {
+    /// Elect or notify the running instance before creating GPUI. Pass argv
+    /// without argv[0]. A secondary returns without opening a window.
+    pub(super) fn start(args: impl IntoIterator<Item = OsString>) -> Option<Self> {
+        let args: Vec<_> = args.into_iter().collect();
+        let request = input::argv(args.iter().cloned());
         let (sender, receiver) = watch::channel(None);
-        if let Some(request) = input::argv(args) {
-            drop(sender.send_replace(Some(request)));
+        #[cfg(any(target_os = "linux", windows))]
+        let (reopen_sender, reopen) = watch::channel(());
+        #[cfg(any(target_os = "linux", windows))]
+        let owner = {
+            let admitted = (args.is_empty() || request.is_some()).then_some(args.as_slice());
+            match ipc::start(admitted, ipc::Publisher::new(sender.clone(), reopen_sender)) {
+                ipc::Instance::Primary(owner) => owner,
+                ipc::Instance::Secondary => return None,
+            }
+        };
+        // Keep a concurrently forwarded event ahead of cold argv. The
+        // publisher's lock makes that ordering independent of boot timing.
+        if let Some(request) = request {
+            let _queued = sender.send_if_modified(|pending| {
+                if pending.is_some() {
+                    return false;
+                }
+                *pending = Some(request);
+                true
+            });
         }
-        application.on_open_urls(move |urls| {
+        Some(Self {
+            sender,
+            receiver,
+            #[cfg(any(target_os = "linux", windows))]
+            reopen,
+            #[cfg(any(target_os = "linux", windows))]
+            _owner: owner,
+        })
+    }
+
+    /// Install the OS callback before running GPUI.
+    pub(super) fn register_urls(&self, application: &Application) {
+        let sender = self.sender.clone();
+        let _application = application.on_open_urls(move |urls| {
             if let Some(request) = urls.iter().find_map(|url| input::association(url)) {
                 // An invalid activation leaves the already queued request intact.
                 drop(sender.send_replace(Some(request)));
             }
         });
-        Self(receiver)
+    }
+
+    /// Capture a sender for the lifetime of the OS notification callbacks.
+    pub(super) fn notification_sender(&self) -> NotificationSender {
+        NotificationSender(self.sender.clone())
     }
 
     /// Receive a new request, including one already queued at startup.
-    pub(super) async fn next(&mut self) -> Option<LaunchRequest> {
-        self.0.changed().await.ok()?;
-        self.0.borrow_and_update().clone()
+    pub(super) async fn next(&mut self) -> Option<LaunchEvent> {
+        #[cfg(any(target_os = "linux", windows))]
+        if self.reopen.has_changed().is_ok() {
+            let reopened = tokio::select! {
+                biased;
+                navigation = Self::next_navigation(&mut self.receiver) => return navigation,
+                reopened = self.reopen.changed() => reopened,
+            };
+            if reopened.is_ok() {
+                return Some(LaunchEvent::Reopen);
+            }
+        }
+        Self::next_navigation(&mut self.receiver).await
+    }
+
+    async fn next_navigation(
+        receiver: &mut watch::Receiver<Option<LaunchRequest>>,
+    ) -> Option<LaunchEvent> {
+        receiver.changed().await.ok()?;
+        receiver
+            .borrow_and_update()
+            .clone()
+            .map(LaunchEvent::Navigate)
     }
 
     /// Whether an activation arrived while the previous one was being resolved.
     pub(super) fn has_newer(&self) -> bool {
-        self.0.has_changed().unwrap_or(false)
+        self.receiver.has_changed().unwrap_or(false)
     }
 }
 
@@ -118,9 +219,9 @@ pub(super) enum LaunchError {
     /// The connection changed between admission and use.
     #[error("Desktop launch lost its authenticated host")]
     StaleHost,
-    /// The manager does not know this destination.
-    #[error("Desktop launch refers to an unregistered host")]
-    UnknownHost,
+    /// The manager has no usable verified registration for this destination.
+    #[error("Desktop launch requires an online, verified host registration")]
+    UnverifiedHost,
     /// A typed directory operation was refused or failed.
     #[error("Desktop launch could not resolve the project or host directory")]
     Directory(#[from] DirectoryError),
@@ -167,9 +268,12 @@ pub(super) async fn resolve(
                     || !registered
                         .hosts
                         .iter()
-                        .any(|entry| entry.server_id.as_ref() == Some(&target.host))
+                        // Check the first matching row because the daemon's
+                        // route lookup selects that same registration.
+                        .find(|entry| entry.server_id.as_ref() == Some(&target.host))
+                        .is_some_and(|entry| entry.verified_server_id() == Some(&target.host))
                 {
-                    return Err(LaunchError::UnknownHost);
+                    return Err(LaunchError::UnverifiedHost);
                 }
                 match active.filter(|client| {
                     authenticated(client)

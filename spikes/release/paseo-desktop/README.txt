@@ -8,8 +8,9 @@ installation, start it from its own app and then connect from GPUI.
 Closing GPUI leaves the daemon running for other clients.
 
 Linux (Ubuntu 24.04 amd64): install the .deb with apt, then open Vessel GPUI
-from your desktop menu or run vessel-gpui. A graphical session and a working
-Vulkan driver are required. Mesa's Vulkan driver can be used.
+from your desktop menu or run vessel-gpui. APT installs a system sans font
+if needed for GPUI startup. A graphical session and a working Vulkan driver
+are required. Mesa's Vulkan driver can be used.
 
 Windows (x64): run the setup to install for your user. Open Vessel GPUI
 from the Start menu. You can also extract the ZIP and open vessel-gpui.exe.

@@ -13,9 +13,19 @@ workspace = true
 
 [features]
 paseo-desktop = [
+    "ashpd/open_uri",
+    "dep:hmac",
+    "dep:html5ever",
+    "dep:markup5ever_rcdom",
+    "dep:rustix",
     "dep:serde",
     "dep:serde_json",
+    "dep:sha2",
+    "dep:sysinfo",
     "dep:thiserror",
+    "dep:url",
+    "dep:uuid",
+    "tokio/io-util",
     "tokio/process",
     "vessel-app-link/paseo-desktop",
 ]
@@ -45,9 +55,12 @@ dirs.workspace = true
 tokio.workspace = true
 # stderr and the log file (spikes/release/applog).
 vessel-app-log.workspace = true
+html5ever = { workspace = true, optional = true }
+markup5ever_rcdom = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
+url = { workspace = true, optional = true }
 
 # The system's reduce-motion preference over the desktop portal
 # (src/motion.rs): the same ashpd GPUI's Linux platform uses, with its
@@ -56,9 +69,19 @@ thiserror = { workspace = true, optional = true }
 ashpd = { version = "0.13", default-features = false, features = ["async-io", "settings"] }
 futures-lite = "2"
 
+# Native second-instance activation binds a process to its originating OS user.
+[target.'cfg(any(target_os = "linux", windows))'.dependencies]
+sha2 = { workspace = true, optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { workspace = true, optional = true }
+
 # Same Windows Shell API as the GPUI folder integration, with its result.
 [target.'cfg(windows)'.dependencies]
 open = { version = "5.4.5", features = ["shellexecute-on-windows"] }
+hmac = { workspace = true, optional = true }
+sysinfo = { workspace = true, optional = true }
+uuid = { workspace = true, features = ["v4"], optional = true }
 
 # The browser build (docs/plans/backend-m12-browser.md): tokio's channels
 # only (its runtime and network do not build for wasm32), and `tracing`'s

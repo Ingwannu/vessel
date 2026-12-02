@@ -8,13 +8,16 @@ use gpui::{AnyView, App, AppContext as _, Context, Entity, Subscription, Task, W
 use vessel_app_kit::VirtualList;
 use vessel_app_link::paseo::{
     agents::{Agent, Entry, Feed, Status, Timeline, Update},
-    composer::AgentId,
+    composer::{AgentId, interaction::Snapshot},
     transport::{PaseoConnection, PaseoGeneration},
 };
+
+use vessel_app_view::prefs::{Appearance, CodeSize, InterfaceSize};
 
 use super::{
     PageContext, Selection,
     composer::{AgentActivity, Composer},
+    settings::local_preferences::{self, LocalPreferences},
 };
 
 pub(super) fn mount(page: &PageContext, window: &mut Window, cx: &mut App) -> AnyView {
@@ -30,10 +33,30 @@ struct AgentPane {
     composers: HashMap<String, Entity<Composer>>,
     timeline: Option<Timeline>,
     list: VirtualList,
+    geometry: TimelineGeometry,
     older_pending: bool,
     timeline_error: bool,
     _updates: Task<()>,
     _selection: Subscription,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct TimelineGeometry {
+    width: Option<u16>,
+    interface_size: InterfaceSize,
+    code_size: CodeSize,
+}
+
+impl TimelineGeometry {
+    fn read(cx: &App) -> Self {
+        let appearance = local_preferences::preferences(cx)
+            .map_or_else(Appearance::default, |prefs| prefs.appearance);
+        Self {
+            width: appearance.content_width.points(),
+            interface_size: appearance.interface_size,
+            code_size: appearance.code_size,
+        }
+    }
 }
 
 impl AgentPane {
@@ -53,6 +76,18 @@ impl AgentPane {
         });
         let selection_subscription =
             cx.observe(&page.selection, |pane, _, cx| pane.selection_changed(cx));
+        let geometry = TimelineGeometry::read(cx);
+        cx.observe_global::<LocalPreferences>(|pane, cx| {
+            let next = TimelineGeometry::read(cx);
+            if pane.geometry != next {
+                // Remeasure at the retained anchor. A layout edit must not
+                // recreate the history list or move the reader to its end.
+                pane.list.changed(0..pane.list.rows());
+                pane.geometry = next;
+            }
+            cx.notify();
+        })
+        .detach();
         Self {
             page,
             selection,
@@ -62,6 +97,7 @@ impl AgentPane {
             composers: HashMap::new(),
             timeline: None,
             list: VirtualList::new(true),
+            geometry,
             older_pending: false,
             timeline_error: false,
             _updates: update_task,
@@ -74,7 +110,17 @@ impl AgentPane {
         if next == self.selection {
             return;
         }
-        if selected_agent(&next) != selected_agent(&self.selection) {
+        // A retained composer may outlive this selection's render. Revoke its
+        // action authority before the next selection can mount.
+        if let Some(previous) = selected_agent(&self.selection)
+            && let Some(composer) = self.composers.get(previous)
+        {
+            composer.update(cx, Composer::hide_interactions);
+        }
+        if selected_agent(&next) != selected_agent(&self.selection)
+            || next.workspace_id != self.selection.workspace_id
+            || next.workspace_cwd != self.selection.workspace_cwd
+        {
             self.timeline = None;
             self.timeline_error = false;
             self.older_pending = false;
@@ -180,10 +226,28 @@ impl AgentPane {
             let activity = generation
                 .and(agent)
                 .map_or(AgentActivity::Unknown, activity);
+            let interactions = self.selected_interactions(id, agent, generation);
             composer.update(cx, |composer, cx| {
                 composer.set_activity_on(activity, generation, window, cx);
+                composer.set_interactions(interactions, window, cx);
             });
         }
+    }
+
+    fn selected_interactions(
+        &self,
+        id: &str,
+        agent: Option<&Agent>,
+        generation: Option<PaseoGeneration>,
+    ) -> Option<(PaseoGeneration, Snapshot)> {
+        let agent = agent?;
+        if selected_agent(&self.selection) != Some(id)
+            || agent.provider_unavailable
+            || !matches_workspace(agent, &self.selection)
+        {
+            return None;
+        }
+        Some((generation?, agent.interactions.clone()))
     }
 
     fn selected_composer(
@@ -197,6 +261,15 @@ impl AgentPane {
         }
         let id = agent.id.clone();
         if let Some(composer) = self.composers.get(&id) {
+            // Reopening a retained editor does not require another agent
+            // update. Restore controls from the latest valid cached snapshot.
+            let generation = self
+                .generation
+                .filter(|generation| Some(*generation) == self.current_generation());
+            let interactions = self.selected_interactions(&id, Some(agent), generation);
+            composer.update(cx, |composer, cx| {
+                composer.set_interactions(interactions, window, cx);
+            });
             return Some(composer.clone());
         }
         let composer = cx.new(|cx| {

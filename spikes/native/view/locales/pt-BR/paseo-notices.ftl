@@ -19,3 +19,5 @@ paseo-notices-tokens = tokens
 paseo-notices-balance-used = Uso: { $amount }
 paseo-notices-balance-remaining = Disponível: { $amount }
 paseo-notices-balance-limit = Limite: { $amount }
+paseo-notices-agent-permission = O agente precisa de permissão
+paseo-notices-play-sound = Reproduzir som de notificação

@@ -196,3 +196,45 @@ plugins-paseo-back = 返回插件列表
 plugins-paseo-stdout = 标准输出
 
 plugins-paseo-stderr = 标准错误
+
+plugins-paseo-enable-action = 启用
+
+plugins-paseo-disable-action = 停用
+
+plugins-paseo-changing = 正在更改插件…
+
+plugins-paseo-change-refused = 守护进程拒绝了插件更改。
+
+plugins-paseo-change-unconfirmed = 无法确认插件更改。请查看插件的当前状态。
+
+plugins-paseo-native-host-agents = 主机上的智能体
+
+plugins-paseo-native-workspace-sidebar = 示例工作区
+
+plugins-paseo-native-counter = 插件计数器
+
+plugins-paseo-native-list-agents = 列出所选主机上的智能体
+
+plugins-paseo-native-agent-count = 此主机返回的智能体数量：{ $count }
+
+plugins-paseo-native-page-count = 第一页的智能体数量：{ $count }
+
+plugins-paseo-native-increment = RPC 计数器：{ $value }
+
+plugins-paseo-native-choose-workspace = 请打开一个工作区以使用此插件面板。
+
+plugins-paseo-native-request-pending = 正在等待守护进程响应…
+
+plugins-paseo-native-read-failed = 无法完成插件请求。
+
+plugins-paseo-native-projects = 项目
+
+plugins-paseo-native-workspaces = 工作区
+
+plugins-paseo-native-choose-project = 请选择一个项目。
+
+plugins-paseo-native-no-projects = 此主机上没有项目。
+
+plugins-paseo-native-no-workspaces = 此项目中没有活跃的工作区。
+
+plugins-paseo-native-more = 加载更多工作区

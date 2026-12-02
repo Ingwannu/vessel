@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::Mutex;
 
 use serde_json::{Map, Value};
-use vessel_app_view::prefs::Preferences;
+use vessel_app_view::prefs::{PreferenceChange, Preferences};
 
 use super::{Prefs, legacy};
 use crate::LinkError;
@@ -43,6 +43,25 @@ fn typed(raw: &Value) -> Result<Prefs, Problem> {
 pub(super) fn save(path: &Path, prefs: &Prefs, scope: Scope) -> Result<(), LinkError> {
     save_changes(path, prefs, scope)
         .map_err(|problem| LinkError::Io(format!("app preferences: {problem:?}")))
+}
+
+pub(super) fn change(path: &Path, change: &PreferenceChange) -> Result<Preferences, LinkError> {
+    apply_change(path, change)
+        .map_err(|problem| LinkError::Io(format!("app preferences: {problem:?}")))
+}
+
+fn apply_change(path: &Path, change: &PreferenceChange) -> Result<Preferences, Problem> {
+    // The local desktop may have several entry points. Change a single
+    // field against the latest file so another window's edit is retained.
+    let _guard = WRITER.lock().map_err(|_poisoned| Problem::Write)?;
+    let mut raw = read(path)?;
+    let mut prefs = typed(&raw)?;
+    let before = serde_json::to_value(&prefs).map_err(|_encode| Problem::ReadCurrent)?;
+    prefs.prefer(change).map_err(|_refused| Problem::Write)?;
+    let after = serde_json::to_value(&prefs).map_err(|_encode| Problem::Write)?;
+    merge(&mut raw, Some(&before), Some(&after));
+    write(path, &raw)?;
+    Ok(prefs.settings)
 }
 
 fn save_changes(path: &Path, prefs: &Prefs, scope: Scope) -> Result<(), Problem> {

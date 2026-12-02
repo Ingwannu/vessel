@@ -56,7 +56,7 @@ use prepared_refusal::PreparedRefusal;
 mod sections;
 mod store;
 mod terminal;
-mod theme;
+pub(crate) mod theme;
 mod width;
 
 pub(crate) use sections::drawn;

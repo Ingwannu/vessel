@@ -1,6 +1,7 @@
 //! Selected-workspace Git operations on Paseo. JSON ends here, before GPUI
 //! receives checkout facts and the existing native Changes presentation data.
 
+mod commit;
 mod diff;
 
 use std::sync::Arc;
@@ -12,10 +13,11 @@ use thiserror::Error;
 use super::transport::{PaseoClient, PaseoError, PaseoGeneration};
 use diff::DiffReply;
 
+pub use commit::CommitScope;
 pub use diff::{ChangedFile, DiffSnapshot, FileBody};
 
 /// The directory of a selected workspace on its daemon, in that host's syntax.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct WorkspaceCwd(Arc<str>);
 
 impl WorkspaceCwd {
@@ -53,9 +55,16 @@ impl Branch {
 pub struct GitStatus {
     current_branch: Option<Branch>,
     comparison_base_ref: Option<String>,
+    is_dirty: Option<bool>,
 }
 
 impl GitStatus {
+    /// Whether the daemon reports pending index or working-tree changes.
+    #[must_use]
+    pub const fn has_changes(&self) -> bool {
+        matches!(self.is_dirty, Some(true))
+    }
+
     /// Checkout branch, or no name for a detached HEAD.
     #[must_use]
     pub fn branch(&self) -> Option<&Branch> {

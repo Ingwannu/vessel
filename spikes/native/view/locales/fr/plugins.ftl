@@ -196,3 +196,45 @@ plugins-paseo-back = Retour aux extensions
 plugins-paseo-stdout = Sortie standard
 
 plugins-paseo-stderr = Sortie d’erreur standard
+
+plugins-paseo-enable-action = Activer
+
+plugins-paseo-disable-action = Désactiver
+
+plugins-paseo-changing = Modification de l’extension…
+
+plugins-paseo-change-refused = Le démon a refusé la modification de l’extension.
+
+plugins-paseo-change-unconfirmed = La modification de l’extension reste à confirmer. Vérifiez son état actuel.
+
+plugins-paseo-native-host-agents = Agents de l’hôte
+
+plugins-paseo-native-workspace-sidebar = Exemples d’espaces de travail
+
+plugins-paseo-native-counter = Compteur de l’extension
+
+plugins-paseo-native-list-agents = Afficher les agents de l’hôte sélectionné
+
+plugins-paseo-native-agent-count = Agents renvoyés par cet hôte : { $count }
+
+plugins-paseo-native-page-count = Agents sur la première page : { $count }
+
+plugins-paseo-native-increment = Compteur RPC : { $value }
+
+plugins-paseo-native-choose-workspace = Ouvrez un espace de travail pour utiliser ce panneau de l’extension.
+
+plugins-paseo-native-request-pending = En attente de la réponse du démon…
+
+plugins-paseo-native-read-failed = Impossible de traiter la requête de l’extension.
+
+plugins-paseo-native-projects = Projets
+
+plugins-paseo-native-workspaces = Espaces de travail
+
+plugins-paseo-native-choose-project = Sélectionnez un projet.
+
+plugins-paseo-native-no-projects = Aucun projet sur cet hôte.
+
+plugins-paseo-native-no-workspaces = Aucun espace de travail actif dans ce projet.
+
+plugins-paseo-native-more = Charger plus d’espaces de travail

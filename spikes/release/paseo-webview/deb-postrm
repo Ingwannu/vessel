@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+
+case "$1" in
+    remove|purge|upgrade)
+        if [ -d /sys/kernel/security/apparmor ] &&
+            command -v apparmor_parser >/dev/null 2>&1; then
+            # The conffile may already be absent on purge or a variant swap.
+            # AppArmor reads only the profile name for removal.
+            printf '%s\n' 'profile vessel-gpui-webview { }' | apparmor_parser -R -T || true
+        fi
+        ;;
+esac

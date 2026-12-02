@@ -196,3 +196,45 @@ plugins-paseo-back = Voltar aos plugins
 plugins-paseo-stdout = Saída padrão
 
 plugins-paseo-stderr = Erro padrão
+
+plugins-paseo-enable-action = Ativar
+
+plugins-paseo-disable-action = Desativar
+
+plugins-paseo-changing = Alterando o plugin…
+
+plugins-paseo-change-refused = O daemon recusou a alteração do plugin.
+
+plugins-paseo-change-unconfirmed = Não foi possível confirmar a alteração. Verifique o estado atual do plugin.
+
+plugins-paseo-native-host-agents = Agentes do host
+
+plugins-paseo-native-workspace-sidebar = Espaços de trabalho de exemplo
+
+plugins-paseo-native-counter = Contador do plugin
+
+plugins-paseo-native-list-agents = Listar agentes do host selecionado
+
+plugins-paseo-native-agent-count = Agentes retornados por este host: { $count }
+
+plugins-paseo-native-page-count = Agentes na primeira página: { $count }
+
+plugins-paseo-native-increment = Contador RPC: { $value }
+
+plugins-paseo-native-choose-workspace = Abra um espaço de trabalho para usar este painel do plugin.
+
+plugins-paseo-native-request-pending = Aguardando a resposta do daemon…
+
+plugins-paseo-native-read-failed = Não foi possível concluir a solicitação do plugin.
+
+plugins-paseo-native-projects = Projetos
+
+plugins-paseo-native-workspaces = Espaços de trabalho
+
+plugins-paseo-native-choose-project = Selecione um projeto.
+
+plugins-paseo-native-no-projects = Não há projetos neste host.
+
+plugins-paseo-native-no-workspaces = Não há espaços de trabalho ativos neste projeto.
+
+plugins-paseo-native-more = Carregar mais espaços de trabalho

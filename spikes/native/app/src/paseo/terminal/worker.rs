@@ -1,27 +1,46 @@
 //! One selected host/workspace terminal session. The runtime owns both replay
 //! parsing and PTY sends, so an old tab cannot write into a replacement slot.
 
+mod actions;
+mod catalog;
 mod pane;
+mod tabs;
 
 use std::future::pending;
 use std::sync::Arc;
 
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, watch};
 use vessel_app_link::paseo::terminals::{
-    Restore, StreamEvent, Terminal, TerminalError as Error, TerminalId, TerminalList,
-    TerminalStream, Terminals, Workspace,
+    Profile, ProfileId, Restore, Script, ScriptAction, ScriptName, StreamEvent, Terminal,
+    TerminalError as Error, TerminalId, TerminalList, TerminalStream, Terminals, Workspace,
 };
 use vessel_app_link::paseo::transport::{PaseoClient, PaseoConnection, PaseoGeneration};
 use vessel_app_view::terminal::grid::{Bracketed, CursorKeys, Scroll, Snapshot};
 use vessel_app_view::terminal::{Focus, GridSize, MAX_PASTE_PENDING, TerminalModel};
 
+pub(super) use catalog::Catalog;
+pub(super) use tabs::Kind as TabKind;
+use tabs::{Tab, Visits};
+
+use super::relative::Navigation;
+
 const COMMANDS: usize = 64;
 
 #[derive(Debug)]
 pub(super) enum Action {
-    Create(Workspace),
+    Create {
+        workspace: Workspace,
+        profile: Option<ProfileId>,
+    },
     Open(TerminalId),
+    Navigate(Navigation),
+    Detach(TerminalId),
     Close(TerminalId),
+    Script {
+        name: ScriptName,
+        action: ScriptAction,
+    },
+    ScriptOutput(ScriptName),
     Input {
         terminal: TerminalId,
         text: String,
@@ -78,6 +97,7 @@ pub(super) struct Screen {
     pub(super) grid: Snapshot,
     pub(super) cursor_keys: CursorKeys,
     pub(super) bracketed: Bracketed,
+    pub(super) scroll: Scroll,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -85,6 +105,9 @@ pub(super) struct State {
     pub(super) workspace: Option<Workspace>,
     pub(super) generation: Option<PaseoGeneration>,
     pub(super) terminals: Arc<Vec<Terminal>>,
+    pub(super) tabs: Arc<Vec<Tab>>,
+    pub(super) profiles: Catalog<Profile>,
+    pub(super) scripts: Catalog<Script>,
     pub(super) selected: Option<TerminalId>,
     pub(super) stage: Stage,
     pub(super) error: Option<&'static str>,
@@ -151,6 +174,8 @@ struct Worker {
     generation: Option<PaseoGeneration>,
     list: Option<TerminalList>,
     stream: Option<TerminalStream>,
+    metadata: Option<mpsc::Receiver<catalog::Update>>,
+    visits: Visits,
     state: State,
     pane: Pane,
     surface: Surface,
@@ -171,6 +196,7 @@ enum Tick {
     List(Result<Vec<Terminal>, Error>),
     Stream(Result<StreamEvent, Error>),
     Action(ScopedAction),
+    Catalog(Option<catalog::Update>),
     Stop,
 }
 
@@ -202,12 +228,19 @@ async fn run(
             action = actions.recv() => action.map_or(Tick::Stop, Tick::Action),
             listed = next_list(&mut worker.list) => Tick::List(listed),
             frame = next_frame(&mut worker.stream) => Tick::Stream(frame),
+            update = next_metadata(&mut worker.metadata) => Tick::Catalog(update),
         };
         match tick {
             Tick::Stop => break,
             Tick::Selection | Tick::Surface | Tick::Connection => {}
             Tick::List(listed) => worker.listed(&client, listed).await,
             Tick::Stream(frame) => worker.frame(&client, frame, &output).await,
+            Tick::Catalog(Some(update)) => {
+                if let Some(terminals) = worker.service(&client) {
+                    worker.catalog_update(&terminals, update).await;
+                }
+            }
+            Tick::Catalog(None) => worker.metadata = None,
             Tick::Action(action) => {
                 // An action queued during a reconnect or workspace switch belongs
                 // to the page that received it, even if the terminal ID survives.
@@ -245,8 +278,18 @@ async fn next_frame(stream: &mut Option<TerminalStream>) -> Result<StreamEvent, 
     }
 }
 
+async fn next_metadata(
+    metadata: &mut Option<mpsc::Receiver<catalog::Update>>,
+) -> Option<catalog::Update> {
+    match metadata {
+        Some(metadata) => metadata.recv().await,
+        None => pending().await,
+    }
+}
+
 impl Worker {
     async fn release(&mut self) {
+        self.metadata = None;
         self.detach().await;
         if let Some(list) = self.list.take() {
             list.release().await;
@@ -269,12 +312,23 @@ impl Worker {
     ) {
         self.release().await;
         let same = self.state.workspace == workspace;
-        let selected = self.state.selected.take().filter(|_| same);
+        let (tabs, selected, screen) = if same {
+            (
+                Arc::clone(&self.state.tabs),
+                self.state.selected.clone(),
+                self.state.screen.take(),
+            )
+        } else {
+            let visit = self.visits.switch(&self.state, workspace.as_ref());
+            (visit.tabs, visit.selected, None)
+        };
         self.generation = generation;
         self.state = State {
             workspace,
             generation,
+            tabs,
             selected,
+            screen,
             ..State::default()
         };
         self.pane = Pane::default();
@@ -285,10 +339,16 @@ impl Worker {
         };
         self.state.stage = Stage::Loading;
         drop(output.send_replace(self.state.clone()));
+        self.metadata = Some(catalog::observe(terminals.clone(), workspace.clone()));
         if self.observe(&terminals, workspace).await
-            && let Some(terminal) = self.state.selected.clone()
+            && let Some(tab) = self
+                .state
+                .selected
+                .as_ref()
+                .and_then(|id| self.tab(id))
+                .cloned()
         {
-            self.open(&terminals, terminal, output).await;
+            self.open_existing(&terminals, tab, output).await;
         }
     }
 
@@ -305,14 +365,14 @@ impl Worker {
             }
             return false;
         };
-        self.set_terminals(list.take_initial()).await;
+        self.set_terminals(list.take_initial());
         self.list = Some(list);
         true
     }
 
     async fn listed(&mut self, client: &PaseoClient, listed: Result<Vec<Terminal>, Error>) {
         match listed {
-            Ok(terminals) => self.set_terminals(terminals).await,
+            Ok(terminals) => self.set_terminals(terminals),
             Err(Error::Lagged) => {
                 if let Some(list) = self.list.take() {
                     list.release().await;
@@ -332,91 +392,11 @@ impl Worker {
         }
     }
 
-    async fn set_terminals(&mut self, mut terminals: Vec<Terminal>) {
-        terminals.retain(|terminal| !terminal.is_script());
+    fn set_terminals(&mut self, terminals: Vec<Terminal>) {
         self.state.terminals = Arc::new(terminals);
-        if let Some(selected) = self.state.selected.as_ref() {
-            if !self.contains(selected) {
-                self.detach().await;
-                self.state.selected = None;
-                self.state.screen = None;
-                self.state.stage = Stage::Idle;
-            }
-        } else if self.state.stage == Stage::Loading {
+        if self.state.stage == Stage::Loading && self.state.selected.is_none() {
             self.state.stage = Stage::Idle;
         }
-    }
-
-    fn contains(&self, id: &TerminalId) -> bool {
-        self.state
-            .terminals
-            .iter()
-            .any(|terminal| terminal.id() == id)
-    }
-
-    async fn act(&mut self, client: &PaseoClient, action: Action, output: &watch::Sender<State>) {
-        let Some(terminals) = self.service(client) else {
-            return;
-        };
-        match action {
-            Action::Create(workspace) if self.state.workspace.as_ref() == Some(&workspace) => {
-                self.create(&terminals, &workspace, output).await;
-            }
-            Action::Open(id) if self.contains(&id) => {
-                self.open(&terminals, id, output).await;
-            }
-            Action::Close(id) if self.contains(&id) => self.close(&terminals, &id).await,
-            Action::Input {
-                terminal,
-                text,
-                _budget: budget,
-            } if self.live(&terminal) => {
-                self.input(&text).await;
-                drop(budget);
-            }
-            Action::Scroll { terminal, step } if self.live(&terminal) => self.scroll(step),
-            Action::Create(_)
-            | Action::Open(_)
-            | Action::Close(_)
-            | Action::Input { .. }
-            | Action::Scroll { .. } => {}
-        }
-    }
-
-    async fn create(
-        &mut self,
-        terminals: &Terminals,
-        workspace: &Workspace,
-        output: &watch::Sender<State>,
-    ) {
-        let previous = self.state.stage;
-        self.state.stage = Stage::Creating;
-        self.state.error = None;
-        drop(output.send_replace(self.state.clone()));
-        let Ok(terminal) = terminals.create(workspace).await else {
-            self.state.stage = previous;
-            self.state.error = Some("Could not create terminal");
-            return;
-        };
-        let id = terminal.id().clone();
-        if !self.contains(&id) {
-            Arc::make_mut(&mut self.state.terminals).push(terminal);
-        }
-        self.open(terminals, id, output).await;
-    }
-
-    async fn open(&mut self, terminals: &Terminals, id: TerminalId, output: &watch::Sender<State>) {
-        if self.live(&id) {
-            return;
-        }
-        self.detach().await;
-        self.state.selected = Some(id.clone());
-        self.state.screen = None;
-        self.state.error = None;
-        self.state.stage = Stage::Attaching;
-        self.pane = Pane::default();
-        drop(output.send_replace(self.state.clone()));
-        self.attach(terminals, id, Restore::Full).await;
     }
 
     async fn attach(&mut self, terminals: &Terminals, id: TerminalId, restore: Restore) {
@@ -431,21 +411,6 @@ impl Worker {
             Ok(stream) => self.stream = Some(stream),
             Err(_) => self.fail("Could not attach to terminal"),
         }
-    }
-
-    async fn close(&mut self, terminals: &Terminals, id: &TerminalId) {
-        if terminals.close(id).await.is_err() {
-            self.state.error = Some("Could not close terminal");
-            return;
-        }
-        if self.state.selected.as_ref() == Some(id) {
-            self.detach().await;
-            self.state.selected = None;
-            self.state.screen = None;
-            self.state.stage = Stage::Idle;
-        }
-        Arc::make_mut(&mut self.state.terminals).retain(|terminal| terminal.id() != id);
-        self.state.error = None;
     }
 
     fn live(&self, id: &TerminalId) -> bool {

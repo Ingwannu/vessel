@@ -9,9 +9,12 @@ from pathlib import Path
 import platform
 import plistlib
 import shutil
+import struct
 import subprocess
 import sys
 import zipfile
+
+from macos_frame_log import FRAME_DIAGNOSTICS_ENV
 
 HERE = Path(__file__).resolve().parent
 
@@ -389,6 +392,9 @@ class Mac:
     def window_for_pid(self, pid):
         return self.window_info(["window", str(pid)])
 
+    def running_application(self):
+        return self.window_info(["application", str(self.exe)])
+
     def window_info(self, command):
         data = json.loads(run([self.visual, *command], timeout=8, capture=True))
         if data is None:
@@ -400,6 +406,29 @@ class Mac:
     def screenshot(self, window, output):
         # WindowServer reports content bounds in points, excluding the shadow.
         run(["screencapture", "-x", "-o", "-l", str(window.handle), output], timeout=8)
+
+    def screenshot_region(self, window, output):
+        left, top, width, height = window.rect
+        box = (left, top, width, height)
+        require(all(float(coordinate).is_integer() for coordinate in box) and width > 0 and height > 0,
+                "macos_region_integral_bounds")
+        # Restrict the diagnostic to the main display to avoid clipping or
+        # translating between displays with different origins and scale.
+        display = json.loads(run([self.visual, "main-display"], timeout=8, capture=True))
+        require(display[:2] == [0, 0] and 0 <= left and 0 <= top
+                and left + width <= display[2] and top + height <= display[3],
+                "macos_region_outside_main_display")
+        require(self.foreground() == window, "macos_region_window_changed")
+        rectangle = ",".join(str(int(value)) for value in box)
+        run(["screencapture", "-x", f"-R{rectangle}", output], timeout=8)
+        require(self.foreground() == window, "macos_region_window_changed")
+        with output.open("rb") as png:
+            header = png.read(24)
+        require(len(header) == 24 and header.startswith(b"\x89PNG\r\n\x1a\n"), "macos_region_png")
+        pixel_width, pixel_height = struct.unpack(">II", header[16:24])
+        require(abs(pixel_width - width * display[4] / display[2]) <= 2
+                and abs(pixel_height - height * display[5] / display[3]) <= 2,
+                "macos_region_display_scale")
 
     def ocr(self, frame):
         return json.loads(run([self.visual, "ocr", frame], timeout=12, capture=True))
@@ -437,6 +466,12 @@ class Mac:
 
     def launch(self, target=None):
         run(["open", self.app if target is None else target], timeout=8)
+
+    def launch_frame_diagnostic(self, log):
+        log.touch(mode=0o600, exist_ok=False)
+        run(["open", "-n", "--env", f"{FRAME_DIAGNOSTICS_ENV}=1",
+             "--env", "RUST_LOG=off,vessel_gpui_macos_frame=info",
+             "--stderr", log, "--stdout", os.devnull, self.app], timeout=8)
 
     @staticmethod
     def distract(scratch):

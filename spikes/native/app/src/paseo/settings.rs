@@ -11,10 +11,12 @@ use vessel_app_link::paseo::{
 use super::PageContext;
 
 mod draw;
+pub(super) mod local_preferences;
 
 const PROFILE_NAME_LABEL: &str = "Profile name";
 
 pub(super) fn mount(page: &PageContext, window: &mut Window, cx: &mut App) -> AnyView {
+    local_preferences::install(window, cx);
     cx.new(|cx| SettingsView::new(page.clone(), window, cx))
         .into()
 }
@@ -83,6 +85,7 @@ struct SettingsView {
     selected_provider: Option<String>,
     selected_profile: Option<String>,
     profile_name: TextField,
+    local_choice: Option<local_preferences::Choice>,
     busy: bool,
     work: Option<Work>,
     _connection_watch: Task<()>,
@@ -97,6 +100,8 @@ impl SettingsView {
             cx,
         );
         profile_name.set_accessible_label(PROFILE_NAME_LABEL, cx);
+        cx.observe_global::<local_preferences::LocalPreferences>(|_, cx| cx.notify())
+            .detach();
         let mut watch = page.client.connection();
         let connection_watch = cx.spawn(async move |view, cx| {
             loop {
@@ -126,6 +131,7 @@ impl SettingsView {
             selected_provider: None,
             selected_profile: None,
             profile_name,
+            local_choice: None,
             busy: false,
             work: None,
             _connection_watch: connection_watch,

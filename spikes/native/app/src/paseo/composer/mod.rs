@@ -2,6 +2,8 @@
 
 mod attachments;
 mod draw;
+mod interaction;
+mod presentation;
 
 use std::sync::Arc;
 
@@ -44,12 +46,14 @@ pub(super) struct Composer {
     agent_id: AgentId,
     runtime: Handle,
     field: TextField,
+    placeholder: String,
     activity: AgentActivity,
     generation: Option<PaseoGeneration>,
     phase: Phase,
     notice: Option<Notice>,
     attachments: Vec<Attachment>,
     picking: bool,
+    controls: interaction::Controls,
 }
 
 impl Composer {
@@ -61,19 +65,28 @@ impl Composer {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let field = TextField::composer("Message the agent…", Self::submit, window, cx);
+        cx.observe_global::<crate::paseo::settings::local_preferences::LocalPreferences>(
+            |_, cx| {
+                cx.notify();
+            },
+        )
+        .detach();
+        let presentation = presentation::read(window, cx);
+        let field = TextField::composer(&presentation.placeholder, Self::submit, window, cx);
         field.on_edit(Self::edited, window, cx);
         Self {
             client,
             agent_id,
             runtime,
             field,
+            placeholder: presentation.placeholder,
             activity: AgentActivity::Unknown,
             generation: None,
             phase: Phase::Draft,
             notice: None,
             attachments: Vec::new(),
             picking: false,
+            controls: interaction::Controls::default(),
         }
     }
 

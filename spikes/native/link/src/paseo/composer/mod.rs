@@ -2,6 +2,7 @@
 //! across uncertain replies because the daemon checks both its ID and payload.
 
 mod attachment;
+pub mod interaction;
 mod upload;
 
 use std::{fmt, num::TryFromIntError, sync::Arc};

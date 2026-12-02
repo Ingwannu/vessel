@@ -165,7 +165,7 @@ fn local_target(port: u16, home: &Path) -> Result<Prepared, PaseoError> {
     })
 }
 
-pub(super) fn server_id(input: &str) -> Result<String, PaseoError> {
+pub(in crate::paseo) fn server_id(input: &str) -> Result<String, PaseoError> {
     if input.is_empty()
         || input.len() > 256
         || input.trim() != input

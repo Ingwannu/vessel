@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::Value;
-use tokio::sync::{broadcast, mpsc, oneshot, watch};
+use tokio::sync::{Notify, broadcast, mpsc, oneshot, watch};
 use tokio::time::{Instant, sleep, sleep_until, timeout};
 
 use super::command::{Answer, Cleanup, Command};
@@ -38,6 +38,7 @@ pub(super) async fn run(
     mut cleanup: mpsc::Receiver<Cleanup>,
     events: broadcast::Sender<PaseoEvent>,
     state: watch::Sender<PaseoConnection>,
+    retry: Arc<Notify>,
 ) {
     // The daemon resumes an admitted client's session by clientId. The native
     // generation still changes so UI code cannot reuse socket-owned slots.
@@ -84,6 +85,7 @@ pub(super) async fn run(
         tokio::select! {
             () = reject_queued(&mut commands, &mut cleanup) => return,
             () = sleep(backoff) => {}
+            () = retry.notified() => {}
         }
         backoff = backoff.saturating_mul(2).min(LAST_RETRY);
     }
@@ -123,6 +125,8 @@ impl Target {
             | PaseoError::ConnectFailed
             | PaseoError::Protocol
             | PaseoError::Refused
+            | PaseoError::RelayLaunchOverride
+            | PaseoError::RelayEndpointInvalid
             | PaseoError::PermissionDenied
             | PaseoError::HostOffline
             | PaseoError::Disconnected

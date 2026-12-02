@@ -76,10 +76,30 @@ diagnostic records the reference process, owned window, foreground status
 and capture independently. This preserves window evidence when another app
 holds focus. A visible reference does not credit any GPUI action.
 
-The ordinary suite is the gate for the first packaged GPUI preview.
-Cold and warm URI activation need a later package with the desktop URI
-runtime. The driver has a full mode for that later intake. The current
-workflow uses ordinary mode and reports the URI witnesses as unverified.
+The hosted macOS fixture can compare a window-only image with the same
+foreground window's rectangle on the main display after a stable window
+fails to show the project. Each capture checks the exact executable, PID,
+window ID and rectangle before and after. The screen rectangle must fit
+the display and produce the expected pixel dimensions. If Vision reads
+the synthetic project in the screen region, an actual native click still
+requires the project before input and the newly visible workspace in the
+same window after input. The summary emits bounded pixel and marker
+observations. The captured images and OCR text stay on the runner.
+
+If the two stable macOS captures both lack the project, the fixture first
+saves the ordinary failure and verifies cleanup. It then uses the same
+checked bundle in a new process and fresh isolated daemon to measure the
+app's CPU scene and frame callbacks. The diagnostic reads protected stderr
+and supplies seven fixed booleans in a separate report. The ordinary
+visual and pointer witnesses determine the job result.
+
+The URI-enabled preview runs the full suite through macOS Launch Services
+and the Windows Start menu. After the project click, each OS opens a cold
+agent link and a second link with the app already running. The second
+agent must appear in the original process and window. Windows also checks
+that reopening the app restores that window. The separate Windows direct
+and portable tests keep their ordinary launch checks because the OS
+handles URI activation outside the directly launched executable.
 
 The job summary contains fixed witness names and checked source and
 package hashes. Screenshots, synthetic credentials, packages and raw

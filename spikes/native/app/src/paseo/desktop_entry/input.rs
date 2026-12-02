@@ -27,6 +27,19 @@ pub(in crate::paseo) struct AgentTarget {
     pub(super) agent: AgentId,
 }
 
+impl AgentTarget {
+    /// Validate identities at either entrypoint without rewriting their values.
+    pub(super) fn from_ids(host: String, agent: String) -> Option<Self> {
+        if host.chars().any(char::is_control) {
+            return None;
+        }
+        Some(Self {
+            host: HostId::try_from(host).ok()?,
+            agent: AgentId::try_from(agent).ok()?,
+        })
+    }
+}
+
 pub(super) fn argv(args: impl IntoIterator<Item = OsString>) -> Option<LaunchRequest> {
     let mut args = args.into_iter().filter(|arg| !finder_process_serial(arg));
     let first = args.next()?;
@@ -106,9 +119,7 @@ fn agent(uri: &str, source: SchemeSource) -> Option<LaunchRequest> {
     ) else {
         return None;
     };
-    let host = HostId::try_from(decode_segment(host)?).ok()?;
-    let agent = AgentId::try_from(decode_segment(agent)?).ok()?;
-    Some(LaunchRequest::Agent(AgentTarget { host, agent }))
+    AgentTarget::from_ids(decode_segment(host)?, decode_segment(agent)?).map(LaunchRequest::Agent)
 }
 
 fn decode_segment(segment: &str) -> Option<String> {

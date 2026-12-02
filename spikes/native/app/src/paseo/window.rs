@@ -3,25 +3,33 @@
 
 use std::sync::Arc;
 
-use gpui::{AnyView, AppContext as _, Context, IntoElement, Render, Task, Window};
-use tokio::runtime::Handle;
+use gpui::{
+    AnyView, AppContext as _, Context, Entity, IntoElement, Render, Subscription, Task, Window,
+};
+use tokio::{runtime::Handle, sync::watch};
 use vessel_app_link::paseo::{
     projects::HostId,
-    transport::{PaseoClient, PaseoConfig, PaseoConnection, PaseoServer},
+    transport::{PaseoClient, PaseoConnection, PaseoError, PaseoServer},
 };
 
 use super::{
-    PageContext, Selection,
+    PageContext, Selection, WorkspaceRestore,
+    config::{Endpoint, LocalEndpoint},
+    desktop_entry::LaunchInbox,
     navigation::{Pages, Route},
-    projects,
+    notices, projects,
+    settings::local_preferences,
 };
 
 mod draw;
+mod keyboard;
+mod launch;
+mod start;
 
 enum Connection {
     Connecting,
     Connected,
-    Reconnecting(String),
+    Reconnecting(PaseoError),
 }
 
 /// A host's views survive reconnects while the transport verifies the pinned
@@ -30,9 +38,11 @@ struct Scope {
     target: Option<HostId>,
     page: PageContext,
     _watch: Task<()>,
+    _selection: Subscription,
     connection: Connection,
     server: Option<Arc<PaseoServer>>,
     pages: Option<Pages>,
+    workspace_tabs: Option<AnyView>,
 }
 
 impl Scope {
@@ -40,6 +50,7 @@ impl Scope {
         target: Option<HostId>,
         client: PaseoClient,
         runtime: Handle,
+        restore: WorkspaceRestore,
         cx: &mut Context<'_, Desktop>,
     ) -> Self {
         let mut states = client.connection();
@@ -53,7 +64,7 @@ impl Scope {
                             (Connection::Connected, Some(Arc::clone(server)))
                         }
                         PaseoConnection::Disconnected { error, .. } => {
-                            (Connection::Reconnecting(error.to_string()), None)
+                            (Connection::Reconnecting(*error), None)
                         }
                     }
                 };
@@ -68,54 +79,123 @@ impl Scope {
                 }
             }
         });
+        let selection = cx.new(|_| Selection::default());
+        let observe = cx.observe(&selection, |desktop, selected, cx| {
+            desktop.selection_changed(&selected, cx);
+        });
         Self {
             target,
             page: PageContext {
                 client,
                 runtime,
-                selection: cx.new(|_| Selection::default()),
+                selection,
+                workspace_restore: cx.new(|_| restore),
             },
             _watch: watch,
+            _selection: observe,
             connection: Connection::Connecting,
             server: None,
             pages: None,
+            workspace_tabs: None,
         }
     }
 }
 
 pub(super) struct Desktop {
+    runtime: Handle,
+    keyboard: keyboard::Keyboard,
     manager: Option<PageContext>,
     scope: Option<Scope>,
     hosts: Option<AnyView>,
     route: Route,
     startup_error: Option<&'static str>,
     switch_error: Option<String>,
+    local: Option<LocalEndpoint>,
+    start: start::Start,
+    launch_task: Option<Task<()>>,
+    navigation: watch::Sender<()>,
 }
 
 impl Desktop {
     pub(super) fn new(
-        endpoint: Result<PaseoConfig, &'static str>,
+        endpoint: Result<Endpoint, &'static str>,
         runtime: Handle,
         cx: &mut Context<'_, Self>,
     ) -> Self {
         let mut desktop = Self {
+            runtime: runtime.clone(),
+            keyboard: keyboard::Keyboard::default(),
             manager: None,
             scope: None,
             hosts: None,
             route: Route::Projects,
             startup_error: None,
             switch_error: None,
+            local: None,
+            start: start::Start::default(),
+            launch_task: None,
+            navigation: watch::Sender::new(()),
         };
         match endpoint {
             Ok(endpoint) => {
-                let client = PaseoClient::start(endpoint, &runtime);
-                let scope = Scope::new(None, client, runtime, cx);
+                desktop.local = endpoint.local;
+                let client = PaseoClient::start(endpoint.transport, &runtime);
+                let scope = Scope::new(None, client, runtime, WorkspaceRestore::Available, cx);
                 desktop.manager = Some(scope.page.clone());
                 desktop.scope = Some(scope);
             }
             Err(error) => desktop.startup_error = Some(error),
         }
         desktop
+    }
+
+    pub(super) fn track_window(
+        &mut self,
+        inbox: LaunchInbox,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        // A cold argv or URL event may be queued before the first GPUI
+        // frame. It gets priority over validating the saved workspace.
+        if inbox.has_newer() {
+            self.prevent_workspace_restore(cx);
+        }
+        drop(self.launch_task.replace(launch::follow(inbox, window, cx)));
+        cx.observe_global::<local_preferences::LocalPreferences>(|_, cx| cx.notify())
+            .detach();
+        cx.observe_window_appearance(window, |_, window, cx| {
+            local_preferences::apply_palette(window.appearance(), cx);
+        })
+        .detach();
+        cx.observe_window_activation(window, |_, _, cx| cx.notify())
+            .detach();
+    }
+
+    fn selection_changed(&mut self, selected: &Entity<Selection>, cx: &mut Context<'_, Self>) {
+        if self
+            .scope
+            .as_ref()
+            .is_none_or(|scope| &scope.page.selection != selected)
+        {
+            return;
+        }
+        if self.route == Route::Projects && selected.read(cx).agent_id.is_some() {
+            self.show(Route::Agents, cx);
+        } else {
+            self.changed_navigation(cx);
+        }
+    }
+
+    fn prevent_workspace_restore(&self, cx: &mut Context<'_, Self>) {
+        if let Some(scope) = &self.scope {
+            scope.page.prevent_workspace_restore(cx);
+        }
+    }
+
+    fn changed_navigation(&mut self, cx: &mut Context<'_, Self>) {
+        self.prevent_workspace_restore(cx);
+        self.navigation.send_modify(|()| {});
+        cx.notify();
     }
 
     fn update_connection(
@@ -128,6 +208,9 @@ impl Desktop {
             scope.connection = connection;
             if let Some(server) = server {
                 scope.server = Some(server);
+                if scope.target.is_none() {
+                    self.start.connected();
+                }
             }
             cx.notify();
         }
@@ -167,14 +250,34 @@ impl Desktop {
                 }
             },
         };
-        self.scope = Some(Scope::new(target, client, manager.runtime.clone(), cx));
+        self.activate_scope(target, client, manager.runtime.clone(), cx);
         self.show(Route::Projects, cx);
     }
 
+    fn activate_scope(
+        &mut self,
+        target: Option<HostId>,
+        client: PaseoClient,
+        runtime: Handle,
+        cx: &mut Context<'_, Self>,
+    ) {
+        notices::viewing_agent(cx, None);
+        // Explicit host selection still hydrates that host's tab list.
+        // Its saved active workspace cannot replace the requested route.
+        self.scope = Some(Scope::new(
+            target,
+            client,
+            runtime,
+            WorkspaceRestore::Blocked,
+            cx,
+        ));
+    }
+
     fn show(&mut self, route: Route, cx: &mut Context<'_, Self>) {
+        self.keyboard.route_changed(self.route, route);
         self.route = route;
         self.switch_error = None;
-        cx.notify();
+        self.changed_navigation(cx);
     }
 
     fn mount(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
@@ -190,12 +293,27 @@ impl Desktop {
                 cx,
             ));
         }
-        if let Some(scope) = &mut self.scope
-            && let Connection::Connected = scope.connection
-            && scope.pages.is_none()
-        {
-            scope.pages = Some(Pages::new(&scope.page, window, cx));
+        // Retain offline local Settings. The domain clients still gate
+        // requests on their own authenticated connection generation.
+        if let Some(scope) = &mut self.scope {
+            if scope.pages.is_none() {
+                let pages = Pages::new(&scope.page, window, cx);
+                cx.observe(pages.projects(), |desktop, _, cx| {
+                    if desktop.keyboard.is_open() {
+                        cx.notify();
+                    }
+                })
+                .detach();
+                scope.pages = Some(pages);
+            }
+            if scope.workspace_tabs.is_none() && matches!(scope.connection, Connection::Connected) {
+                scope.workspace_tabs = Some(projects::mount_workspace_tabs(&scope.page, cx));
+            }
         }
+    }
+
+    fn workspace_tabs(&self) -> Option<&AnyView> {
+        self.scope.as_ref()?.workspace_tabs.as_ref()
     }
 
     fn page(&self) -> Option<AnyView> {
@@ -208,7 +326,23 @@ impl Desktop {
 
 impl Render for Desktop {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        self.keyboard.mount(window, cx);
         self.mount(window, cx);
+        let viewed = if self.route == Route::Agents && window.is_window_active() {
+            self.scope
+                .as_ref()
+                .and_then(|scope| {
+                    if matches!(scope.connection, Connection::Connected) {
+                        scope.page.selection.read(cx).agent_id.as_deref()
+                    } else {
+                        None
+                    }
+                })
+                .map(str::to_owned)
+        } else {
+            None
+        };
+        notices::viewing_agent(cx, viewed.as_deref());
         draw::desktop(self, window, cx)
     }
 }

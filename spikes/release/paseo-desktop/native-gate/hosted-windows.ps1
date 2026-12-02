@@ -17,20 +17,26 @@ $smoke = Join-Path $PSScriptRoot 'smoke.py'
 $report = Join-Path $Inputs 'receipt.json'
 $shortcutReport = Join-Path $Inputs 'shortcut-receipt.json'
 $commonArguments = @('-B', $smoke, '--inputs', $Inputs,
-    '--commit', $env:GITHUB_SHA, '--manifest-sha256', $ManifestSha256, '--suite', 'ordinary')
-$arguments = $commonArguments + @('--report', $report, '--windows-launch', 'direct')
+    '--commit', $env:GITHUB_SHA, '--manifest-sha256', $ManifestSha256)
+$arguments = $commonArguments + @('--report', $report, '--windows-launch', 'direct', '--suite', 'ordinary')
 
-function Test-OrdinaryReceipt([string]$Path, [string]$Route) {
+function Test-RouteReceipt([string]$Path, [string]$Route) {
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $false }
     if ((Get-Item -LiteralPath $Path).Length -gt 16384) { return $false }
     try {
         $data = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json -AsHashtable
         $checks = @('package_installed', 'windows_shortcut_target_verified', 'ordinary_process_launch',
                     'ordinary_authenticated_launch', 'ordinary_project_click')
-        if ($Route -eq 'direct') { $checks += 'portable_authenticated_launch' }
+        if ($Route -eq 'direct') {
+            $expectedSuite = 'ordinary'
+            $checks += 'portable_authenticated_launch'
+        } else {
+            $expectedSuite = 'full'
+            $checks += @('cold_uri', 'warm_uri', 'ordinary_reopen')
+        }
         return (
             $data.artifactCommit -ceq $env:GITHUB_SHA -and $data.manifestSha256 -ceq $ManifestSha256 -and
-            $data.windowsRoute -ceq $Route -and $data.lifecyclePassed -eq $true -and
+            $data.suite -ceq $expectedSuite -and $data.windowsRoute -ceq $Route -and $data.lifecyclePassed -eq $true -and
             $data.unauthenticatedClientRejected -eq $true -and $data.removed -eq $true -and
             $data.daemonCleaned -eq $true -and $data.desktopClosed -eq $true -and
             ($Route -eq 'shortcut' -or ($data.standardUserVerified -eq $true -and $data.passed -eq $true)) -and
@@ -42,10 +48,10 @@ function Test-OrdinaryReceipt([string]$Path, [string]$Route) {
 }
 
 function Invoke-ShortcutFixture([bool]$Elevated) {
-    $shortcutArguments = $commonArguments + @('--report', $shortcutReport, '--windows-launch', 'shortcut')
+    $shortcutArguments = $commonArguments + @('--report', $shortcutReport, '--windows-launch', 'shortcut', '--suite', 'full')
     if ($Elevated) { $shortcutArguments += '--elevated-diagnostics' }
     & $python @shortcutArguments | Out-Host
-    return ($LASTEXITCODE -eq 0 -and (Test-OrdinaryReceipt $shortcutReport 'shortcut'))
+    return ($LASTEXITCODE -eq 0 -and (Test-RouteReceipt $shortcutReport 'shortcut'))
 }
 
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -53,7 +59,7 @@ $principal = [Security.Principal.WindowsPrincipal]::new($identity)
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     Write-Host 'Windows launcher Administrators membership is inactive.'
     & $python @arguments
-    $directVerified = $LASTEXITCODE -eq 0 -and (Test-OrdinaryReceipt $report 'direct')
+    $directVerified = $LASTEXITCODE -eq 0 -and (Test-RouteReceipt $report 'direct')
     $shortcutVerified = Invoke-ShortcutFixture $false
     if (-not $directVerified -or -not $shortcutVerified) {
         throw 'The Windows direct and shortcut fixtures did not both pass.'
@@ -88,7 +94,7 @@ if ($launched) {
         Start-Sleep -Milliseconds 300
     }
     $code = (Get-Content -LiteralPath $exitFile -Raw).Trim()
-    if ($code -ceq '0' -and (Test-OrdinaryReceipt $report 'direct')) {
+    if ($code -ceq '0' -and (Test-RouteReceipt $report 'direct')) {
         Write-Host 'Restricted Windows desktop fixture and required witnesses verified.'
         $directVerified = $true
     }

@@ -10,7 +10,7 @@ use vessel_app_kit::{
 };
 use vessel_app_link::paseo::projects::{DirectoryPath, Project};
 
-use super::{FolderAction, ProjectsPage};
+use super::{FolderAction, ProjectsPage, launch};
 
 impl Render for ProjectsPage {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
@@ -41,7 +41,9 @@ impl Render for ProjectsPage {
                     .child(refresh),
             );
         if self.generation.is_none() {
-            return page.child(note("Waiting for the selected host", &tokens));
+            return page
+                .child(note("Waiting for the selected host", &tokens))
+                .children(self.launch_area(&tokens, cx));
         }
         if let Some(error) = &self.error {
             page = page.child(flow_error(error.clone(), &tokens));
@@ -51,6 +53,7 @@ impl Render for ProjectsPage {
         }
         let projects = pane("paseo-project-list").child(self.project_list(&tokens, cx));
         let details = pane("paseo-project-details")
+            .children(self.launch_area(&tokens, cx))
             .children(
                 self.selected_project(cx)
                     .map(|project| self.workspace_list(project, &tokens, cx)),
@@ -69,6 +72,29 @@ impl Render for ProjectsPage {
 }
 
 impl ProjectsPage {
+    fn launch_area(&self, tokens: &Tokens, cx: &Context<'_, Self>) -> Option<Div> {
+        let target = launch::target(self.page.selection.read(cx))?;
+        if let Some(form) = self.launches.get(&target) {
+            return Some(
+                div()
+                    .debug_selector(|| "paseo-agent-create-draft".to_owned())
+                    .child(form.clone()),
+            );
+        }
+        let ready = self.ready();
+        Some(
+            section().child(
+                outline_button("paseo-workspace-new-agent", "New agent", ready, tokens)
+                    .debug_selector(|| "paseo-workspace-new-agent".to_owned())
+                    .when(ready, |row| {
+                        row.on_click(
+                            cx.listener(|this, _, window, cx| this.begin_launch(window, cx)),
+                        )
+                    }),
+            ),
+        )
+    }
+
     fn project_list(&self, tokens: &Tokens, cx: &Context<'_, Self>) -> Div {
         let mut list = section();
         let Some(projects) = &self.projects else {
@@ -97,6 +123,8 @@ impl ProjectsPage {
                         .child(path_text(&project.root, tokens)),
                 );
         }
+        #[cfg(target_os = "macos")]
+        let list = crate::paseo::macos_frame::observe_project_rows(list);
         list
     }
 

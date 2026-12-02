@@ -53,6 +53,13 @@ dispatch on a validated connection generation. The daemon owns durable
 receipts and timeline entries. See [ADR 0140](adr/0140-paseo-composer-delivery.md)
 for the retry and attachment boundaries.
 
+The composer interaction controls receive the selected agent's outstanding
+requests and foreground turn from the timeline's existing directory feed.
+Their scoped callbacks use the same authenticated client. The Link checks
+permission acknowledgements against the original provider request and
+correlates the Stop acknowledgement. See
+[ADR 0146](adr/0146-paseo-agent-interactions.md).
+
 ### Notifications and Usage
 
 The Notices adapter decodes the selected daemon's
@@ -61,6 +68,8 @@ views own their host-scoped lifetime and reuse the kit for presentation.
 The [native workspace guide](../spikes/native/README.md) records the crate
 layout and [ADR 0134](adr/0134-paseo-native-notices-usage.md) records the
 protocol and lifecycle decisions.
+[ADR 0154](adr/0154-paseo-native-os-notification-routing.md) describes
+the local OS delivery preferences, lifecycle and activation routing.
 
 ## Crates
 
@@ -2459,9 +2468,11 @@ the DOM, reads device preferences or starts an account lookup.
 The native Paseo shell's Changes page reads the selected daemon directory
 from the shared workspace selection. Its Link adapter uses the authenticated
 transport generation for checkout status, structured diff, branch suggestions,
-branch switch and refresh. GPUI uses the existing native change rows, virtual
-list and branch combobox. [ADR 0135](adr/0135-paseo-desktop-changes.md) records
-the ownership boundary and the daemon's finite snapshot constraints.
+branch switch, refresh and commit. GPUI uses the existing native change rows,
+virtual list, branch combobox and multiline form. A commit acknowledgement
+owns its workspace's draft independently of the current diff read.
+[ADR 0135](adr/0135-paseo-desktop-changes.md) records the ownership boundary
+and the daemon's finite snapshot constraints.
 
 ## Native workspace scripts
 
@@ -2504,7 +2515,12 @@ binds terminal slots to the authenticated connection generation, and
 routes JSON receipts and binary replay. The app's terminal runtime owns
 the existing `vessel-app-view` parser. GPUI draws its snapshots with the
 existing `vessel-app-kit` terminal grid. Input and focus-owned resize
-frames travel back through the same attachment. See
+frames travel back through the same attachment. The app retains workspace
+tab IDs across selections and authenticates each new attachment before
+replacing its cached screen. The Link separately observes configured
+terminal profiles and workspace script status. Screen actions select an
+advertised profile or an exact script terminal rather than spawning a
+replacement process. See
 [ADR 0145](adr/0145-paseo-terminal-streams.md) for the ordering contract and
 recovery rules.
 
@@ -2618,4 +2634,4 @@ host supplies the host directory and routes to registered destinations.
 Link manages authenticated connection generations and reconnect. GPUI
 updates the visible status and retains the selected host's pages across a
 reconnect. Each host change allocates a new selection entity and new pages.
-See [ADR 0146](adr/0146-vessel-1-gpui-desktop.md).
+See [ADR 0163](adr/0163-vessel-1-gpui-desktop.md).

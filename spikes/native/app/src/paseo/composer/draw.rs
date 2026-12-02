@@ -1,14 +1,10 @@
 //! Present the real kit field with durable receipt and draft actions.
 
 use gpui::{Context, Div, ExternalPaths, Window, div, prelude::*, px};
-use vessel_app_kit::field::{
-    SendOn,
-    composer_hooks::{KeyAnswer, Pasted, hooked},
-    composer_layout::{ComposerFont, ComposerLayout, ComposerViewport},
-};
+use vessel_app_kit::field::composer_hooks::{KeyAnswer, Pasted, hooked};
 use vessel_app_kit::{
-    ButtonKind, ButtonState, ControlSizing, Tokens, Type, TypeExt as _, breakpoint,
-    button_with_kind_at, composer_card, theme::spacing, tokens,
+    ButtonKind, ButtonState, ControlSizing, Tokens, Type, TypeExt as _, button_with_kind_at,
+    composer_card, theme::spacing, tokens,
 };
 use vessel_app_link::paseo::composer::{MAX_ATTACHMENTS, SendError};
 
@@ -17,14 +13,15 @@ use super::{AgentActivity, Composer, Notice, Phase};
 impl Render for Composer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let tokens = tokens(cx);
-        let compact = breakpoint::phone(window);
-        let viewport = if compact {
-            ComposerViewport::Compact
-        } else {
-            ComposerViewport::Desktop(window.viewport_size().height)
-        };
+        let presentation = super::presentation::read(window, cx);
+        let compact = presentation.compact;
         let sizing = ControlSizing::from_compact(compact);
-        let layout = ComposerLayout::inline(viewport, ComposerFont::Chat, SendOn::Enter);
+        let layout = presentation.layout(window);
+        if self.placeholder != presentation.placeholder {
+            self.field
+                .set_placeholder(&presentation.placeholder, window, cx);
+            self.placeholder = presentation.placeholder;
+        }
         let editor = self.field.composer_element(layout, &tokens, cx);
         let owner = cx.entity().downgrade();
         let editor = hooked(
@@ -37,21 +34,29 @@ impl Render for Composer {
                     .unwrap_or(KeyAnswer::Pass)
             },
         );
-        div().flex_none().w_full().p(px(spacing::S3)).child(
-            composer_card(&tokens, compact)
-                .id("paseo-composer")
-                .on_drop(cx.listener(|composer, paths: &ExternalPaths, _, cx| {
-                    composer.intake(vec![Pasted::Files(paths.paths().to_vec())], cx);
-                }))
-                .child(editor)
-                .when(!self.attachments.is_empty(), |card| {
-                    card.child(self.attachment_rows(sizing, &tokens, cx))
-                })
-                .when_some(self.feedback(&tokens), |card, feedback| {
-                    card.child(feedback)
-                })
-                .child(self.actions(sizing, &tokens, cx)),
-        )
+        div()
+            .flex_none()
+            .w_full()
+            .when_some(presentation.width, |outer, points| {
+                outer.max_w(px(f32::from(points))).mx_auto()
+            })
+            .p(px(spacing::S3))
+            .child(
+                composer_card(&tokens, compact)
+                    .id("paseo-composer")
+                    .on_drop(cx.listener(|composer, paths: &ExternalPaths, _, cx| {
+                        composer.intake(vec![Pasted::Files(paths.paths().to_vec())], cx);
+                    }))
+                    .children(self.interaction_panel(sizing, &tokens, cx))
+                    .child(editor)
+                    .when(!self.attachments.is_empty(), |card| {
+                        card.child(self.attachment_rows(sizing, &tokens, cx))
+                    })
+                    .when_some(self.feedback(&tokens), |card, feedback| {
+                        card.child(feedback)
+                    })
+                    .child(self.actions(sizing, &tokens, cx)),
+            )
     }
 }
 

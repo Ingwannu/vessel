@@ -492,7 +492,7 @@ windows_dlls='advapi32.dll api-ms-win-core-synch-l1-2-0.dll api-ms-win-core-winr
 api-ms-win-core-winrt-l1-1-0.dll api-ms-win-core-winrt-string-l1-1-0.dll api-ms-win-shcore-scaling-l1-1-1.dll
 bcrypt.dll bcryptprimitives.dll combase.dll comctl32.dll crypt32.dll d3d11.dll d3dcompiler_47.dll dcomp.dll
 dwmapi.dll dwrite.dll dxgi.dll gdi32.dll gdiplus.dll icuuc.dll imm32.dll kernel32.dll ncrypt.dll ntdll.dll ole32.dll
-oleaut32.dll secur32.dll shell32.dll shlwapi.dll uiautomationcore.dll user32.dll userenv.dll uxtheme.dll
+oleaut32.dll pdh.dll powrprof.dll psapi.dll secur32.dll shell32.dll shlwapi.dll uiautomationcore.dll user32.dll userenv.dll uxtheme.dll
 version.dll winmm.dll ws2_32.dll'
 
 # Every DLL `exe` imports must be one Windows ships (the list above).

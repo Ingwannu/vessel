@@ -19,3 +19,5 @@ paseo-notices-tokens = رموز
 paseo-notices-balance-used = المستخدم: { $amount }
 paseo-notices-balance-remaining = المتبقي: { $amount }
 paseo-notices-balance-limit = الحد: { $amount }
+paseo-notices-agent-permission = الوكيل يطلب الإذن
+paseo-notices-play-sound = تشغيل صوت الإشعارات

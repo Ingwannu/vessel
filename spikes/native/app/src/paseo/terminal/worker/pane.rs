@@ -24,7 +24,6 @@ impl Worker {
             Ok(StreamEvent::ReplayBegin { size, retained: _ }) => {
                 self.state.stage = Stage::Attaching;
                 self.pane.model = Some(TerminalModel::new(size, ScrollbackLines::DEFAULT));
-                self.pane.scroll = Scroll::default();
             }
             Ok(StreamEvent::ReplayData(bytes)) if self.state.stage == Stage::Attaching => {
                 if let Some(model) = self.pane.model.as_mut() {
@@ -43,7 +42,6 @@ impl Worker {
                 let mut model = TerminalModel::new(size, ScrollbackLines::DEFAULT);
                 replay_all(&mut model, &bytes);
                 self.pane.model = Some(model);
-                self.pane.scroll = Scroll::default();
                 self.ready().await;
             }
             Ok(StreamEvent::Output(bytes)) if self.state.stage == Stage::Live => {
@@ -64,6 +62,7 @@ impl Worker {
                     self.detach().await;
                     self.state.stage = Stage::Attaching;
                     self.pane = Pane {
+                        scroll: self.pane.scroll,
                         recovered: true,
                         ..Pane::default()
                     };
@@ -97,8 +96,11 @@ impl Worker {
         let Some(model) = self.pane.model.as_ref() else {
             return;
         };
+        let grid = model.snapshot(self.pane.scroll);
+        self.pane.scroll.0 = self.pane.scroll.0.min(grid.history);
         self.state.screen = Some(Arc::new(Screen {
-            grid: model.snapshot(self.pane.scroll),
+            grid,
+            scroll: self.pane.scroll,
             cursor_keys: model.grid().cursor_keys(),
             bracketed: model.grid().bracketed(),
         }));

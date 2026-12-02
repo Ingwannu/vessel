@@ -1,17 +1,19 @@
 //! Native plugin inventory and log views. Every daemon string is rendered
 //! as plain text through GPUI. No markup renderer is used on this route.
 
-use gpui::prelude::FluentBuilder as _;
-use gpui::{
-    Context, Div, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
-};
 use vessel_app_kit::theme::spacing::{S2, S3, S4};
+use vessel_app_kit::ui::{
+    Context, Div, FluentBuilder as _, InteractiveElement as _, IntoElement, ParentElement as _,
+    Render, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+};
 use vessel_app_kit::{Tokens, Type, TypeExt as _, outline_button, settings, tokens};
-use vessel_app_link::paseo::plugins::{ClientContribution, Inventory, LogEntry, LogStream, Plugin};
+use vessel_app_link::paseo::plugins::{
+    ClientContribution, Enablement, Inventory, LogEntry, LogStream, NativeContribution, Plugin,
+};
 use vessel_app_view::{localization::Plugins as Words, plugins::status_word};
 
-use super::{Connection, Details, Plugins, Read};
+use super::lifecycle::{Failure, Lifecycle};
+use super::{Connection, Details, Plugins, Read, surfaces};
 
 impl Render for Plugins {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
@@ -22,17 +24,25 @@ impl Render for Plugins {
             match self.connection {
                 Connection::Connecting => notice(words.loading(), &tokens),
                 Connection::Offline => notice(words.offline_title(), &tokens),
-                Connection::Online(_) => match self.details.as_ref() {
-                    Some(details) => logs_view(details, words, &tokens, cx),
-                    None => inventory_view(&self.inventory, words, &tokens, compact, cx),
+                Connection::Online(_) => match (&self.details, &self.surface) {
+                    (_, Some(surface)) => surfaces::render(surface, words, &tokens, cx),
+                    (Some(details), None) => logs_view(details, words, &tokens, cx),
+                    (None, None) => inventory_view(
+                        &self.inventory,
+                        &self.lifecycle,
+                        words,
+                        &tokens,
+                        compact,
+                        cx,
+                    ),
                 },
             }
         });
         div()
-            .id(if self.details.is_some() {
-                "paseo-plugin-logs"
-            } else {
-                "paseo-plugin-inventory"
+            .id(match (&self.details, &self.surface) {
+                (_, Some(_)) => "paseo-plugin-surface",
+                (Some(_), None) => "paseo-plugin-logs",
+                (None, None) => "paseo-plugin-inventory",
             })
             .size_full()
             .min_h_0()
@@ -44,19 +54,21 @@ impl Render for Plugins {
 
 fn inventory_view(
     inventory: &Read<Inventory>,
+    lifecycle: &Lifecycle,
     words: Words<'_>,
     tokens: &Tokens,
     compact: bool,
     cx: &mut Context<'_, Plugins>,
 ) -> Div {
     let loading = matches!(inventory, Read::Loading);
+    let enabled = !loading && !lifecycle.busy();
     let refresh = outline_button(
         "paseo-plugins-refresh",
         words.logs_refresh().to_owned(),
-        !loading,
+        enabled,
         tokens,
     )
-    .when(!loading, |button| {
+    .when(enabled, |button| {
         button.on_click(cx.listener(|page, _, _, cx| page.refresh(cx)))
     });
     let body = match inventory {
@@ -77,11 +89,11 @@ fn inventory_view(
                 body = body.child(notice(words.paseo_empty(), tokens));
             }
             body.when(!inventory.plugins.is_empty(), |body| {
-                body.child(
-                    settings::card(tokens).children(inventory.plugins.iter().enumerate().map(
-                        |(index, plugin)| row(plugin, words, index == 0, compact, tokens, cx),
-                    )),
-                )
+                body.child(settings::card(tokens).children(
+                    inventory.plugins.iter().enumerate().map(|(index, plugin)| {
+                        row(plugin, words, index == 0, compact, enabled, tokens, cx)
+                    }),
+                ))
             })
         }
     };
@@ -91,6 +103,18 @@ fn inventory_view(
                 .child(div().type_(Type::Title).child(words.title().to_owned()))
                 .child(refresh),
         )
+        .children(lifecycle.failure.map(|failure| {
+            notice(
+                match failure {
+                    Failure::Refused => words.paseo_change_refused(),
+                    Failure::Unconfirmed => words.paseo_change_unconfirmed(),
+                },
+                tokens,
+            )
+        }))
+        .when(lifecycle.busy(), |body| {
+            body.child(notice(words.paseo_changing(), tokens))
+        })
         .child(body)
 }
 
@@ -99,18 +123,35 @@ fn row(
     words: Words<'_>,
     first: bool,
     compact: bool,
+    enabled: bool,
     tokens: &Tokens,
     cx: &mut Context<'_, Plugins>,
 ) -> Div {
     let plugin_id = plugin.id.clone();
-    let action = outline_button(
+    let logs = outline_button(
         SharedString::from(format!("paseo-plugin-open-logs-{}", plugin.id.as_str())),
         words.logs().to_owned(),
-        true,
+        enabled,
         tokens,
     )
     .aria_label(log_title(&plugin_id, words))
-    .on_click(cx.listener(move |page, _, _, cx| page.show_logs(plugin_id.clone(), cx)));
+    .when(enabled, |button| {
+        button.on_click(cx.listener(move |page, _, _, cx| page.show_logs(plugin_id.clone(), cx)))
+    });
+    let controls = div()
+        .flex()
+        .flex_wrap()
+        .gap(px(S2))
+        .child(logs)
+        .children(
+            NativeContribution::for_plugin(plugin)
+                .map(|route| surface_button(plugin, route, words, enabled, tokens, cx)),
+        )
+        .children(
+            plugin
+                .enablement
+                .map(|current| enablement_button(plugin, current, words, enabled, tokens, cx)),
+        );
     let facts = [
         Some(status_word(words, plugin.status)),
         plugin.name.as_ref().map(|_| plugin.id.as_str()),
@@ -129,11 +170,61 @@ fn row(
             .unwrap_or_else(|| plugin.id.as_str().to_owned()),
         Some(hint.into()),
         plugin.failure.clone().map(Into::into),
-        Some(action.into_any_element()),
+        Some(controls.into_any_element()),
         first,
         compact,
         tokens,
     )
+}
+
+fn surface_button(
+    plugin: &Plugin,
+    route: NativeContribution,
+    words: Words<'_>,
+    enabled: bool,
+    tokens: &Tokens,
+    cx: &mut Context<'_, Plugins>,
+) -> Stateful<Div> {
+    let id = plugin.id.clone();
+    outline_button(
+        SharedString::from(format!(
+            "paseo-plugin-open-{}-{}",
+            id.as_str(),
+            route.contribution_id()
+        )),
+        surfaces::label(route, words).to_owned(),
+        enabled,
+        tokens,
+    )
+    .when(enabled, |button| {
+        button.on_click(cx.listener(move |page, _, _, cx| page.open_surface(id.clone(), route, cx)))
+    })
+}
+
+fn enablement_button(
+    plugin: &Plugin,
+    current: Enablement,
+    words: Words<'_>,
+    enabled: bool,
+    tokens: &Tokens,
+    cx: &mut Context<'_, Plugins>,
+) -> Stateful<Div> {
+    let (action, label) = match current {
+        Enablement::Enabled => ("disable", words.paseo_disable_action()),
+        Enablement::Disabled => ("enable", words.paseo_enable_action()),
+    };
+    let id = plugin.id.clone();
+    outline_button(
+        SharedString::from(format!("paseo-plugin-{action}-{}", id.as_str())),
+        label.to_owned(),
+        enabled,
+        tokens,
+    )
+    .when(enabled, |button| {
+        button.on_click(
+            cx.listener(move |page, _, _, cx| page.set_enablement(id.clone(), current, cx)),
+        )
+    })
 }
 
 fn logs_view(

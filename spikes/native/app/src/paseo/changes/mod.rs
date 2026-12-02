@@ -2,6 +2,7 @@
 //! and picker tasks on selection or connection changes. A branch click stays
 //! bound to the original authenticated connection even if it disconnects.
 
+mod commit;
 mod render;
 
 use std::collections::{HashMap, HashSet};
@@ -24,7 +25,7 @@ pub(super) fn mount(page: &PageContext, window: &mut Window, cx: &mut App) -> An
     cx.new(|cx| Changes::new(page.clone(), window, cx)).into()
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct Workspace {
     id: String,
     cwd: WorkspaceCwd,
@@ -106,6 +107,7 @@ struct Changes {
     read: Option<Task<()>>,
     suggestions: Option<Task<()>>,
     operation_error: Option<String>,
+    commit: commit::State,
     _selection: Subscription,
     _connection: Task<()>,
 }
@@ -142,6 +144,7 @@ impl Changes {
             read: None,
             suggestions: None,
             operation_error: None,
+            commit: commit::State::default(),
             _selection: selection,
             _connection: watcher,
         };
@@ -153,6 +156,7 @@ impl Changes {
         let workspace = Workspace::selected(self.page.selection.read(cx));
         if self.workspace != workspace {
             self.workspace = workspace;
+            self.commit.close();
             self.mode = Comparison::default();
             self.folded.clear();
             self.restart(cx);
@@ -194,6 +198,9 @@ impl Changes {
     }
 
     fn load(&mut self, action: Read, cx: &mut Context<'_, Self>) {
+        if self.commit.is_pending() && !matches!(&action, Read::Snapshot) {
+            return;
+        }
         let Some(client) = self.client(cx).filter(|_| self.read.is_none()) else {
             return;
         };
@@ -244,7 +251,11 @@ impl Changes {
 
     fn comparison(&mut self, comparison: Comparison, cx: &mut Context<'_, Self>) {
         self.comparison_picker.close();
-        if self.read.is_none() && self.mode != comparison && self.client(cx).is_some() {
+        if self.read.is_none()
+            && !self.commit.is_pending()
+            && self.mode != comparison
+            && self.client(cx).is_some()
+        {
             self.mode = comparison;
             self.folded.clear();
             self.view = View::Loading;
@@ -258,7 +269,10 @@ impl Changes {
         if self.branch_picker.is_open() {
             self.branch_picker.close_and_restore(window, cx);
             self.suggestions = None;
-        } else if self.read.is_none() && matches!(self.view, View::Git { .. }) {
+        } else if self.read.is_none()
+            && !self.commit.is_pending()
+            && matches!(self.view, View::Git { .. })
+        {
             self.comparison_picker.close();
             self.branch_picker
                 .open(Some(self.lang.git_labels().filter), window, cx);
@@ -308,6 +322,7 @@ impl Changes {
         if let View::Git { status, .. } = &self.view
             && status.branch() != Some(&branch)
         {
+            self.commit.close();
             self.load(Read::Switch(branch), cx);
         }
         cx.notify();
