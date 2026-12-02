@@ -3,6 +3,7 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{64}$')][string]$ManifestSha256
 )
 $ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $false
 $Inputs = (Resolve-Path $Inputs).Path
 # A hosted image can advertise both CPython and the WindowsApps alias.
 # Resolve one executable before constructing either native invocation.
@@ -14,22 +15,25 @@ if (-not $python) { throw 'The Windows fixture requires an installed Python exec
 if ($LASTEXITCODE -ne 0) { throw 'The Windows fixture requires native Python 3.11 or newer.' }
 $smoke = Join-Path $PSScriptRoot 'smoke.py'
 $report = Join-Path $Inputs 'receipt.json'
-$arguments = @('-B', $smoke, '--inputs', $Inputs, '--report', $report,
+$shortcutReport = Join-Path $Inputs 'shortcut-receipt.json'
+$commonArguments = @('-B', $smoke, '--inputs', $Inputs,
     '--commit', $env:GITHUB_SHA, '--manifest-sha256', $ManifestSha256, '--suite', 'ordinary')
+$arguments = $commonArguments + @('--report', $report, '--windows-launch', 'direct')
 
-function Test-OrdinaryReceipt {
-    if (-not (Test-Path -LiteralPath $report -PathType Leaf)) { return $false }
-    if ((Get-Item -LiteralPath $report).Length -gt 16384) { return $false }
+function Test-OrdinaryReceipt([string]$Path, [string]$Route) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $false }
+    if ((Get-Item -LiteralPath $Path).Length -gt 16384) { return $false }
     try {
-        $data = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json -AsHashtable
-        $checks = @('package_installed', 'ordinary_process_launch', 'ordinary_authenticated_launch',
-                    'ordinary_project_click', 'portable_authenticated_launch')
+        $data = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json -AsHashtable
+        $checks = @('package_installed', 'windows_shortcut_target_verified', 'ordinary_process_launch',
+                    'ordinary_authenticated_launch', 'ordinary_project_click')
+        if ($Route -eq 'direct') { $checks += 'portable_authenticated_launch' }
         return (
             $data.artifactCommit -ceq $env:GITHUB_SHA -and $data.manifestSha256 -ceq $ManifestSha256 -and
+            $data.windowsRoute -ceq $Route -and $data.lifecyclePassed -eq $true -and
             $data.unauthenticatedClientRejected -eq $true -and $data.removed -eq $true -and
             $data.daemonCleaned -eq $true -and $data.desktopClosed -eq $true -and
-            $data.standardUserVerified -eq $true -and
-            $data.passed -eq $true -and
+            ($Route -eq 'shortcut' -or ($data.standardUserVerified -eq $true -and $data.passed -eq $true)) -and
             @($checks | Where-Object { -not $data.stages.Contains($_) }).Count -eq 0
         )
     } catch {
@@ -37,13 +41,22 @@ function Test-OrdinaryReceipt {
     }
 }
 
+function Invoke-ShortcutFixture([bool]$Elevated) {
+    $shortcutArguments = $commonArguments + @('--report', $shortcutReport, '--windows-launch', 'shortcut')
+    if ($Elevated) { $shortcutArguments += '--elevated-diagnostics' }
+    & $python @shortcutArguments | Out-Host
+    return ($LASTEXITCODE -eq 0 -and (Test-OrdinaryReceipt $shortcutReport 'shortcut'))
+}
+
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $principal = [Security.Principal.WindowsPrincipal]::new($identity)
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     Write-Host 'Windows launcher token is unelevated.'
     & $python @arguments
-    if ($LASTEXITCODE -ne 0 -or -not (Test-OrdinaryReceipt)) {
-        throw 'The standard-user Windows fixture did not verify every required checkpoint.'
+    $directVerified = $LASTEXITCODE -eq 0 -and (Test-OrdinaryReceipt $report 'direct')
+    $shortcutVerified = Invoke-ShortcutFixture $false
+    if (-not $directVerified -or -not $shortcutVerified) {
+        throw 'The Windows direct and shortcut fixtures did not both pass.'
     }
     exit 0
 }
@@ -64,6 +77,7 @@ $nativeShell = Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powers
 $command = '"' + $nativeShell + '" -NoLogo -NoProfile -NonInteractive -EncodedCommand ' + $encoded
 & "$env:SystemRoot/System32/runas.exe" /trustlevel:0x20000 $command *> $null
 $launched = $LASTEXITCODE -eq 0
+$directVerified = $false
 if ($launched) {
     $deadline = [DateTime]::UtcNow.AddMinutes(6)
     while (-not (Test-Path -LiteralPath $exitFile)) {
@@ -71,9 +85,9 @@ if ($launched) {
         Start-Sleep -Milliseconds 300
     }
     $code = (Get-Content -LiteralPath $exitFile -Raw).Trim()
-    if ($code -ceq '0' -and (Test-OrdinaryReceipt)) {
+    if ($code -ceq '0' -and (Test-OrdinaryReceipt $report 'direct')) {
         Write-Host 'Restricted Windows desktop fixture and required witnesses verified.'
-        exit 0
+        $directVerified = $true
     }
 }
 if (Test-Path -LiteralPath $trace) {
@@ -81,11 +95,10 @@ if (Test-Path -LiteralPath $trace) {
         Where-Object { $_ -match '^Native desktop package fixture failed: [A-Za-z_]{1,80}$' } |
         Select-Object -First 1 | Write-Host
 }
-# A partial standard-user receipt belongs to its own attempt; keep it.
-# In the absence of any receipt, an elevated diagnostic may recover
-# lifecycle witnesses, but never changes the standard-user result.
-if (-not (Test-Path -LiteralPath $report)) {
-    Write-Host 'Standard-user fixture unverified; trying elevated diagnostics.'
-    & $python @arguments --elevated-diagnostics
+# The hosted Explorer route has its own installation, daemon and report.
+# The Python preflight requires that the preceding fixture left a clean profile.
+$shortcutVerified = Invoke-ShortcutFixture $true
+if (-not $directVerified -or -not $shortcutVerified) {
+    throw 'The Windows direct and shortcut fixtures did not both pass.'
 }
-throw 'The standard-user Windows fixture did not verify every required checkpoint.'
+exit 0

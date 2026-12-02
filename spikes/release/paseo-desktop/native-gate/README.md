@@ -31,17 +31,20 @@ The fixture checks the workspace marker is absent before clicking.
 It attempts package removal even if window cleanup fails and also
 verifies the daemon no longer listens on its local port.
 
-Windows requires the native x64 desktop and an unelevated fixture token.
+Windows requires a native x64 desktop and an unelevated direct launch.
 The launcher checks one installed Python 3.11+ executable and skips the
-WindowsApps alias before dispatching either token path.
-On an elevated hosted login, the launcher attempts Windows' Basic User
-restriction in the same login. The fixture independently checks the
-launcher's privilege and the installed application's token. A successful
-exit must have the corresponding source-bound fixture receipt. If the
-restricted attempt cannot provide a receipt, an elevated diagnostic may
-report the witnessed lifecycle and tokens separately. That run fails the
-standard-user requirement and the job. The test
-accepts the hosted Windows Server desktop as evidence for that image.
+WindowsApps alias. On an elevated hosted login it attempts Windows' Basic
+User restriction in the same login. The direct fixture verifies that the
+Start menu shortcut targets the installed executable, checks its bytes
+against the manifest-checked ZIP, then starts that exact executable as a
+child to inherit the restricted token. The foreground PID must match the
+child. Both the installed and portable app tokens must be unelevated.
+The separate Start menu test launches the actual shortcut through Windows
+Shell and records the token assigned by that shell. It gives the shell a
+fresh install and daemon and reports its own GUI and cleanup witnesses.
+The two source-bound receipts distinguish the direct standard-user gate
+from any elevated shell run. The test accepts the hosted Windows Server
+desktop as evidence for that image.
 Windows OCR must be available in English. The macOS fixture requires
 a logged-in GUI session with screen capture and native pointer input
 available. Missing capability fails the affected witness and the job.

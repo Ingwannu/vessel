@@ -1,6 +1,7 @@
 """Real shell dispatch, foreground-window witness and per-user installation."""
 
 from dataclasses import dataclass
+import hashlib
 import json
 import math
 import os
@@ -45,7 +46,6 @@ class Window:
 class Windows:
     def __init__(self, allow_elevated_diagnostics):
         self.allow_elevated_diagnostics = allow_elevated_diagnostics
-        self.app_elevated = set()
         import ctypes
         from ctypes import wintypes
 
@@ -90,8 +90,10 @@ class Windows:
             "System32/WindowsPowerShell/v1.0/powershell.exe"
         )
         self.distractor = None
+        self.binaries = set()
+        self.children = {}
 
-    def check_app_token(self, process):
+    def window_elevated(self, window):
         tc, types = self.ctypes, self.types
         advapi = tc.WinDLL("advapi32", use_last_error=True)
         advapi.OpenProcessToken.argtypes = [types.HANDLE, types.DWORD, tc.POINTER(types.HANDLE)]
@@ -99,17 +101,18 @@ class Windows:
             types.HANDLE, tc.c_int, tc.c_void_p, types.DWORD, tc.POINTER(types.DWORD),
         ]
         token = types.HANDLE()
-        require(advapi.OpenProcessToken(process, 8, tc.byref(token)), "windows_app_token_query")
+        process = self.open_expected_process(window, "windows_app_token_process")
         try:
+            require(advapi.OpenProcessToken(process, 8, tc.byref(token)), "windows_app_token_query")
             elevation, size = types.DWORD(), types.DWORD()
             require(advapi.GetTokenInformation(token, 20, tc.byref(elevation),
                                                tc.sizeof(elevation), tc.byref(size)),
                     "windows_app_token_read")
-            self.app_elevated.add(bool(elevation.value))
-            require(not elevation.value or self.allow_elevated_diagnostics,
-                    "windows_app_requires_unelevated_token")
+            return bool(elevation.value)
         finally:
-            self.kernel.CloseHandle(token)
+            if token:
+                self.kernel.CloseHandle(token)
+            self.kernel.CloseHandle(process)
 
     def foreground(self):
         tc, types = self.ctypes, self.types
@@ -122,13 +125,9 @@ class Windows:
         if not process:
             return None
         try:
-            length = types.DWORD(32768)
-            name = tc.create_unicode_buffer(length.value)
-            if not self.kernel.QueryFullProcessImageNameW(process, 0, name, tc.byref(length)):
+            executable = self.process_image(process)
+            if executable is None:
                 return None
-            executable = Path(name.value)
-            if executable.name.casefold() == "vessel-gpui.exe":
-                self.check_app_token(process)
         finally:
             self.kernel.CloseHandle(process)
         rect = types.RECT()
@@ -136,6 +135,24 @@ class Windows:
             return None
         return Window(pid.value, hwnd, executable,
                       (rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top))
+
+    def process_image(self, process):
+        length = self.types.DWORD(32768)
+        name = self.ctypes.create_unicode_buffer(length.value)
+        if self.kernel.QueryFullProcessImageNameW(process, 0, name, self.ctypes.byref(length)):
+            return Path(name.value)
+        return None
+
+    def open_expected_process(self, window, stage):
+        process = self.kernel.OpenProcess(4096, False, window.pid)
+        require(process, stage)
+        try:
+            image = self.process_image(process)
+            require(image is not None and image.resolve() == window.executable.resolve(), stage)
+        except (Failure, OSError):
+            self.kernel.CloseHandle(process)
+            raise
+        return process
 
     def screenshot(self, window, output):
         left, top, width, height = window.rect
@@ -202,14 +219,37 @@ class Windows:
                 and self.registry(self.protocol + r"\shell\open\command")
                 == f'"{self.exe}" "%1"')
 
+    def verify_installed_executable(self, portable):
+        # The checked installer and ZIP are created from one MSVC binary.
+        require(not self.exe.is_symlink() and not self.shortcut.is_symlink(),
+                "windows_installed_file_alias")
+        with self.exe.open("rb") as installed, portable.open("rb") as reference:
+            require(hashlib.file_digest(installed, "sha256").digest()
+                    == hashlib.file_digest(reference, "sha256").digest(), "windows_installed_binary_digest")
+        script = ("[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); "
+                  "$link=(New-Object -ComObject WScript.Shell).CreateShortcut($env:VESSEL_FIXTURE_SHORTCUT); "
+                  "@{target=$link.TargetPath; arguments=$link.Arguments} | ConvertTo-Json -Compress")
+        shortcut = json.loads(run([self.powershell, "-NoProfile", "-NonInteractive", "-Command", script],
+                                  capture=True, env={**os.environ, "VESSEL_FIXTURE_SHORTCUT": str(self.shortcut)}))
+        require(shortcut["arguments"] == "" and Path(shortcut["target"]).resolve() == self.exe.resolve(),
+                "windows_shortcut_target")
+        self.binaries.update((self.exe.resolve(), portable.resolve()))
+
     def launch(self, target=None):
         os.startfile(str(self.shortcut if target is None else target))
+
+    def launch_direct(self, executable):
+        require(executable.resolve() in self.binaries, "windows_direct_executable_unverified")
+        child = subprocess.Popen([str(executable)], shell=False, stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.children[child.pid] = child
+        return child.pid
 
     def distract(self, _scratch):
         script = ("Add-Type -AssemblyName System.Windows.Forms; "
                   "$f=New-Object Windows.Forms.Form; $f.Text='Vessel Fixture Focus'; "
                   "$f.TopMost=$false; [void]$f.ShowDialog()")
-        self.cleanup()
+        self.close_distractor()
         self.distractor = subprocess.Popen(
             [self.powershell, "-NoProfile", "-Command", script],
             creationflags=subprocess.CREATE_NO_WINDOW,
@@ -220,7 +260,11 @@ class Windows:
         owner = self.types.DWORD()
         self.user.GetWindowThreadProcessId(window.handle, self.ctypes.byref(owner))
         require(owner.value == window.pid, "windows_window_owner_changed")
-        require(self.user.PostMessageW(window.handle, 16, 0, 0), "windows_close_request")
+        process = self.open_expected_process(window, "windows_close_process_identity")
+        try:
+            require(self.user.PostMessageW(window.handle, 16, 0, 0), "windows_close_request")
+        finally:
+            self.kernel.CloseHandle(process)
 
     @staticmethod
     def alive(pid):
@@ -236,10 +280,21 @@ class Windows:
         require(uninstaller.is_file(), "windows_uninstaller_missing")
         run([uninstaller, "/S"], timeout=90)
 
-    def cleanup(self):
+    def close_distractor(self):
         if self.distractor and self.distractor.poll() is None:
             self.distractor.terminate()
             self.distractor.wait(timeout=6)
+
+    def cleanup(self):
+        try:
+            # A Popen handle refers only to the process created by this attempt,
+            # even when that process never supplied a foreground HWND.
+            for child in self.children.values():
+                if child.poll() is None:
+                    child.terminate()
+                    child.wait(timeout=6)
+        finally:
+            self.close_distractor()
 
 
 def query_windows_pid(pid):

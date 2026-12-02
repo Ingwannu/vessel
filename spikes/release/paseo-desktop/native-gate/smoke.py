@@ -123,6 +123,7 @@ class Daemon:
         self.proc = None
         self.launch_attempted = False
         self.log = scratch / "daemon-private.log"
+        self.listener_state = None
 
     def start(self):
         require(run(["git", "-C", self.checkout, "rev-parse", "HEAD"], capture=True)
@@ -186,17 +187,30 @@ class Daemon:
                         os.killpg(self.proc.pid, signal.SIGKILL)
                     self.proc.wait(timeout=10)
         require(not (self.home / "paseo.pid").exists(), "daemon_fixture_lock_remains")
-        wait_for(listener_closed, "daemon_fixture_listener_remains", 6)
+        wait_for(self.listener_closed, "daemon_fixture_listener_remains", 6)
         if self.home.is_dir() and not self.home.is_symlink():
             shutil.rmtree(self.home)
         return True
 
+    def listener_closed(self):
+        self.listener_state = listener_state()
+        return self.listener_state == "refused"
 
-def listener_closed():
+
+def listener_state():
     with socket.socket() as probe:
         probe.settimeout(0.5)
-        result = probe.connect_ex(("127.0.0.1", PORT))
-    return result in {errno.ECONNREFUSED, getattr(errno, "WSAECONNREFUSED", errno.ECONNREFUSED)}
+        try:
+            probe.connect(("127.0.0.1", PORT))
+        except ConnectionRefusedError:
+            return "refused"
+        except TimeoutError:
+            return "timeout"
+        except OSError as error:
+            if error.errno == errno.ECONNREFUSED or getattr(error, "winerror", None) == 10061:
+                return "refused"
+            return "socket_error"
+    return "listening"
 
 
 def daemon_observations(log, sdk_client_ids, launch_ms, cleanup_ms):
@@ -242,18 +256,20 @@ def normalize(value):
 
 
 class Gate:
-    def __init__(self, desktop, scratch, suite):
+    def __init__(self, desktop, scratch, suite, windows_route):
         self.desktop = desktop
         self.scratch = scratch
         self.suite = suite
+        self.windows_route = windows_route
         self.windows = []
         self.evidence = {}
         self.capabilities = {}
         self.ordinary_visual = {}
 
-    def foreground(self, executable):
+    def foreground(self, executable, expected_pid=None):
         observed = diagnosed("native_foreground_probe", self.desktop.foreground)
-        if observed is None or observed.executable.resolve() != executable.resolve():
+        if (observed is None or observed.executable.resolve() != executable.resolve()
+                or (expected_pid is not None and observed.pid != expected_pid)):
             return None
         if not any(window.pid == observed.pid for window in self.windows):
             self.windows.append(observed)
@@ -263,18 +279,31 @@ class Gate:
         return observed
 
     def launch_installed(self):
-        diagnosed("installed_os_launch", self.desktop.launch)
-        window = wait_for(lambda: self.foreground(self.desktop.exe), "installed_app_not_foreground")
+        pid = None
+        if isinstance(self.desktop, Windows) and self.windows_route == "direct":
+            pid = diagnosed("installed_windows_direct_launch", self.desktop.launch_direct, self.desktop.exe)
+        else:
+            diagnosed("installed_os_launch", self.desktop.launch)
+        window = wait_for(lambda: self.foreground(self.desktop.exe, pid), "installed_app_not_foreground")
         self.evidence["ordinary_process_launch"] = {
             "pid": window.pid, "window": window.handle,
         }
+        if isinstance(self.desktop, Windows):
+            self.verify_windows_token(window, "windowsAppElevated")
+        return window
+
+    def verify_windows_token(self, window, key):
+        elevated = diagnosed("windows_app_token_unverified", self.desktop.window_elevated, window)
+        self.capabilities[key] = elevated
+        require(not elevated or self.desktop.allow_elevated_diagnostics,
+                "windows_app_requires_unelevated_token")
 
     def observe(self, executable, marker, stage, *, click=False, absent_before_click=None,
-                fixture_server=None):
+                fixture_server=None, expected_pid=None, token_key=None):
         frame = self.scratch / "sample.png"
 
         def sample():
-            window = self.foreground(executable)
+            window = self.foreground(executable, expected_pid)
             if window is None or not window.handle:
                 return None
             if fixture_server is not None:
@@ -296,6 +325,8 @@ class Gate:
             return window, point
 
         window, point = wait_for(sample, stage)
+        if token_key is not None:
+            self.verify_windows_token(window, token_key)
         if click:
             with frame.open("rb") as png:
                 header = png.read(24)
@@ -339,21 +370,24 @@ class Gate:
             self.desktop.cleanup()
         return observed
 
-    def scenarios(self, portable, fixture):
+    def scenarios(self, portable, fixture, installed_window):
         if isinstance(self.desktop, Mac):
             require(self.capabilities.get("screenCapture") is True, "macos_screen_capture_unavailable")
         self.observe(self.desktop.exe, PROJECT_MARKER, "ordinary_authenticated_launch",
-                     fixture_server=fixture["serverId"])
+                     fixture_server=fixture["serverId"], expected_pid=installed_window.pid)
         if isinstance(self.desktop, Mac):
             require(self.capabilities.get("pointerInput") is True, "macos_pointer_input_unavailable")
         ordinary = self.observe(self.desktop.exe, PROJECT_MARKER, "ordinary_pointer_attempt",
-                                click=True, absent_before_click=WORKSPACE_MARKER)
-        selected = self.observe(self.desktop.exe, WORKSPACE_MARKER, "ordinary_project_click")
+                                click=True, absent_before_click=WORKSPACE_MARKER,
+                                expected_pid=installed_window.pid)
+        selected = self.observe(self.desktop.exe, WORKSPACE_MARKER, "ordinary_project_click",
+                                expected_pid=installed_window.pid)
         require((selected.pid, selected.handle) == (ordinary.pid, ordinary.handle), "project_click_replaced_window")
         self.close(selected)
-        if portable is not None:
-            self.desktop.launch(portable)
-            self.close(self.observe(portable, PROJECT_MARKER, "portable_authenticated_launch"))
+        if portable is not None and self.windows_route == "direct":
+            pid = diagnosed("windows_portable_direct_launch", self.desktop.launch_direct, portable)
+            self.close(self.observe(portable, PROJECT_MARKER, "portable_authenticated_launch",
+                                    expected_pid=pid, token_key="windowsPortableElevated"))
         if self.suite == "ordinary":
             return
         cold, warm = fixture["routes"]
@@ -433,7 +467,8 @@ def dispatch(args):
                 "VESSEL_GPUI_SERVER_ID", "VESSEL_GPUI_PASSWORD_FILE"):
         require(key not in os.environ, "desktop_environment_not_clean")
     desktop = Windows(args.elevated_diagnostics) if windows else Mac()
-    require(windows or not args.elevated_diagnostics, "diagnostics_requires_windows")
+    require(not args.elevated_diagnostics or (windows and args.windows_launch == "shortcut"),
+            "elevated_diagnostics_requires_shortcut")
     require(desktop.gone(), "gpui_installation_not_fresh")
     inputs = args.inputs.resolve()
     output = args.report.resolve()
@@ -446,10 +481,12 @@ def dispatch(args):
         "platform": sys.platform, "osRelease": platform.release(),
         "architecture": platform.machine(), "suite": args.suite,
     }
+    if windows:
+        receipt["windowsRoute"] = args.windows_launch
     with tempfile.TemporaryDirectory(prefix="vessel-native-desktop-") as work:
         scratch = Path(work)
         daemon = Daemon(inputs / "vessel-fork", scratch)
-        gate = Gate(desktop, scratch, args.suite)
+        gate = Gate(desktop, scratch, args.suite, args.windows_launch)
         installed = False
         passed = False
         launch_ms = None
@@ -458,7 +495,10 @@ def dispatch(args):
             portable = diagnosed("package_install", desktop.install, artifacts, scratch)
             wait_for(desktop.installed, "package_registration")
             gate.evidence["package_installed"] = {}
-            if isinstance(desktop, Mac):
+            if windows:
+                diagnosed("windows_installed_artifact_identity", desktop.verify_installed_executable, portable)
+                gate.evidence["windows_shortcut_target_verified"] = {}
+            else:
                 gate.capabilities = diagnosed("macos_permission_probe", desktop.permissions)
             diagnosed("pinned_daemon_start", daemon.start)
             try:
@@ -473,8 +513,8 @@ def dispatch(args):
             receipt["fixtureProjectListed"] = True
             receipt["fixtureServerId"] = fixture["serverId"]
             launch_ms = time.time_ns() // 1_000_000
-            gate.launch_installed()
-            gate.scenarios(portable, fixture)
+            installed_window = gate.launch_installed()
+            gate.scenarios(portable, fixture, installed_window)
             passed = True
         except Failure as error:
             receipt["failure"] = str(error)
@@ -487,25 +527,26 @@ def dispatch(args):
                 receipt["stages"] = gate.evidence
                 receipt["capabilities"] = gate.capabilities
                 receipt["ordinaryVisual"] = gate.ordinary_visual
+                receipt["listenerState"] = daemon.listener_state
                 if launch_ms is not None:
                     receipt["daemonObservation"] = daemon_observations(
                         daemon.log, fixture["sdkClientIds"], launch_ms, cleanup_ms)
+                receipt["lifecyclePassed"] = (passed and receipt.get("removed") is True
+                                              and receipt.get("daemonCleaned") is True
+                                              and receipt.get("desktopClosed") is True)
                 if windows:
                     receipt["capabilities"]["windowsFixtureElevated"] = desktop.fixture_elevated
-                    if desktop.app_elevated:
-                        receipt["capabilities"]["windowsAppElevated"] = True in desktop.app_elevated
                     receipt["standardUserVerified"] = (
-                        not args.elevated_diagnostics and not desktop.fixture_elevated
-                        and desktop.app_elevated == {False} and passed
+                        args.windows_launch == "direct" and not desktop.fixture_elevated
+                        and gate.capabilities.get("windowsAppElevated") is False
+                        and gate.capabilities.get("windowsPortableElevated") is False
+                        and receipt["lifecyclePassed"]
                     )
-                receipt["passed"] = (passed and receipt.get("removed") is True
-                                     and receipt.get("daemonCleaned") is True
-                                     and receipt.get("desktopClosed") is True
+                receipt["passed"] = (receipt["lifecyclePassed"]
                                      and (not windows or receipt["standardUserVerified"]))
                 output.write_text(json.dumps(receipt, indent=2) + "\n", encoding="ascii")
-    if args.elevated_diagnostics:
-        raise Failure("windows_standard_user_unverified_elevated_diagnostics")
-    require(receipt["passed"], "package_evidence_incomplete")
+    result = "lifecyclePassed" if windows and args.windows_launch == "shortcut" else "passed"
+    require(receipt[result], "package_evidence_incomplete")
     print("Native desktop package fixture passed.")
 
 
@@ -516,6 +557,7 @@ def main():
     parser.add_argument("--commit", required=True)
     parser.add_argument("--manifest-sha256", required=True)
     parser.add_argument("--suite", choices=["ordinary", "full"], default="full")
+    parser.add_argument("--windows-launch", choices=["direct", "shortcut"], default="direct")
     parser.add_argument("--elevated-diagnostics", action="store_true")
     args = parser.parse_args()
     try:

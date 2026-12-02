@@ -20,6 +20,7 @@ WITNESSES = {
 
 def main():
     path = Path(sys.argv[1])
+    route = sys.argv[2] if len(sys.argv) > 2 else None
     if not path.is_file():
         report = {}
     else:
@@ -27,9 +28,15 @@ def main():
             report = json.loads(stream.read(16_385))
         if not isinstance(report, dict):
             report = {}
+    if route is not None and report.get("windowsRoute") != route:
+        report = {}
     stages = report.get("stages", {})
-    lines = ["## Installed Vessel GPUI", "", "| Witness | Status |", "| --- | --- |"]
+    title = {"direct": "Windows direct installed launch",
+             "shortcut": "Windows Start menu shortcut"}.get(route, "Installed Vessel GPUI")
+    lines = [f"## {title}", "", "| Witness | Status |", "| --- | --- |"]
     for key, title in WITNESSES.items():
+        if route == "shortcut" and key == "portable_authenticated_launch":
+            continue
         seen = stages.get(key)
         result = "Passed" if isinstance(seen, dict) else "Unverified"
         lines.append(f"| {title} | {result} |")
@@ -59,19 +66,26 @@ def main():
                        ("daemonCleaned", "Daemon exited and released its listener")):
         status = "Passed" if report.get(key) is True else "Unverified or failed"
         lines.append(f"| {title} | {status} |")
+    listener = report.get("listenerState")
+    if listener in ("refused", "listening", "timeout", "socket_error"):
+        lines.append(f"| Listener probe at cleanup | `{listener}` |")
     capabilities = report.get("capabilities", {})
     for key, title in (("screenCapture", "macOS screen capture"), ("pointerInput", "macOS native pointer input")):
         if key in capabilities:
             status = "Available" if capabilities[key] is True else "Unavailable"
             lines.append(f"| {title} | {status} |")
-    if report.get("platform") == "win32":
+    if route in ("direct", "shortcut"):
+        bound = "Passed" if "windows_shortcut_target_verified" in stages else "Unverified"
+        lines.append(f"| Start menu target matches the manifest-verified installed executable | {bound} |")
         for key, title in (("windowsFixtureElevated", "Windows fixture token"),
-                           ("windowsAppElevated", "Windows package token")):
+                           ("windowsAppElevated", "Windows package token"),
+                           ("windowsPortableElevated", "Windows portable executable token")):
             if key in capabilities:
                 status = "Elevated" if capabilities[key] is True else "Unelevated"
                 lines.append(f"| {title} | {status} |")
-        standard = "Passed" if report.get("standardUserVerified") is True else "Unverified or failed"
-        lines.append(f"| Standard-user Windows verification | {standard} |")
+        if route == "direct":
+            standard = "Passed" if report.get("standardUserVerified") is True else "Unverified or failed"
+            lines.append(f"| Standard-user Windows verification | {standard} |")
     for key, title in (("failure", "Failed checkpoint"), ("launchFailure", "Failed launch checkpoint"),
                        ("desktopClosedFailure", "Desktop cleanup failure"),
                        ("removedFailure", "Package removal failure"),
