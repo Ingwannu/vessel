@@ -92,6 +92,7 @@ jobs:
           manifest=$(shasum -a 256 "$GITHUB_WORKSPACE/vessel-desktop/packages/SHA256SUMS" | cut -d ' ' -f 1)
           echo "manifest_sha256=$manifest" >> "$GITHUB_OUTPUT"
       - name: Install, click and remove the macOS bundle
+        id: installed_macos
         if: runner.os == 'macOS'
         env:
           VESSEL_EXPECTED_MANIFEST: ${{ steps.package_macos.outputs.manifest_sha256 }}
@@ -103,8 +104,60 @@ jobs:
             python3 -B spikes/release/paseo-desktop/native-gate/smoke.py \
               --inputs "$inputs" --report "$inputs/receipt.json" --commit "$GITHUB_SHA" \
               --manifest-sha256 "$VESSEL_EXPECTED_MANIFEST" --suite full --macos-region-comparison
+      - name: Build the separately verified macOS Metal diagnostic
+        id: macos_shadow_package
+        if: ${{ failure() && runner.os == 'macOS' && steps.installed_macos.outcome == 'failure' }}
+        env:
+          VESSEL_ORDINARY_MANIFEST: ${{ steps.package_macos.outputs.manifest_sha256 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          inputs="$GITHUB_WORKSPACE/vessel-desktop"
+          diagnostics=spikes/release/paseo-desktop/native-gate/macos_shadow.py
+          if ! python3 -B "$diagnostics" eligible --inputs "$inputs" --commit "$GITHUB_SHA" \
+              --ordinary-manifest "$VESSEL_ORDINARY_MANIFEST"; then
+            echo 'The ordinary receipt did not admit a Metal diagnostic bundle.'
+            exit 0
+          fi
+          archive=''
+          for candidate in "${CARGO_HOME:-$HOME/.cargo}"/registry/cache/*/gpui-pre-apple-0.3.10.crate; do
+            if [[ -f "$candidate" && ! -L "$candidate" ]] &&
+                [[ "$(shasum -a 256 < "$candidate" | cut -d ' ' -f 1)" == e97cd068d8134b4e073321b946491760aa1e4511e486084a92e73b9174bff78a ]]; then
+              archive="$candidate"
+              break
+            fi
+          done
+          if [[ -z "$archive" ]]; then
+            echo 'The pinned Apple renderer archive was unavailable in the ordinary Cargo cache.'
+            exit 1
+          fi
+          output="$RUNNER_TEMP/vessel-metal-diagnostic"
+          if ! spikes/release/paseo-desktop/build-macos-metal-diagnostic.sh \
+              "$inputs/packages" "$output" "$archive" "$VESSEL_ORDINARY_MANIFEST" \
+              >"$RUNNER_TEMP/vessel-metal-diagnostic-build.log" 2>&1; then
+            echo 'The private Metal diagnostic package build failed.'
+            exit 1
+          fi
+          manifest=$(shasum -a 256 < "$output/SHA256SUMS" | cut -d ' ' -f 1)
+          echo "manifest_sha256=$manifest" >> "$GITHUB_OUTPUT"
+      - name: Observe the verified macOS Metal diagnostic bundle
+        if: ${{ always() && runner.os == 'macOS' && steps.macos_shadow_package.outputs.manifest_sha256 != '' }}
+        env:
+          VESSEL_ORDINARY_MANIFEST: ${{ steps.package_macos.outputs.manifest_sha256 }}
+          VESSEL_SHADOW_MANIFEST: ${{ steps.macos_shadow_package.outputs.manifest_sha256 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          VESSEL_MACOS_VISUAL="$RUNNER_TEMP/vessel-macos-visual" \
+            python3 -B spikes/release/paseo-desktop/native-gate/macos_shadow.py observe \
+              --inputs "$GITHUB_WORKSPACE/vessel-desktop" --commit "$GITHUB_SHA" \
+              --ordinary-manifest "$VESSEL_ORDINARY_MANIFEST" \
+              --shadow-packages "$RUNNER_TEMP/vessel-metal-diagnostic" --shadow-manifest "$VESSEL_SHADOW_MANIFEST"
       - name: Summarize reviewed results
         if: always()
+        env:
+          VESSEL_SHADOW_MANIFEST: ${{ steps.macos_shadow_package.outputs.manifest_sha256 }}
         shell: bash
         run: |
           summary=spikes/release/paseo-desktop/native-gate/summary.py

@@ -14,7 +14,7 @@ import subprocess
 import sys
 import zipfile
 
-from macos_frame_log import FRAME_DIAGNOSTICS_ENV, RENDER_ERRORS_ENV
+from macos_frame_log import FRAME_DIAGNOSTICS_ENV, METAL_DIAGNOSTICS_ENV, RENDER_ERRORS_ENV
 
 HERE = Path(__file__).resolve().parent
 WINDOWS_OCR_FAILURES = frozenset({"windows_ocr_helper_timeout", "windows_ocr_helper_failed",
@@ -504,12 +504,15 @@ class Mac:
     def launch(self, target=None):
         run(["open", self.app if target is None else target], timeout=8)
 
-    def launch_frame_diagnostic(self, log):
+    def launch_frame_diagnostic(self, log, shadow=False):
         log.touch(mode=0o600, exist_ok=False)
-        run(["open", "-n", "--env", f"{FRAME_DIAGNOSTICS_ENV}=1",
-             "--env", f"{RENDER_ERRORS_ENV}=1",
-             "--env", "RUST_LOG=off,vessel_gpui_macos_frame=info,vessel_gpui_macos_render_error=info",
-             "--stderr", log, "--stdout", os.devnull, self.app], timeout=8)
+        command = ["open", "-n", "--env", f"{FRAME_DIAGNOSTICS_ENV}=1", "--env", f"{RENDER_ERRORS_ENV}=1"]
+        filters = "off,vessel_gpui_macos_frame=info,vessel_gpui_macos_render_error=info"
+        if shadow:
+            command.extend(("--env", f"{METAL_DIAGNOSTICS_ENV}=1"))
+            filters += ",vessel_gpui_macos_metal=info"
+        command.extend(("--env", f"RUST_LOG={filters}", "--stderr", log, "--stdout", os.devnull, self.app))
+        run(command, timeout=8)
 
     @staticmethod
     def distract(scratch):

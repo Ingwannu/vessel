@@ -8,7 +8,8 @@ import re
 import sys
 
 from desktop import WINDOWS_OCR_FAILURES
-from macos_frame_log import FRAME_RECEIPT, FRAME_STAGES, RENDER_ERROR_CATEGORIES
+from macos_frame_log import (FRAME_RECEIPT, FRAME_STAGES, METAL_COHORTS, METAL_STAGES, RENDER_ERROR_CATEGORIES,
+                             SHADOW_PROVENANCE, SHADOW_RECEIPT)
 from macos_metal_reference import FAILURES as METAL_REFERENCE_FAILURES, PHASE_FLAGS, PHASES, SETUP_FLAGS
 
 WITNESSES = {
@@ -103,9 +104,12 @@ def macos_visual_summary(capabilities):
     return details
 
 
-def macos_frame_summary(path, ordinary_receipt):
+def read_bound_diagnostic(path, filename, ordinary_receipt):
+    receipt = path.with_name(filename)
+    if not receipt.is_file() or receipt.is_symlink():
+        return None
     try:
-        with path.with_name(FRAME_RECEIPT).open("rb") as stream:
+        with receipt.open("rb") as stream:
             content = stream.read(16_385)
         if len(content) > 16_384:
             return None
@@ -115,16 +119,53 @@ def macos_frame_summary(path, ordinary_receipt):
     if (not isinstance(diagnostic, dict)
             or diagnostic.get("ordinaryReceiptSha256") != hashlib.sha256(ordinary_receipt).hexdigest()):
         return None
+    return diagnostic
+
+
+def bounded_renderer(diagnostic):
+    renderer = diagnostic.get("rendererErrors", {})
+    categories = renderer.get("categories", {})
+    return {"bridgeReady": renderer.get("bridgeReady") is True,
+            "categories": {key: categories.get(key) is True for key in RENDER_ERROR_CATEGORIES}}
+
+
+def macos_frame_summary(path, ordinary_receipt):
+    diagnostic = read_bound_diagnostic(path, FRAME_RECEIPT, ordinary_receipt)
+    if diagnostic is None:
+        return None
     stages = diagnostic.get("stages")
     if not isinstance(stages, dict):
         return None
-    renderer = diagnostic.get("rendererErrors", {})
-    categories = renderer.get("categories", {})
     return {
         "stages": {key: stages.get(key) is True for key in FRAME_STAGES},
-        "rendererErrors": {"bridgeReady": renderer.get("bridgeReady") is True,
-                           "categories": {key: categories.get(key) is True for key in RENDER_ERROR_CATEGORIES}},
+        "rendererErrors": bounded_renderer(diagnostic),
     }
+
+
+def macos_shadow_summary(path, ordinary_receipt, ordinary, expected_shadow):
+    if not re.fullmatch(r"[a-f0-9]{64}", expected_shadow or ""):
+        return None
+    diagnostic = read_bound_diagnostic(path, SHADOW_RECEIPT, ordinary_receipt)
+    if diagnostic is None:
+        return None
+    metadata = diagnostic.get("metadata", {})
+    ordinary_manifest = ordinary.get("manifestSha256")
+    if (diagnostic.get("sourceCommit") != ordinary.get("artifactCommit")
+            or diagnostic.get("shadowManifestSha256") != expected_shadow or expected_shadow == ordinary_manifest
+            or metadata.get("ordinary_manifest_sha256") != ordinary_manifest
+            or any(metadata.get(key) != value for key, value in SHADOW_PROVENANCE.items())):
+        return None
+    frames = diagnostic.get("metalStages", {})
+    cpu = diagnostic.get("frameStages", {})
+    cleanup = diagnostic.get("cleanup", {})
+    return {"ordinaryManifestSha256": ordinary_manifest, "shadowManifestSha256": expected_shadow,
+            "appleRegistrySha256": SHADOW_PROVENANCE["apple_registry_sha256"],
+            "appleOverlaySha256": SHADOW_PROVENANCE["apple_overlay_sha256"],
+            "cpuFrameStages": {key: cpu.get(key) is True for key in FRAME_STAGES},
+            "rendererErrors": bounded_renderer(diagnostic),
+            "metalStages": {frame: {key: frames.get(frame, {}).get(key) is True for key in METAL_STAGES}
+                            for frame in METAL_COHORTS},
+            "cleanup": {key: cleanup.get(key) is True for key in ("desktopClosed", "removed", "daemonCleaned")}}
 
 
 def main():
@@ -243,6 +284,10 @@ def main():
                           json.dumps(frame_stages["stages"]), "```",
                           "", "### macOS opt-in renderer errors", "", "```json",
                           json.dumps(frame_stages["rendererErrors"], sort_keys=True), "```"])
+        shadow = macos_shadow_summary(path, ordinary_receipt, report, os.environ.get("VESSEL_SHADOW_MANIFEST"))
+        if shadow is not None:
+            lines.extend(["", "### macOS separate Metal diagnostic bundle", "", "```json",
+                          json.dumps(shadow, sort_keys=True), "```"])
     if report.get("suite") == "ordinary":
         lines.extend(["", "This route verifies ordinary launch. The OS-handler route exercises cold and warm links."])
     for key, label in (("artifactCommit", "Desktop source"), ("daemonCommit", "Daemon source"),

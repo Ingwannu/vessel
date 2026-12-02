@@ -20,7 +20,8 @@ import tempfile
 import time
 
 from desktop import Failure, HERE, Mac, WINDOWS_OCR_FAILURES, Window, Windows, require, run
-from macos_frame_log import FRAME_DIAGNOSTICS_ENV, FRAME_RECEIPT, FRAME_STAGES, RENDER_ERRORS_ENV, collect_log
+from macos_frame_log import (FRAME_DIAGNOSTICS_ENV, FRAME_RECEIPT, FRAME_STAGES, METAL_DIAGNOSTICS_ENV,
+                             RENDER_ERRORS_ENV, collect_log)
 from macos_metal_reference import FAILURES as METAL_REFERENCE_FAILURES, PHASES, PHASE_FLAGS, SETUP_FLAGS, read_state
 
 PIN = "7d74ecb74dc4502b90ad11a9c3a97d4ab9db2302"
@@ -53,7 +54,7 @@ def wait_for(probe, failure, seconds=35):
     raise Failure(failure)
 
 
-def select_artifacts(packages, commit, manifest_digest, windows):
+def select_artifacts(packages, commit, manifest_digest, windows, *, expected_metadata=None):
     checksum_file = packages / "SHA256SUMS"
     require(checksum_file.is_file() and not checksum_file.is_symlink(),
             "artifact_checksum_manifest_missing")
@@ -61,11 +62,17 @@ def select_artifacts(packages, commit, manifest_digest, windows):
     require(hashlib.sha256(manifest).hexdigest() == manifest_digest,
             "artifact_checksum_manifest_mismatch")
     metadata = {}
-    for line in (packages / "build.txt").read_text(encoding="ascii").splitlines():
+    metadata_file = packages / "build.txt"
+    require(metadata_file.is_file() and not metadata_file.is_symlink(), "artifact_file_missing")
+    for line in metadata_file.read_text(encoding="ascii").splitlines():
         key, value = line.split("=", 1)
         require(key not in metadata, "artifact_metadata_duplicate")
         metadata[key] = value
     require(metadata.get("source_commit") == commit, "artifact_commit_mismatch")
+    if expected_metadata is None:
+        require("variant" not in metadata, "artifact_diagnostic_variant")
+    else:
+        require(metadata == {"source_commit": commit, **expected_metadata}, "artifact_diagnostic_provenance")
     label = metadata.get("build_label", "")
     require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?", label),
             "artifact_label")
@@ -707,7 +714,7 @@ def macos_frame_probe_needed(receipt):
             and macos_project_missing_in_both(receipt.get("capabilities", {}).get("appRegionComparison", {})))
 
 
-def exercise_macos_frames(desktop, inputs, artifacts, observations, renderer_errors, cleanup):
+def exercise_macos_frames(desktop, inputs, artifacts, observations, renderer_errors, cleanup, metal_stages=None):
     # The ordinary receipt is already complete. Start a new fixture so its
     # app requests, credentials and teardown belong to this diagnostic only.
     require(desktop.gone() and desktop.running_application() is None, "macos_frame_profile_not_fresh")
@@ -723,14 +730,16 @@ def exercise_macos_frames(desktop, inputs, artifacts, observations, renderer_err
             daemon.start()
             daemon.seed(scratch)
             launch_attempted = True
-            desktop.launch_frame_diagnostic(log)
+            desktop.launch_frame_diagnostic(log, shadow=metal_stages is not None)
             app = wait_for(desktop.running_application, "macos_frame_process_unverified", 10)
             gate.windows.append(app)
             stages_complete_at = None
 
             def collect():
                 nonlocal stages_complete_at
-                collect_log(log, observations, renderer_errors)
+                collect_log(log, observations, renderer_errors, metal_stages)
+                if metal_stages is not None:
+                    return all("presented" in frames for frames in metal_stages.values())
                 if len(observations) != len(FRAME_STAGES):
                     return False
                 # GPUI's frame callback can precede renderer submission.
@@ -751,7 +760,7 @@ def exercise_macos_frames(desktop, inputs, artifacts, observations, renderer_err
                     finalize_fixture(gate, desktop, daemon, True, cleanup)
                 finally:
                     if launch_attempted and log.is_file():
-                        collect_log(log, observations, renderer_errors)
+                        collect_log(log, observations, renderer_errors, metal_stages)
 
 
 def write_macos_frame_report(desktop, inputs, artifacts, ordinary_output):
@@ -782,7 +791,7 @@ def dispatch(args):
                 "VESSEL_GPUI_SERVER_ID", "VESSEL_GPUI_PASSWORD_FILE"):
         require(key not in os.environ, "desktop_environment_not_clean")
     if not windows:
-        require(FRAME_DIAGNOSTICS_ENV not in os.environ and RENDER_ERRORS_ENV not in os.environ,
+        require(all(key not in os.environ for key in (FRAME_DIAGNOSTICS_ENV, RENDER_ERRORS_ENV, METAL_DIAGNOSTICS_ENV)),
                 "macos_ordinary_frame_diagnostics_enabled")
     require(not args.elevated_diagnostics or (windows and args.windows_launch == "shortcut"),
             "elevated_diagnostics_requires_shortcut")

@@ -107,6 +107,15 @@ and supplies seven fixed frame booleans in a separate report. It also
 records the renderer bridge readiness flag and allowlisted error categories.
 The ordinary visual and pointer witnesses determine the job result.
 
+On that failure path, once both ordinary processes and their fixtures have
+cleaned up, the macOS job can build a separate Metal diagnostic bundle from
+the cached, SHA-pinned Apple renderer and the pinned overlay. Admission
+checks the new manifest, app source and build label, ordinary manifest,
+and both overlay inputs before the fixture launches a fresh process. Its
+receipt binds those values to the ordinary receipt digest and retains the
+fixed initial and project renderer stages. The job keeps the ordinary
+package and receipt as the source of its click and URI verdicts.
+
 The URI-enabled preview runs the full suite through macOS Launch Services
 and the Windows Start menu. After the project click, each OS opens a cold
 agent link and a second link with the app already running. The second
