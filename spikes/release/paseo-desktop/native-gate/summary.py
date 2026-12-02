@@ -9,6 +9,7 @@ import sys
 
 from desktop import WINDOWS_OCR_FAILURES
 from macos_frame_log import FRAME_RECEIPT, FRAME_STAGES, RENDER_ERROR_CATEGORIES
+from macos_metal_reference import FAILURES as METAL_REFERENCE_FAILURES, PHASE_FLAGS, PHASES, SETUP_FLAGS
 
 WITNESSES = {
     "package_installed": "Package installed and registration verified",
@@ -33,6 +34,25 @@ def bounded_frame(sample):
         return {}
     return {key: value for key, limit in FRAME_LIMITS.items()
             if type(value := sample.get(key)) is int and 0 <= value <= limit}
+
+
+def bounded_metal_reference(sample):
+    phases = sample.get("phases", {})
+    result = {key: sample.get(key) is True for key in (*SETUP_FLAGS, "alternatingCaptured")}
+    result["phases"] = {}
+    for phase, _color in PHASES:
+        actual = phases.get(phase)
+        if not isinstance(actual, dict):
+            continue
+        observed = {key: actual.get(key) is True for key in PHASE_FLAGS}
+        if actual.get("capturedColor") in ("red", "blue", "other"):
+            observed["capturedColor"] = actual["capturedColor"]
+        if actual.get("failure") in METAL_REFERENCE_FAILURES:
+            observed["failure"] = actual["failure"]
+        result["phases"][phase] = observed
+    if sample.get("failure") in METAL_REFERENCE_FAILURES:
+        result["failure"] = sample["failure"]
+    return result
 
 
 def macos_visual_summary(capabilities):
@@ -73,6 +93,9 @@ def macos_visual_summary(capabilities):
         cleanup = reference.get("cleanupFailure")
         if cleanup in ("macos_reference_cleanup", "macos_reference_process_close", "macos_window_owner_changed"):
             details["captureReference"]["cleanupFailure"] = cleanup
+    metal_reference = capabilities.get("metalReference")
+    if isinstance(metal_reference, dict):
+        details["metalReference"] = bounded_metal_reference(metal_reference)
     for key, expected in (("hardwareFailure", "macos_hardware_probe"),
                           ("appFrameFailure", "macos_app_frame_sample")):
         if capabilities.get(key) == expected:
@@ -172,6 +195,10 @@ def main():
     if "captureReference" in visual_details:
         status = "Observed" if visual_details["captureReference"]["recognizedControls"] else "Unverified"
         lines.append(f"| Same-login AppKit reference controls recognized | {status} |")
+    if "metalReference" in visual_details:
+        metal = visual_details["metalReference"]
+        observed = "Observed" if metal["alternatingCaptured"] else "Unverified"
+        lines.append(f"| Same-display CAMetalLayer red-blue-red captured | {observed} |")
     if "appRegionComparison" in visual_details:
         region = visual_details["appRegionComparison"]
         match = "Passed" if region["sameForeground"] else "Unverified"

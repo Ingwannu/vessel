@@ -2,6 +2,7 @@ import AppKit
 import CoreGraphics
 import Foundation
 import Metal
+import QuartzCore
 import Vision
 
 enum FixtureError: Error { case unavailable, invalidCommand }
@@ -41,6 +42,114 @@ func samplePixels(_ bitmap: CGImage) throws -> [String: Int] {
     }
 }
 
+final class MetalPatchView: NSView {
+    override func makeBackingLayer() -> CALayer { CAMetalLayer() }
+}
+
+@MainActor
+final class MetalReference {
+    let view = MetalPatchView(frame: NSRect(x: 300, y: 24, width: 224, height: 104))
+    private let directory: URL
+    private let device = MTLCreateSystemDefaultDevice()
+    private var queue: MTLCommandQueue?
+    private let phases = [("red_first", true), ("blue", false), ("red_second", true)]
+    private var nextPhase = 0
+    private var reports = [String: [String: Any]]()
+
+    init(directory: URL) {
+        self.directory = directory
+        view.wantsLayer = true
+    }
+
+    func start() {
+        let layer = view.layer as? CAMetalLayer
+        queue = device?.makeCommandQueue()
+        var setup: [String: Any] = ["device": device != nil, "layer": layer != nil, "queue": queue != nil]
+        if let window = view.window, let screen = window.screen,
+           (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+               == CGMainDisplayID() {
+            let rect = window.convertToScreen(view.convert(view.bounds, to: nil))
+            let screenBounds = CGDisplayBounds(CGMainDisplayID())
+            let y = screenBounds.minY + screen.frame.maxY - rect.midY
+            setup["sameMainDisplay"] = true
+            setup["displayId"] = CGMainDisplayID()
+            setup["samplePoints"] = [0.25, 0.5, 0.75].map { fraction in
+                [Double(screenBounds.minX + rect.minX - screen.frame.minX) + fraction * Double(rect.width), Double(y)]
+            }
+            layer?.contentsScale = window.backingScaleFactor
+            layer?.drawableSize = CGSize(width: view.bounds.width * window.backingScaleFactor,
+                                         height: view.bounds.height * window.backingScaleFactor)
+        }
+        write(setup, name: "setup.json")
+        guard setup["sameMainDisplay"] as? Bool == true, let layer, let device, queue != nil else { return }
+        layer.device = device
+        layer.pixelFormat = .bgra8Unorm
+        layer.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
+        layer.isOpaque = true
+        layer.allowsNextDrawableTimeout = true
+        _ = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] timer in
+            DispatchQueue.main.async {
+                guard let self, self.nextPhase < self.phases.count else { timer.invalidate(); return }
+                let (phase, red) = self.phases[self.nextPhase]
+                let request = self.directory.appendingPathComponent("\(phase).request")
+                guard FileManager.default.fileExists(atPath: request.path) else { return }
+                self.nextPhase += 1
+                self.render(layer: layer, phase: phase, red: red)
+            }
+        }
+    }
+
+    private func render(layer: CAMetalLayer, phase: String, red: Bool) {
+        record(["requested": true], phase: phase)
+        guard let drawable = layer.nextDrawable() else {
+            record(["failure": "drawable_unavailable"], phase: phase)
+            return
+        }
+        record(["drawableAcquired": true], phase: phase)
+        guard let command = queue?.makeCommandBuffer() else {
+            record(["failure": "command_unavailable"], phase: phase)
+            return
+        }
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = drawable.texture
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].storeAction = .store
+        pass.colorAttachments[0].clearColor = red ? MTLClearColorMake(1, 0, 0, 1) : MTLClearColorMake(0, 0, 1, 1)
+        guard let encoder = command.makeRenderCommandEncoder(descriptor: pass) else {
+            record(["failure": "encoder_unavailable"], phase: phase)
+            return
+        }
+        encoder.endEncoding()
+        drawable.addPresentedHandler { [weak self] shown in
+            let presented = shown.presentedTime > 0
+            DispatchQueue.main.async {
+                self?.record(["presentCallback": true, "drawablePresented": presented], phase: phase)
+            }
+        }
+        command.addCompletedHandler { [weak self] finished in
+            let completed = finished.status == .completed
+            DispatchQueue.main.async {
+                var fields: [String: Any] = ["commandCompleted": completed]
+                if !completed { fields["failure"] = "command_failed" }
+                self?.record(fields, phase: phase)
+            }
+        }
+        command.present(drawable)
+        command.commit()
+        record(["commandCommitted": true], phase: phase)
+    }
+
+    private func record(_ fields: [String: Any], phase: String) {
+        reports[phase, default: [:]].merge(fields) { _, next in next }
+        write(reports[phase] ?? [:], name: "\(phase).json")
+    }
+
+    private func write(_ fields: [String: Any], name: String) {
+        guard let bytes = try? JSONSerialization.data(withJSONObject: fields) else { return }
+        try? bytes.write(to: directory.appendingPathComponent(name), options: .atomic)
+    }
+}
+
 let arguments = Array(CommandLine.arguments.dropFirst())
 switch arguments.first {
 case "permissions":
@@ -51,7 +160,7 @@ case "main-display":
     let display = CGMainDisplayID()
     let bounds = CGDisplayBounds(display)
     let coordinates = [Double(bounds.minX), Double(bounds.minY), Double(bounds.width), Double(bounds.height),
-                       Double(CGDisplayPixelsWide(display)), Double(CGDisplayPixelsHigh(display))]
+                       Double(CGDisplayPixelsWide(display)), Double(CGDisplayPixelsHigh(display)), Double(display)]
     FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: coordinates))
 case "hardware":
     let device = MTLCreateSystemDefaultDevice()
@@ -64,7 +173,7 @@ case "hardware":
     FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: result))
 case "reference":
     // This native control isolates window capture and Vision from GPUI/Metal.
-    guard arguments.count == 2 else { throw FixtureError.invalidCommand }
+    guard arguments.count == 2 || arguments.count == 3 else { throw FixtureError.invalidCommand }
     let pidFile = URL(fileURLWithPath: arguments[1])
     let pid = ProcessInfo.processInfo.processIdentifier
     try Data(String(pid).utf8).write(to: pidFile, options: .atomic)
@@ -85,15 +194,18 @@ case "reference":
     let control = NSButton(title: "Reference Button", target: nil, action: nil)
     control.frame = NSRect(x: 24, y: 56, width: 200, height: 50)
     content.addSubview(control)
+    let metal = arguments.count == 3 ? MetalReference(directory: URL(fileURLWithPath: arguments[2])) : nil
+    if let metal { content.addSubview(metal.view) }
     window.contentView = content
     window.center()
     DispatchQueue.main.async {
         window.makeKeyAndOrderFront(nil)
         app.activate()
+        metal?.start()
     }
     // Keep the isolated control bounded even if its driver cannot discover it.
-    DispatchQueue.main.asyncAfter(deadline: .now() + 25) { app.terminate(nil) }
-    app.run()
+    DispatchQueue.main.asyncAfter(deadline: .now() + (metal == nil ? 25.0 : 55.0)) { app.terminate(nil) }
+    withExtendedLifetime(metal) { app.run() }
 case "foreground", "window", "application":
     let process: NSRunningApplication?
     if arguments.first == "window" {
@@ -157,6 +269,20 @@ case "frame":
     guard arguments.count == 2 else { throw FixtureError.invalidCommand }
     let sample = try samplePixels(captureBitmap(arguments[1]))
     FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: sample))
+case "sample-colors":
+    guard arguments.count == 8,
+          let bitmap = NSBitmapImageRep(data: try Data(contentsOf: URL(fileURLWithPath: arguments[1])))
+    else { throw FixtureError.invalidCommand }
+    let colors = try stride(from: 2, to: arguments.count, by: 2).map { offset in
+        guard let x = Int(arguments[offset]), let y = Int(arguments[offset + 1]),
+              x >= 0, y >= 0, x < bitmap.pixelsWide, y < bitmap.pixelsHigh,
+              let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)
+        else { throw FixtureError.invalidCommand }
+        if color.redComponent >= 0.75 && color.greenComponent <= 0.25 && color.blueComponent <= 0.25 { return "red" }
+        if color.blueComponent >= 0.75 && color.greenComponent <= 0.25 && color.redComponent <= 0.25 { return "blue" }
+        return "other"
+    }
+    FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: colors))
 default:
     throw FixtureError.invalidCommand
 }

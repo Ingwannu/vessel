@@ -79,6 +79,16 @@ diagnostic records the reference process, owned window, foreground status
 and capture independently. This preserves window evidence when another app
 holds focus. A visible reference does not credit any GPUI action.
 
+When both GPUI captures miss the project and cleanup succeeds, the same
+AppKit reference also clears a native CAMetalLayer drawable red, blue,
+then red and submits each drawable to Metal. The reference and GPUI
+capture must use the same display. The driver checks three interior
+points in two consecutive foreground region captures per color. The
+summary reports successful GPU completion, a drawable callback with a
+positive presentation time, and actual stable captured colors separately.
+This locates the gap beyond AppKit or within GPUI without changing any
+GPUI click or URI result.
+
 The hosted macOS fixture can compare a window-only image with the same
 foreground window's rectangle on the main display after a stable window
 fails to show the project. Each capture checks the exact executable, PID,

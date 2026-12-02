@@ -21,6 +21,7 @@ import time
 
 from desktop import Failure, HERE, Mac, WINDOWS_OCR_FAILURES, Window, Windows, require, run
 from macos_frame_log import FRAME_DIAGNOSTICS_ENV, FRAME_RECEIPT, FRAME_STAGES, RENDER_ERRORS_ENV, collect_log
+from macos_metal_reference import FAILURES as METAL_REFERENCE_FAILURES, PHASES, PHASE_FLAGS, SETUP_FLAGS, read_state
 
 PIN = "7d74ecb74dc4502b90ad11a9c3a97d4ab9db2302"
 PORT = 7767
@@ -395,8 +396,10 @@ class Gate:
             for key, capture in (("window", self.desktop.screenshot), ("screen", self.desktop.screenshot_region)):
                 frame = self.scratch / f"comparison-{key}.png"
                 require(self.desktop.foreground() == window, "macos_region_window_changed")
-                capture(window, frame)
+                display = capture(window, frame)
                 require(self.desktop.foreground() == window, "macos_region_window_changed")
+                if key == "screen":
+                    comparison["displayId"] = display
                 # Record each stable sample independently so an unavailable
                 # second capture cannot erase evidence from the first.
                 observed = {"frame": self.desktop.frame_sample(window, frame)}
@@ -431,7 +434,7 @@ class Gate:
                 visual["lastConnectionLabel"] = status
                 break
 
-    def macos_diagnostics(self):
+    def macos_diagnostics(self, cleanup_ok=False):
         try:
             self.capabilities.update(diagnosed("macos_hardware_probe", self.desktop.hardware))
         except Failure as error:
@@ -442,16 +445,21 @@ class Gate:
                                                            *self.ordinary_sample)
             except Failure as error:
                 self.capabilities["appFrameFailure"] = str(error)
-        if self.capabilities.get("screenCapture") is True and not self.ordinary_visual.get("recognizedText"):
+        metal = cleanup_ok and macos_project_missing_in_both(self.capabilities.get("appRegionComparison", {}))
+        if self.capabilities.get("screenCapture") is True and (metal or not self.ordinary_visual.get("recognizedText")):
             reference = {}
             self.capabilities["captureReference"] = reference
             try:
-                diagnosed("macos_capture_reference", self.macos_reference, reference)
+                diagnosed("macos_capture_reference", self.macos_reference, reference, metal)
             except Failure as error:
                 reference["failure"] = str(error)
 
-    def macos_reference(self, reference):
-        binary, pid_file = self.desktop.launch_reference(self.scratch)
+    def macos_reference(self, reference, metal=False):
+        metal_dir = None
+        if metal:
+            metal_dir = self.scratch / "metal-reference"
+            metal_dir.mkdir(mode=0o700)
+        binary, pid_file = self.desktop.launch_reference(self.scratch, metal_dir)
         reference["launchServicesDispatched"] = True
         frame = self.scratch / "capture-reference.png"
 
@@ -491,11 +499,18 @@ class Gate:
             reference["buttonRecognized"] = button_seen
             if label_seen and button_seen:
                 reference["recognizedControls"] = True
-                return True
+                return window
             return False
 
         try:
-            wait_for(sample, "macos_reference_controls_unverified", 12)
+            window = wait_for(sample, "macos_reference_controls_unverified", 12)
+            if metal_dir is not None:
+                result = {"phases": {}}
+                self.capabilities["metalReference"] = result
+                try:
+                    diagnosed("metal_reference_capture", self.macos_metal_reference, metal_dir, window, result)
+                except Failure as error:
+                    result["failure"] = str(error)
         finally:
             def close_reference():
                 if self.desktop.alive(pid):
@@ -507,6 +522,53 @@ class Gate:
                 reference["processClosed"] = True
             except Failure as error:
                 reference["cleanupFailure"] = str(error)
+
+    def macos_metal_reference(self, directory, window, result):
+        setup = wait_for(lambda: read_state(directory / "setup.json"), "metal_reference_setup_wait", 4)
+        result.update({key: setup.get(key) is True for key in SETUP_FLAGS})
+        display = self.capabilities["appRegionComparison"].get("displayId")
+        result["sameMainDisplay"] = (result["sameMainDisplay"] and type(display) is int
+                                     and setup.get("displayId") == display)
+        require(all(result[key] for key in SETUP_FLAGS), "metal_reference_setup_unavailable")
+        points = setup.get("samplePoints")
+        require(isinstance(points, list) and len(points) == 3
+                and all(isinstance(point, list) and len(point) == 2
+                        and all(type(value) in (int, float) for value in point) for point in points),
+                "metal_reference_sample_points")
+        for phase, expected in PHASES:
+            report = {}
+            result["phases"][phase] = report
+            self.macos_metal_phase(directory, window, points, display, phase, expected, report)
+        result["alternatingCaptured"] = all(report.get("stableColor") is True for report in result["phases"].values())
+
+    def macos_metal_phase(self, directory, window, points, display, phase, expected, report):
+        (directory / f"{phase}.request").touch(mode=0o600, exist_ok=False)
+        state_file = directory / f"{phase}.json"
+        frame = self.scratch / "metal-reference.png"
+        consecutive = 0
+
+        def sample():
+            nonlocal consecutive
+            phase_state = read_state(state_file) or {}
+            report.update({key: phase_state[key] is True for key in PHASE_FLAGS if key in phase_state})
+            failure = phase_state.get("failure")
+            if failure in METAL_REFERENCE_FAILURES:
+                report["failure"] = failure
+                return True
+            if report.get("commandCommitted") and not report.get("stableColor"):
+                frame.unlink(missing_ok=True)
+                require(self.desktop.screenshot_region(window, frame) == display, "metal_reference_display_changed")
+                color = self.desktop.metal_sample(window, frame, points)
+                report["capturedColor"] = color
+                consecutive = consecutive + 1 if color == expected else 0
+                if consecutive >= 2:
+                    report["stableColor"] = True
+            return all(report.get(key) is True for key in ("commandCompleted", "drawablePresented", "stableColor"))
+
+        try:
+            diagnosed("metal_reference_capture", wait_for, sample, "metal_reference_phase_wait", 5)
+        except Failure as error:
+            report["failure"] = str(error)
 
     def focus_other(self, window):
         self.desktop.distract(self.scratch)
@@ -634,12 +696,15 @@ def finalize_fixture(gate, desktop, daemon, installed, receipt):
         raise failure
 
 
+def macos_project_missing_in_both(comparison):
+    return (comparison.get("sameForeground") is True
+            and all(comparison.get(key, {}).get("projectVisible") is False for key in ("window", "screen")))
+
+
 def macos_frame_probe_needed(receipt):
-    comparison = receipt.get("capabilities", {}).get("appRegionComparison", {})
     return (receipt.get("failure") == "ordinary_authenticated_launch"
             and all(receipt.get(key) is True for key in ("desktopClosed", "removed", "daemonCleaned"))
-            and comparison.get("sameForeground") is True
-            and all(comparison.get(key, {}).get("projectVisible") is False for key in ("window", "screen")))
+            and macos_project_missing_in_both(receipt.get("capabilities", {}).get("appRegionComparison", {})))
 
 
 def exercise_macos_frames(desktop, inputs, artifacts, observations, renderer_errors, cleanup):
@@ -792,7 +857,8 @@ def dispatch(args):
                 finalize_fixture(gate, desktop, daemon, installed, receipt)
             finally:
                 if not windows:
-                    gate.macos_diagnostics()
+                    cleanup_ok = all(receipt.get(key) is True for key in ("desktopClosed", "removed", "daemonCleaned"))
+                    gate.macos_diagnostics(cleanup_ok)
                 receipt["stages"] = gate.evidence
                 receipt["capabilities"] = gate.capabilities
                 receipt["ordinaryVisual"] = gate.ordinary_visual

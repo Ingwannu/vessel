@@ -383,7 +383,7 @@ class Mac:
                       scaleYPercent=round(100 * sample["pixelHeight"] / height))
         return sample
 
-    def launch_reference(self, scratch):
+    def launch_reference(self, scratch, metal_dir=None):
         # Launch Services gives the control the same activation path as a
         # native application opened from the logged-in user's desktop.
         contents = scratch / "Capture Reference.app/Contents"
@@ -400,7 +400,10 @@ class Mac:
             }, info)
         run(["codesign", "--force", "--sign", "-", contents.parent], timeout=15)
         pid_file = scratch / "capture-reference.pid"
-        run(["open", "-n", contents.parent, "--args", "reference", pid_file], timeout=8)
+        command = ["open", "-n", contents.parent, "--args", "reference", pid_file]
+        if metal_dir is not None:
+            command.append(metal_dir)
+        run(command, timeout=8)
         return binary, pid_file
 
     def foreground(self):
@@ -446,6 +449,23 @@ class Mac:
         require(abs(pixel_width - width * display[4] / display[2]) <= 2
                 and abs(pixel_height - height * display[5] / display[3]) <= 2,
                 "macos_region_display_scale")
+        return int(display[6])
+
+    def metal_sample(self, window, frame, points):
+        left, top, width, height = window.rect
+        with frame.open("rb") as png:
+            header = png.read(24)
+        require(len(header) == 24 and header.startswith(b"\x89PNG\r\n\x1a\n"), "macos_region_png")
+        pixel_width, pixel_height = struct.unpack(">II", header[16:24])
+        coordinates = []
+        for x, y in points:
+            require(left < x < left + width and top < y < top + height, "metal_reference_sample_points")
+            coordinates.extend((str(int((x - left) * pixel_width / width)),
+                                str(int((y - top) * pixel_height / height))))
+        colors = json.loads(run([self.visual, "sample-colors", frame, *coordinates], timeout=4, capture=True))
+        require(isinstance(colors, list) and len(colors) == 3
+                and all(value in ("red", "blue", "other") for value in colors), "metal_reference_sample_result")
+        return colors[0] if colors.count(colors[0]) == 3 else "other"
 
     def ocr(self, frame):
         return json.loads(run([self.visual, "ocr", frame], timeout=12, capture=True))
