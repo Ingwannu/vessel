@@ -52,8 +52,11 @@ encounters an existing installation or home records the failed preflight.
 The two source-bound receipts distinguish the direct standard-user gate
 from any elevated shell run. The test accepts the hosted Windows Server
 desktop as evidence for that image.
-Windows OCR must be available in English. The macOS fixture requires
-a logged-in GUI session with screen capture and native pointer input
+Windows OCR must be available in English. The capture and OCR helpers run
+without console windows. OCR sends UTF-8 bytes directly to Python, and the
+driver checks the app's foreground window before capture, before OCR and
+after OCR. A bounded helper failure gets one fresh sample. The macOS fixture
+requires a logged-in GUI session with screen capture and native pointer input
 available. Missing capability fails the affected witness and the job.
 Install and foreground launch are recorded independently of GUI capture.
 The summary exposes the two macOS capability checks separately.

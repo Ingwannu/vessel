@@ -42,6 +42,10 @@ try {
                 @{ words = $words }
             }
         )
-        ConvertTo-Json -InputObject $lines -Depth 4 -Compress
+        # The Python fixture consumes bytes. Bypass the console code page so
+        # recognized punctuation and Unicode text round-trip even in WinPS 5.1.
+        $json = ConvertTo-Json -InputObject $lines -Depth 4 -Compress
+        $bytes = [Text.UTF8Encoding]::new($false).GetBytes($json)
+        [Console]::OpenStandardOutput().Write($bytes, 0, $bytes.Length)
     } finally { $bitmap.Dispose() }
 } finally { $stream.Dispose() }

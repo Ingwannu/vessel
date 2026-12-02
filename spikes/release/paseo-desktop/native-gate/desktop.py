@@ -17,6 +17,8 @@ import zipfile
 from macos_frame_log import FRAME_DIAGNOSTICS_ENV
 
 HERE = Path(__file__).resolve().parent
+WINDOWS_OCR_FAILURES = frozenset({"windows_ocr_helper_timeout", "windows_ocr_helper_failed",
+                                 "windows_ocr_output_utf8", "windows_ocr_output_json"})
 
 
 class Failure(Exception):
@@ -185,9 +187,24 @@ class Windows:
             creationflags=subprocess.CREATE_NO_WINDOW)
 
     def ocr(self, frame):
-        return json.loads(run([self.powershell, "-NoProfile", "-NonInteractive", "-File",
-                               HERE / "windows-ocr.ps1", "-Image", frame],
-                              timeout=12, capture=True))
+        try:
+            output = run([self.powershell, "-NoProfile", "-NonInteractive", "-File",
+                          HERE / "windows-ocr.ps1", "-Image", frame], timeout=12, capture=True,
+                         creationflags=subprocess.CREATE_NO_WINDOW)
+        except subprocess.TimeoutExpired:
+            raise Failure("windows_ocr_helper_timeout") from None
+        except subprocess.CalledProcessError:
+            raise Failure("windows_ocr_helper_failed") from None
+        try:
+            decoded = output.decode("utf-8")
+        except UnicodeError:
+            raise Failure("windows_ocr_output_utf8") from None
+        try:
+            lines = json.loads(decoded)
+        except ValueError:
+            raise Failure("windows_ocr_output_json") from None
+        require(isinstance(lines, list), "windows_ocr_output_json")
+        return lines
 
     def click(self, window, point, frame_bounds):
         del frame_bounds

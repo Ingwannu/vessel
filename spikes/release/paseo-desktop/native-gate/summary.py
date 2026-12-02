@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import sys
 
+from desktop import WINDOWS_OCR_FAILURES
 from macos_frame_log import FRAME_RECEIPT, FRAME_STAGES
 
 WITNESSES = {
@@ -172,6 +173,14 @@ def main():
         lines.append(f"| Window and screen region matched the same foreground window | {match} |")
         lines.append(f"| Actual project click verified on screen region | {click} |")
     if route in ("direct", "shortcut"):
+        if capabilities.get("windowsWarmVisualStable") is True:
+            lines.append("| Warm capture and OCR kept the foreground at sample boundaries | Observed |")
+        retry = capabilities.get("windowsOcrRetry")
+        if isinstance(retry, dict):
+            stage, reason = retry.get("stage"), retry.get("reason")
+            if stage in (*WITNESSES, "ordinary_pointer_attempt", "ordinary_workspace_after_click",
+                         "warm_uri_content", "ordinary_reopen_content") and reason in WINDOWS_OCR_FAILURES:
+                lines.append(f"| One Windows OCR retry | `{stage}` / `{reason}` |")
         bound = "Passed" if "windows_shortcut_target_verified" in stages else "Unverified"
         lines.append(f"| Start menu target matches the manifest-verified installed executable | {bound} |")
         for key, title in (("windowsFixtureToken", "Windows fixture"), ("windowsAppToken", "Windows package"),

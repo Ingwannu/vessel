@@ -19,7 +19,7 @@ import sys
 import tempfile
 import time
 
-from desktop import Failure, HERE, Mac, Window, Windows, require, run
+from desktop import Failure, HERE, Mac, WINDOWS_OCR_FAILURES, Window, Windows, require, run
 from macos_frame_log import FRAME_DIAGNOSTICS_ENV, FRAME_RECEIPT, FRAME_STAGES, observed_stages
 
 PIN = "7d74ecb74dc4502b90ad11a9c3a97d4ab9db2302"
@@ -326,8 +326,11 @@ class Gate:
                 fixture_server=None, expected_pid=None, token_key=None, region_window=None):
         frame = self.scratch / "sample.png"
         capture = self.desktop.screenshot if region_window is None else self.desktop.screenshot_region
+        windows = isinstance(self.desktop, Windows)
+        retried_ocr = False
 
         def sample():
+            nonlocal retried_ocr
             window = self.foreground(executable, expected_pid)
             if window is None or not window.handle:
                 return None
@@ -337,11 +340,24 @@ class Gate:
                 self.ordinary_visual["foregroundWindow"] = True
             frame.unlink(missing_ok=True)
             diagnosed("native_window_capture", capture, window, frame)
-            lines = diagnosed("native_ocr", self.desktop.ocr, frame)
+            if windows and diagnosed("native_foreground_probe", self.desktop.foreground) != window:
+                return None
+            try:
+                lines = diagnosed("native_ocr", self.desktop.ocr, frame)
+            except Failure as error:
+                if not windows or retried_ocr or str(error) not in WINDOWS_OCR_FAILURES:
+                    raise
+                # One failed helper must not cancel the bounded observation.
+                # Obtain a fresh frame and foreground witness on the retry.
+                retried_ocr = True
+                self.capabilities["windowsOcrRetry"] = {"stage": stage, "reason": str(error)}
+                return None
             point = label_position(lines, marker)
             after = diagnosed("native_foreground_probe", self.desktop.foreground)
             if after != window:
                 return None
+            if windows and stage == "warm_uri_content":
+                self.capabilities["windowsWarmVisualStable"] = True
             if fixture_server is not None:
                 self.record_ordinary_visual(lines, fixture_server)
                 if isinstance(self.desktop, Mac) and region_window is None:
