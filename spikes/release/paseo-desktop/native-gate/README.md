@@ -4,7 +4,9 @@ Push to a `gpui/**` branch to run **GPUI hosted desktop** on GitHub's
 `windows-latest` and `macos-latest` images. The triggering commit is the
 desktop source. The second checkout uses the exact Vessel 1 daemon source
 specified in the workflow. Each job builds its daemon and its packaged
-desktop for that OS. Packages stay on the runner.
+desktop for that OS. The build step records the checksum manifest digest
+as a job output, which the installed fixture checks before running the
+packages. Packages stay on the runner.
 
 The Windows recipe uses the runner's MSVC and Windows SDK, compiles the
 icon rasterizer from source, and verifies the vendor SHA-256 before running
@@ -23,6 +25,9 @@ must show that project from the pinned daemon. Native pointer input clicks
 the on-screen project and the same window must display the fixture
 workspace. Windows also opens the portable ZIP's application. Removal
 must clear the fixture package and its installer-owned registrations.
+The fixture checks the workspace marker is absent before clicking.
+It attempts package removal even if window cleanup fails and also
+verifies the daemon no longer listens on its local port.
 
 Windows requires the native x64 desktop and an unelevated fixture token.
 On an elevated hosted login, the launcher attempts Windows' Basic User

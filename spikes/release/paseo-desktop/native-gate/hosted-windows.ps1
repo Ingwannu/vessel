@@ -1,12 +1,14 @@
-param([Parameter(Mandatory)][string]$Inputs)
+param(
+    [Parameter(Mandatory)][string]$Inputs,
+    [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{64}$')][string]$ManifestSha256
+)
 $ErrorActionPreference = 'Stop'
 $Inputs = (Resolve-Path $Inputs).Path
 $python = (Get-Command python -CommandType Application).Source
 $smoke = Join-Path $PSScriptRoot 'smoke.py'
-$manifest = (Get-FileHash (Join-Path $Inputs 'packages/SHA256SUMS') -Algorithm SHA256).Hash.ToLowerInvariant()
 $report = Join-Path $Inputs 'receipt.json'
 $arguments = @('-B', $smoke, '--inputs', $Inputs, '--report', $report,
-    '--commit', $env:GITHUB_SHA, '--manifest-sha256', $manifest, '--suite', 'ordinary')
+    '--commit', $env:GITHUB_SHA, '--manifest-sha256', $ManifestSha256, '--suite', 'ordinary')
 
 function Test-OrdinaryReceipt {
     if (-not (Test-Path -LiteralPath $report -PathType Leaf)) { return $false }
@@ -16,9 +18,10 @@ function Test-OrdinaryReceipt {
         $checks = @('package_installed', 'ordinary_process_launch', 'ordinary_authenticated_launch',
                     'ordinary_project_click', 'portable_authenticated_launch')
         return (
-            $data.artifactCommit -ceq $env:GITHUB_SHA -and $data.manifestSha256 -ceq $manifest -and
+            $data.artifactCommit -ceq $env:GITHUB_SHA -and $data.manifestSha256 -ceq $ManifestSha256 -and
             $data.unauthenticatedClientRejected -eq $true -and $data.removed -eq $true -and
-            $data.daemonCleaned -eq $true -and $data.standardUserVerified -eq $true -and
+            $data.daemonCleaned -eq $true -and $data.desktopClosed -eq $true -and
+            $data.standardUserVerified -eq $true -and
             $data.passed -eq $true -and
             @($checks | Where-Object { -not $data.stages.Contains($_) }).Count -eq 0
         )

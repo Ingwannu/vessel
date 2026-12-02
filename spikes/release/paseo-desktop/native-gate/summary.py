@@ -35,9 +35,10 @@ def main():
         lines.append(f"| {title} | {result} |")
     lines.append("| Credential-free fixture client was refused | "
                  + ("Passed |" if report.get("unauthenticatedClientRejected") is True else "Unverified |"))
-    lines.append("| Package removal and fixture cleanup | "
-                 + ("Passed |" if report.get("removed") is True and report.get("daemonCleaned") is True
-                    else "Unverified |"))
+    for key, title in (("desktopClosed", "Observed desktop processes closed"), ("removed", "Package removed"),
+                       ("daemonCleaned", "Daemon exited and released its listener")):
+        status = "Passed" if report.get(key) is True else "Unverified or failed"
+        lines.append(f"| {title} | {status} |")
     capabilities = report.get("capabilities", {})
     for key, title in (("screenCapture", "macOS screen capture"), ("pointerInput", "macOS native pointer input")):
         if key in capabilities:
@@ -51,7 +52,10 @@ def main():
                 lines.append(f"| {title} | {status} |")
         standard = "Passed" if report.get("standardUserVerified") is True else "Unverified or failed"
         lines.append(f"| Standard-user Windows verification | {standard} |")
-    for key, title in (("failure", "Failed checkpoint"), ("launchFailure", "Failed launch checkpoint")):
+    for key, title in (("failure", "Failed checkpoint"), ("launchFailure", "Failed launch checkpoint"),
+                       ("desktopClosedFailure", "Desktop cleanup failure"),
+                       ("removedFailure", "Package removal failure"),
+                       ("daemonCleanedFailure", "Daemon cleanup failure")):
         value = report.get(key)
         if isinstance(value, str) and re.fullmatch(r"[a-z_]{1,72}", value):
             lines.append(f"| {title} | `{value}` |")

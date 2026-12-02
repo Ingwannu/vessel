@@ -2,6 +2,7 @@
 """Run immutable desktop packages in a disposable real GUI login."""
 
 import argparse
+import errno
 import hashlib
 import json
 import os
@@ -23,6 +24,7 @@ from desktop import Failure, HERE, Mac, Windows, require, run
 PIN = "7d74ecb74dc4502b90ad11a9c3a97d4ab9db2302"
 PORT = 7767
 PROJECT_MARKER = "Vessel Fixture Project"
+WORKSPACE_MARKER = "Vessel Fixture Workshop"
 SHA = re.compile(r"[a-f0-9]{40}")
 
 
@@ -167,7 +169,7 @@ class Daemon:
 
     def close(self):
         if not self.launch_attempted:
-            return
+            return False
         if self.proc is not None and self.proc.poll() is None:
             try:
                 run(["node", self.cli, "daemon", "stop", "--home", self.home, "--json"],
@@ -181,8 +183,17 @@ class Daemon:
                         os.killpg(self.proc.pid, signal.SIGKILL)
                     self.proc.wait(timeout=10)
         require(not (self.home / "paseo.pid").exists(), "daemon_fixture_lock_remains")
+        wait_for(listener_closed, "daemon_fixture_listener_remains", 6)
         if self.home.is_dir() and not self.home.is_symlink():
             shutil.rmtree(self.home)
+        return True
+
+
+def listener_closed():
+    with socket.socket() as probe:
+        probe.settimeout(0.5)
+        result = probe.connect_ex(("127.0.0.1", PORT))
+    return result in {errno.ECONNREFUSED, getattr(errno, "WSAECONNREFUSED", errno.ECONNREFUSED)}
 
 
 def normalize(value):
@@ -216,7 +227,7 @@ class Gate:
             "pid": window.pid, "window": window.handle,
         }
 
-    def observe(self, executable, marker, stage, *, click=False):
+    def observe(self, executable, marker, stage, *, click=False, absent_before_click=None):
         frame = self.scratch / "sample.png"
         def sample():
             window = self.foreground(executable)
@@ -224,9 +235,13 @@ class Gate:
                 return None
             frame.unlink(missing_ok=True)
             diagnosed("native_window_capture", self.desktop.screenshot, window, frame)
-            point = label_position(diagnosed("native_ocr", self.desktop.ocr, frame), marker)
+            lines = diagnosed("native_ocr", self.desktop.ocr, frame)
+            point = label_position(lines, marker)
             after = diagnosed("native_foreground_probe", self.desktop.foreground)
             if point and after and (window.pid, window.handle) == (after.pid, after.handle):
+                if absent_before_click:
+                    require(not label_position(lines, absent_before_click),
+                            "workspace_already_visible_before_click")
                 return window, point
             return None
 
@@ -251,9 +266,13 @@ class Gate:
         self.windows = [seen for seen in self.windows if seen.pid != window.pid]
 
     def cleanup(self):
-        for window in self.windows.copy():
-            self.close(window)
-        self.desktop.cleanup()
+        observed = bool(self.windows) or "ordinary_process_launch" in self.evidence
+        try:
+            for window in self.windows.copy():
+                self.close(window)
+        finally:
+            self.desktop.cleanup()
+        return observed
 
     def scenarios(self, portable, fixture):
         if isinstance(self.desktop, Mac):
@@ -261,8 +280,9 @@ class Gate:
         self.observe(self.desktop.exe, PROJECT_MARKER, "ordinary_authenticated_launch")
         if isinstance(self.desktop, Mac):
             require(self.capabilities.get("pointerInput") is True, "macos_pointer_input_unavailable")
-        ordinary = self.observe(self.desktop.exe, PROJECT_MARKER, "ordinary_pointer_attempt", click=True)
-        selected = self.observe(self.desktop.exe, "Vessel Fixture Workshop", "ordinary_project_click")
+        ordinary = self.observe(self.desktop.exe, PROJECT_MARKER, "ordinary_pointer_attempt",
+                                click=True, absent_before_click=WORKSPACE_MARKER)
+        selected = self.observe(self.desktop.exe, WORKSPACE_MARKER, "ordinary_project_click")
         require((selected.pid, selected.handle) == (ordinary.pid, ordinary.handle), "project_click_replaced_window")
         self.close(selected)
         if portable is not None:
@@ -310,6 +330,33 @@ def label_position(lines, label):
                 if len(found) >= len(expected):
                     break
     return None
+
+
+def finalize_fixture(gate, desktop, daemon, installed, receipt):
+    def remove_package():
+        # Cleanup still runs when window closing fails. The Windows
+        # uninstaller retains a locked executable rather than forcing it.
+        if not installed or desktop.gone():
+            return False
+        desktop.uninstall()
+        wait_for(desktop.gone, "package_removal", 40)
+        return True
+
+    failure = None
+    for key, stage, operation in (
+        ("desktopClosed", "desktop_cleanup", gate.cleanup),
+        ("removed", "package_uninstall", remove_package),
+        ("daemonCleaned", "daemon_cleanup", daemon.close),
+    ):
+        try:
+            receipt[key] = diagnosed(stage, operation) is not False
+        except Failure as error:
+            receipt[key] = False
+            receipt[key + "Failure"] = str(error)
+            if failure is None:
+                failure = error
+    if failure is not None:
+        raise failure
 
 
 def dispatch(args):
@@ -364,30 +411,23 @@ def dispatch(args):
             raise
         finally:
             try:
-                gate.cleanup()
-                if installed and not desktop.gone():
-                    diagnosed("package_uninstall", desktop.uninstall)
-                    wait_for(desktop.gone, "package_removal", 40)
-                    receipt["removed"] = True
+                finalize_fixture(gate, desktop, daemon, installed, receipt)
             finally:
-                try:
-                    daemon.close()
-                    receipt["daemonCleaned"] = True
-                finally:
-                    receipt["stages"] = gate.evidence
-                    receipt["capabilities"] = gate.capabilities
-                    if windows:
-                        receipt["capabilities"]["windowsFixtureElevated"] = desktop.fixture_elevated
-                        if desktop.app_elevated:
-                            receipt["capabilities"]["windowsAppElevated"] = True in desktop.app_elevated
-                        receipt["standardUserVerified"] = (
-                            not args.elevated_diagnostics and not desktop.fixture_elevated
-                            and desktop.app_elevated == {False} and passed
-                        )
-                    receipt["passed"] = (passed and receipt.get("removed") is True
-                                         and receipt.get("daemonCleaned") is True
-                                         and (not windows or receipt["standardUserVerified"]))
-                    output.write_text(json.dumps(receipt, indent=2) + "\n", encoding="ascii")
+                receipt["stages"] = gate.evidence
+                receipt["capabilities"] = gate.capabilities
+                if windows:
+                    receipt["capabilities"]["windowsFixtureElevated"] = desktop.fixture_elevated
+                    if desktop.app_elevated:
+                        receipt["capabilities"]["windowsAppElevated"] = True in desktop.app_elevated
+                    receipt["standardUserVerified"] = (
+                        not args.elevated_diagnostics and not desktop.fixture_elevated
+                        and desktop.app_elevated == {False} and passed
+                    )
+                receipt["passed"] = (passed and receipt.get("removed") is True
+                                     and receipt.get("daemonCleaned") is True
+                                     and receipt.get("desktopClosed") is True
+                                     and (not windows or receipt["standardUserVerified"]))
+                output.write_text(json.dumps(receipt, indent=2) + "\n", encoding="ascii")
     if args.elevated_diagnostics:
         raise Failure("windows_standard_user_unverified_elevated_diagnostics")
     require(receipt["passed"], "package_evidence_incomplete")

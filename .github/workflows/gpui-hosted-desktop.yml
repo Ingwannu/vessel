@@ -60,6 +60,7 @@ jobs:
         run: |
           ./spikes/release/paseo-desktop/native-gate/fetch-nsis.ps1 -Destination $env:RUNNER_TEMP
       - name: Build the Windows native MSVC package
+        id: package_windows
         if: runner.os == 'Windows'
         shell: bash
         run: |
@@ -69,29 +70,39 @@ jobs:
           python -B spikes/release/paseo-desktop/native-gate/build-windows.py \
             "$GITHUB_WORKSPACE/vessel-desktop/packages" \
             "$RUNNER_TEMP/vessel-windows-build" "$VESSEL_NSIS"
+          manifest=$(sha256sum < "$GITHUB_WORKSPACE/vessel-desktop/packages/SHA256SUMS" | cut -d ' ' -f 1)
+          echo "manifest_sha256=$manifest" >> "$GITHUB_OUTPUT"
       - name: Install, click and remove the Windows package
         if: runner.os == 'Windows'
+        env:
+          VESSEL_EXPECTED_MANIFEST: ${{ steps.package_windows.outputs.manifest_sha256 }}
         shell: pwsh
         run: |
-          ./spikes/release/paseo-desktop/native-gate/hosted-windows.ps1 -Inputs (Join-Path $env:GITHUB_WORKSPACE 'vessel-desktop')
+          ./spikes/release/paseo-desktop/native-gate/hosted-windows.ps1 `
+            -Inputs (Join-Path $env:GITHUB_WORKSPACE 'vessel-desktop') `
+            -ManifestSha256 $env:VESSEL_EXPECTED_MANIFEST
       - name: Build the macOS app bundle
+        id: package_macos
         if: runner.os == 'macOS'
         shell: bash
         run: |
           set -euo pipefail
           spikes/release/paseo-desktop/build-macos.sh 1.0.0 "$GITHUB_WORKSPACE/vessel-desktop/packages"
           swiftc spikes/release/paseo-desktop/native-gate/macos-visual.swift -o "$RUNNER_TEMP/vessel-macos-visual"
+          manifest=$(shasum -a 256 "$GITHUB_WORKSPACE/vessel-desktop/packages/SHA256SUMS" | cut -d ' ' -f 1)
+          echo "manifest_sha256=$manifest" >> "$GITHUB_OUTPUT"
       - name: Install, click and remove the macOS bundle
         if: runner.os == 'macOS'
+        env:
+          VESSEL_EXPECTED_MANIFEST: ${{ steps.package_macos.outputs.manifest_sha256 }}
         shell: bash
         run: |
           set -euo pipefail
           inputs="$GITHUB_WORKSPACE/vessel-desktop"
-          manifest=$(shasum -a 256 "$inputs/packages/SHA256SUMS" | cut -d ' ' -f 1)
           VESSEL_MACOS_VISUAL="$RUNNER_TEMP/vessel-macos-visual" \
             python3 -B spikes/release/paseo-desktop/native-gate/smoke.py \
               --inputs "$inputs" --report "$inputs/receipt.json" --commit "$GITHUB_SHA" \
-              --manifest-sha256 "$manifest" --suite ordinary
+              --manifest-sha256 "$VESSEL_EXPECTED_MANIFEST" --suite ordinary
       - name: Summarize reviewed results
         if: always()
         shell: bash
