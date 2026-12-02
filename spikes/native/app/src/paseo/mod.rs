@@ -12,6 +12,8 @@ mod files;
 mod host_setup;
 #[cfg(target_os = "macos")]
 mod macos_frame;
+#[cfg(target_os = "macos")]
+mod macos_renderer_log;
 mod notices;
 mod plugins;
 mod projects;
@@ -79,6 +81,8 @@ pub(super) struct Startup(desktop_entry::LaunchInbox);
 impl Startup {
     /// Forward a secondary launch, or retain the inbox for this window.
     pub(super) fn prepare() -> Option<Self> {
+        #[cfg(target_os = "macos")]
+        macos_renderer_log::install();
         desktop_entry::LaunchInbox::start(std::env::args_os().skip(1)).map(Self)
     }
 }

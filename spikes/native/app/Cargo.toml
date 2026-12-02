@@ -16,6 +16,7 @@ paseo-desktop = [
     "ashpd/open_uri",
     "dep:hmac",
     "dep:html5ever",
+    "dep:log",
     "dep:markup5ever_rcdom",
     "dep:rustix",
     "dep:serde",
@@ -72,6 +73,9 @@ futures-lite = "2"
 # Native second-instance activation binds a process to its originating OS user.
 [target.'cfg(any(target_os = "linux", windows))'.dependencies]
 sha2 = { workspace = true, optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+log = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { workspace = true, optional = true }

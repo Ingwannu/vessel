@@ -84,6 +84,7 @@ pub(super) fn observe_project_rows(list: Div) -> Div {
             .any(|row| row.size.width > Pixels::ZERO && row.size.height > Pixels::ZERO)
             && Stage::ProjectRowPrepainted.record_once()
         {
+            super::macos_renderer_log::project_scene_ready();
             // GPUI drains on_next_frame before the next request draws or
             // presents. This observes the frame pump without forcing a draw.
             window.on_next_frame(|_, _| {

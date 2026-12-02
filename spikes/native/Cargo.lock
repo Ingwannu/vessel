@@ -7758,6 +7758,7 @@ dependencies = [
  "hmac 0.13.0",
  "html5ever",
  "jiff",
+ "log",
  "markup5ever_rcdom",
  "open",
  "rustix",
