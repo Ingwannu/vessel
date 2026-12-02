@@ -13,7 +13,7 @@ use super::route::Route;
 use super::wire::{self, Envelope, Frame, Physical};
 use super::{
     COMMANDS, PaseoClient, PaseoConfig, PaseoConnection, PaseoError, PaseoEvent, PaseoGeneration,
-    PaseoServer, REQUEST_TIMEOUT,
+    PaseoServer,
 };
 
 const FIRST_RETRY: Duration = Duration::from_millis(250);
@@ -311,13 +311,14 @@ impl<'a> Active<'a> {
             Answer::Reply {
                 request_id,
                 response_type,
+                timeout,
                 reply,
             } => {
                 drop(self.pending.insert(
                     request_id,
                     Waiter {
                         response_type,
-                        deadline: deadline_after(REQUEST_TIMEOUT),
+                        deadline: deadline_after(timeout),
                         reply,
                     },
                 ));

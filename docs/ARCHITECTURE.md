@@ -2635,3 +2635,10 @@ Link manages authenticated connection generations and reconnect. GPUI
 updates the visible status and retains the selected host's pages across a
 reconnect. Each host change allocates a new selection entity and new pages.
 See [ADR 0163](adr/0163-vessel-1-gpui-desktop.md).
+
+
+The Files mount uses a local desktop capability issued only for the configured
+manager connection. It checks the selected workspace against that manager's
+registry before invoking the shared native editor launcher, folder opener,
+or GPUI path picker. A chosen file goes through the ordinary authenticated
+Files read. See [Vessel 1 workspace desktop actions](adr/vessel-1-gpui-workspace-desktop-actions.md).

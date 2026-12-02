@@ -66,6 +66,12 @@ pub struct PaseoFeatures {
     pub usage_setting: bool,
     /// The daemon supports plugin notifications.
     pub plugin_notifications: bool,
+    /// The daemon proxies its configured reviewed plugin registry.
+    pub plugin_registry: bool,
+    /// The daemon accepts managed plugin sources and registry IDs.
+    pub plugin_source_installation: bool,
+    /// The daemon enables registered plugin settings RPCs.
+    pub plugin_settings: bool,
     /// The daemon exposes filesystem entry operations (create, rename and delete).
     pub fs_entry_ops: bool,
     /// The daemon implements its status and device-offer request API.
@@ -319,8 +325,24 @@ impl PaseoClient {
     pub async fn request_on(
         &self,
         generation: PaseoGeneration,
+        message: Value,
+        response_type: &str,
+    ) -> Result<Value, PaseoError> {
+        self.request_on_with_timeout(generation, message, response_type, REQUEST_TIMEOUT)
+            .await
+    }
+
+    /// Use a domain's negotiated wait budget for a request whose daemon-side
+    /// work can exceed an ordinary round trip. The transport never retries it.
+    ///
+    /// # Errors
+    /// Same as [`Self::request_on`], with an unknown outcome after this deadline.
+    pub async fn request_on_with_timeout(
+        &self,
+        generation: PaseoGeneration,
         mut message: Value,
         response_type: &str,
+        timeout: Duration,
     ) -> Result<Value, PaseoError> {
         let request_id = uuid::Uuid::new_v4().to_string();
         let Some(object) = message.as_object_mut() else {
@@ -335,6 +357,7 @@ impl PaseoClient {
             command::Answer::Reply {
                 request_id,
                 response_type: response_type.to_owned(),
+                timeout,
                 reply,
             },
         )?;

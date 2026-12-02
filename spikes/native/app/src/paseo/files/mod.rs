@@ -2,6 +2,7 @@
 
 mod actions;
 mod document;
+mod os_actions;
 mod tree;
 
 use std::collections::{HashMap, HashSet};
@@ -64,6 +65,7 @@ struct FilesPage {
     documents: HashMap<Workspace, Document>,
     next_opening: u64,
     actions: actions::Actions,
+    os_actions: os_actions::State,
     _selection: Subscription,
     _connection: Task<()>,
 }
@@ -100,6 +102,7 @@ impl FilesPage {
             documents: HashMap::new(),
             next_opening: 0,
             actions: actions::Actions::new(cx),
+            os_actions: os_actions::State::default(),
             _selection: observe,
             _connection: watch,
         };
@@ -268,6 +271,7 @@ impl Render for FilesPage {
         else {
             return frame.child(note("Select a workspace to browse files.", &tokens));
         };
+        let frame = frame.children(os_actions::feedback(self, &tokens, cx));
         if let Some(document) = self.documents.get(workspace) {
             return frame.child(document::render(self, document, &tokens, cx));
         }

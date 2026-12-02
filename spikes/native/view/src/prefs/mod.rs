@@ -53,7 +53,9 @@ pub use appearance::{
 };
 pub use change::{PreferenceChange, Refused, ShortcutEdit, ShortcutEdits, ShortcutTarget};
 pub use defaults::{AgentDefaults, AgentKind, Choices, MachineDefaults};
-pub use editors::{HeaderChoice, MAX_PREFERRED_EDITORS, PreferredEditor, PreferredEditors};
+pub use editors::{
+    HeaderChoice, MAX_PREFERRED_EDITORS, PaseoEditors, PreferredEditor, PreferredEditors,
+};
 pub use explorer::ExplorerSort;
 pub use folds::FoldedProjects;
 pub use keys::{ActionId, Bindings, InvalidActionId, InvalidKeyBinding, KeyBinding, TooMany};
@@ -179,6 +181,12 @@ pub struct Preferences {
         skip_serializing_if = "PreferredEditors::is_empty"
     )]
     pub preferred_editors: PreferredEditors,
+    /// The GPUI desktop's editors, keyed by Paseo server and project IDs.
+    #[serde(
+        deserialize_with = "lenient",
+        skip_serializing_if = "PaseoEditors::is_empty"
+    )]
+    pub paseo_editors: PaseoEditors,
     /// What new sessions start with, by machine.
     #[serde(deserialize_with = "lenient_entries")]
     pub defaults: BTreeMap<NodeId, MachineDefaults>,

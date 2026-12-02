@@ -8,41 +8,42 @@ use vessel_app_kit::ui::{
 };
 use vessel_app_kit::{Tokens, Type, TypeExt as _, outline_button, settings, tokens};
 use vessel_app_link::paseo::plugins::{
-    ClientContribution, Enablement, Inventory, LogEntry, LogStream, NativeContribution, Plugin,
+    ClientContribution, Enablement, LogEntry, LogStream, NativeContribution, Plugin,
 };
 use vessel_app_view::{localization::Plugins as Words, plugins::status_word};
 
-use super::lifecycle::{Failure, Lifecycle};
-use super::{Connection, Details, Plugins, Read, surfaces};
+use super::lifecycle::Failure;
+use super::{Connection, Details, Plugins, Read, marketplace, surfaces};
 
 impl Render for Plugins {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let tokens = tokens(cx);
+        self.market.settle(window, cx);
         let compact = vessel_app_kit::breakpoint::phone(window);
         let body = self.words.map(|translator| {
             let words = translator.plugins();
             match self.connection {
                 Connection::Connecting => notice(words.loading(), &tokens),
                 Connection::Offline => notice(words.offline_title(), &tokens),
+                Connection::Online(_) if self.market.is_open() => {
+                    marketplace::render(self, words, &tokens, compact, cx)
+                }
                 Connection::Online(_) => match (&self.details, &self.surface) {
                     (_, Some(surface)) => surfaces::render(surface, words, &tokens, cx),
                     (Some(details), None) => logs_view(details, words, &tokens, cx),
-                    (None, None) => inventory_view(
-                        &self.inventory,
-                        &self.lifecycle,
-                        words,
-                        &tokens,
-                        compact,
-                        cx,
-                    ),
+                    (None, None) => inventory_view(self, words, &tokens, compact, cx),
                 },
             }
         });
         div()
-            .id(match (&self.details, &self.surface) {
-                (_, Some(_)) => "paseo-plugin-surface",
-                (Some(_), None) => "paseo-plugin-logs",
-                (None, None) => "paseo-plugin-inventory",
+            .id(if self.market.is_open() {
+                "paseo-plugin-marketplace"
+            } else {
+                match (&self.details, &self.surface) {
+                    (_, Some(_)) => "paseo-plugin-surface",
+                    (Some(_), None) => "paseo-plugin-logs",
+                    (None, None) => "paseo-plugin-inventory",
+                }
             })
             .size_full()
             .min_h_0()
@@ -53,13 +54,14 @@ impl Render for Plugins {
 }
 
 fn inventory_view(
-    inventory: &Read<Inventory>,
-    lifecycle: &Lifecycle,
+    page: &Plugins,
     words: Words<'_>,
     tokens: &Tokens,
     compact: bool,
     cx: &mut Context<'_, Plugins>,
 ) -> Div {
+    let inventory = &page.inventory;
+    let lifecycle = &page.lifecycle;
     let loading = matches!(inventory, Read::Loading);
     let enabled = !loading && !lifecycle.busy();
     let refresh = outline_button(
@@ -70,6 +72,15 @@ fn inventory_view(
     )
     .when(enabled, |button| {
         button.on_click(cx.listener(|page, _, _, cx| page.refresh(cx)))
+    });
+    let market = outline_button(
+        "paseo-plugins-gallery",
+        words.paseo_market_gallery().to_owned(),
+        enabled,
+        tokens,
+    )
+    .when(enabled, |button| {
+        button.on_click(cx.listener(|page, _, _, cx| page.open_market(cx)))
     });
     let body = match inventory {
         Read::Loading => notice(words.loading(), tokens),
@@ -101,7 +112,12 @@ fn inventory_view(
         .child(
             toolbar()
                 .child(div().type_(Type::Title).child(words.title().to_owned()))
-                .child(refresh),
+                .child(div().flex().gap(px(S2)).child(market).child(refresh)),
+        )
+        .children(
+            page.market
+                .notice(words)
+                .map(|message| notice(message, tokens)),
         )
         .children(lifecycle.failure.map(|failure| {
             notice(
@@ -144,6 +160,11 @@ fn row(
         .gap(px(S2))
         .child(logs)
         .children(
+            plugin
+                .enablement
+                .map(|_| open_installation_button(plugin, words, enabled, tokens, cx)),
+        )
+        .children(
             NativeContribution::for_plugin(plugin)
                 .map(|route| surface_button(plugin, route, words, enabled, tokens, cx)),
         )
@@ -175,6 +196,25 @@ fn row(
         compact,
         tokens,
     )
+}
+
+fn open_installation_button(
+    plugin: &Plugin,
+    words: Words<'_>,
+    enabled: bool,
+    tokens: &Tokens,
+    cx: &mut Context<'_, Plugins>,
+) -> Stateful<Div> {
+    let id = plugin.id.clone();
+    outline_button(
+        SharedString::from(format!("paseo-plugin-open-installation-{}", id.as_str())),
+        words.paseo_market_open().to_owned(),
+        enabled,
+        tokens,
+    )
+    .when(enabled, |button| {
+        button.on_click(cx.listener(move |page, _, _, cx| page.open_installation(id.clone(), cx)))
+    })
 }
 
 fn surface_button(

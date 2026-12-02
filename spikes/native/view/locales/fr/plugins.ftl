@@ -238,3 +238,67 @@ plugins-paseo-native-no-projects = Aucun projet sur cet hôte.
 plugins-paseo-native-no-workspaces = Aucun espace de travail actif dans ce projet.
 
 plugins-paseo-native-more = Charger plus d’espaces de travail
+
+plugins-paseo-market-absolute-path = Saisissez un chemin absolu sur l’hôte.
+
+plugins-paseo-market-activated = Les extensions sont activées sur cet hôte.
+
+plugins-paseo-market-confirm-host = Faire confiance et activer les extensions
+
+plugins-paseo-market-confirm-install = Faire confiance et installer
+
+plugins-paseo-market-conflict = Les réglages ont changé sur l’hôte. Rechargez-les avant de les enregistrer.
+
+plugins-paseo-market-directory = Installer depuis un dossier
+
+plugins-paseo-market-display = Réglages d’affichage
+
+plugins-paseo-market-display-title = Titre
+
+plugins-paseo-market-electron = Ouvrez les écrans et les réglages de cette extension dans Electron.
+
+plugins-paseo-market-empty = La galerie de cet hôte ne contient aucune extension.
+
+plugins-paseo-market-failed = La requête de l’extension a échoué.
+
+plugins-paseo-market-gallery = Galerie d’extensions
+
+plugins-paseo-market-group = Regrouper par
+
+plugins-paseo-market-group-none = Sans regroupement
+
+plugins-paseo-market-hide-metadata = Masquer les métadonnées
+
+plugins-paseo-market-host-off = Les extensions sont désactivées sur cet hôte.
+
+plugins-paseo-market-host-trust = L’activation permet à toutes les extensions activées d’exécuter du code de confiance sur cet hôte.
+
+plugins-paseo-market-inspect = Inspecter le dossier
+
+plugins-paseo-market-installed = L’hôte a confirmé l’installation.
+
+plugins-paseo-market-invalid-display = Saisissez un titre de 1 à 40 caractères et vérifiez les réglages d’affichage.
+
+plugins-paseo-market-open = Ouvrir
+
+plugins-paseo-market-path = Chemin absolu sur l’hôte
+
+plugins-paseo-market-pending = En attente de la réponse de l’hôte…
+
+plugins-paseo-market-permission = L’hôte a refusé l’autorisation. Utilisez une connexion d’administration autorisée.
+
+plugins-paseo-market-reload-failed = L’extension n’a pas démarré. Consultez ses journaux.
+
+plugins-paseo-market-reloaded = L’hôte a rechargé l’extension.
+
+plugins-paseo-market-reviewed = Date de révision dans le registre
+
+plugins-paseo-market-save = Enregistrer les réglages
+
+plugins-paseo-market-saved = Réglages enregistrés.
+
+plugins-paseo-market-show-metadata = Afficher les métadonnées
+
+plugins-paseo-market-unavailable = Cet hôte n’annonce pas cette fonctionnalité d’extension.
+
+plugins-paseo-market-uncertain = L’hôte n’a pas confirmé la modification. Reconnectez-vous si nécessaire et actualisez les extensions installées avant de réessayer.

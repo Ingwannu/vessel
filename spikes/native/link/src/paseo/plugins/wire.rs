@@ -8,6 +8,7 @@ use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 use vessel_proto::plugins::PluginStatus;
 
+use super::marketplace::ListingId;
 use super::{Enablement, PluginError};
 
 /// The v1 runtime installation key. The v1 schema has no length bound, so
@@ -95,6 +96,32 @@ pub(super) struct InstalledPlugin {
     pub(super) enabled: bool,
     pub(super) status: PluginStatus,
     pub(super) error: Option<String>,
+    #[serde(
+        default,
+        rename = "installation",
+        deserialize_with = "listing_identity"
+    )]
+    pub(super) listing: Option<ListingId>,
+}
+
+fn listing_identity<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<ListingId>, D::Error> {
+    #[derive(Deserialize)]
+    struct Installed {
+        identity: Identity,
+    }
+    #[derive(Deserialize)]
+    struct Identity {
+        registry: Option<Registry>,
+    }
+    #[derive(Deserialize)]
+    struct Registry {
+        id: ListingId,
+    }
+    Ok(Option::<Installed>::deserialize(deserializer)?
+        .and_then(|item| item.identity.registry)
+        .map(|registry| registry.id))
 }
 
 #[derive(Deserialize)]

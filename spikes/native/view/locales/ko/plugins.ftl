@@ -231,3 +231,67 @@ plugins-paseo-native-no-projects = 이 호스트에 프로젝트가 없습니다
 plugins-paseo-native-no-workspaces = 이 프로젝트에 활성 워크스페이스가 없습니다.
 
 plugins-paseo-native-more = 워크스페이스 더 불러오기
+
+plugins-paseo-market-absolute-path = 호스트의 절대 디렉터리 경로를 입력하세요.
+
+plugins-paseo-market-activated = 이 호스트에서 플러그인이 활성화됐습니다.
+
+plugins-paseo-market-confirm-host = 신뢰하고 플러그인 활성화
+
+plugins-paseo-market-confirm-install = 신뢰하고 설치
+
+plugins-paseo-market-conflict = 호스트에서 설정이 변경됐습니다. 다시 저장하기 전에 설정을 새로 불러오세요.
+
+plugins-paseo-market-directory = 디렉터리에서 설치
+
+plugins-paseo-market-display = 표시 설정
+
+plugins-paseo-market-display-title = 제목
+
+plugins-paseo-market-electron = 이 플러그인의 화면과 설정은 Electron에서 여세요.
+
+plugins-paseo-market-empty = 이 호스트의 갤러리에 플러그인이 없습니다.
+
+plugins-paseo-market-failed = 플러그인 요청이 실패했습니다.
+
+plugins-paseo-market-gallery = 플러그인 갤러리
+
+plugins-paseo-market-group = 그룹 기준
+
+plugins-paseo-market-group-none = 그룹화 안 함
+
+plugins-paseo-market-hide-metadata = 메타데이터 숨기기
+
+plugins-paseo-market-host-off = 이 호스트에서 플러그인이 꺼져 있습니다.
+
+plugins-paseo-market-host-trust = 플러그인을 활성화하면 이 호스트에서 활성화된 모든 설치의 신뢰된 코드가 실행될 수 있습니다.
+
+plugins-paseo-market-inspect = 디렉터리 확인
+
+plugins-paseo-market-installed = 호스트가 설치를 확인했습니다.
+
+plugins-paseo-market-invalid-display = 1~40자의 제목을 입력하고 표시 설정을 확인하세요.
+
+plugins-paseo-market-open = 열기
+
+plugins-paseo-market-path = 호스트의 절대 디렉터리 경로
+
+plugins-paseo-market-pending = 호스트 응답을 기다리는 중…
+
+plugins-paseo-market-permission = 호스트가 권한을 거부했습니다. 승인된 관리자 연결을 사용하세요.
+
+plugins-paseo-market-reload-failed = 플러그인이 실행 상태에 도달하지 못했습니다. 로그를 확인하세요.
+
+plugins-paseo-market-reloaded = 호스트가 플러그인을 다시 불러왔습니다.
+
+plugins-paseo-market-reviewed = 레지스트리 검토일
+
+plugins-paseo-market-save = 설정 저장
+
+plugins-paseo-market-saved = 설정을 저장했습니다.
+
+plugins-paseo-market-show-metadata = 메타데이터 표시
+
+plugins-paseo-market-unavailable = 이 호스트는 해당 플러그인 기능을 제공하지 않습니다.
+
+plugins-paseo-market-uncertain = 호스트가 변경을 확인하지 못했습니다. 필요하면 다시 연결하고, 재시도 전에 설치 목록을 새로고침하세요.

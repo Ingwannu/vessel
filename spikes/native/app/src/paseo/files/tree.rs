@@ -11,7 +11,7 @@ use vessel_app_kit::{Tokens, Type, TypeExt as _, glyph, outline_button};
 use vessel_app_view::workspace::file_tree::{Listing, TreeRow};
 use vessel_proto::workspace::{EntryKind, RelPath};
 
-use super::{FilesPage, actions};
+use super::{FilesPage, actions, os_actions};
 
 pub(super) fn render(
     page: &FilesPage,
@@ -40,6 +40,7 @@ pub(super) fn render(
                 .child(actions::toolbar(page, tokens, cx))
                 .child(refresh),
         )
+        .children(os_actions::controls(page, None, tokens, cx))
         .child(
             div()
                 .id("paseo-files-tree-focus")

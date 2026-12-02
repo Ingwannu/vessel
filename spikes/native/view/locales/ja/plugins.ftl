@@ -238,3 +238,67 @@ plugins-paseo-native-no-projects = このホストにプロジェクトはあり
 plugins-paseo-native-no-workspaces = このプロジェクトにアクティブなワークスペースはありません。
 
 plugins-paseo-native-more = ワークスペースをさらに読み込む
+
+plugins-paseo-market-absolute-path = ホスト上のディレクトリを絶対パスで入力してください。
+
+plugins-paseo-market-activated = このホストでプラグインが有効になりました。
+
+plugins-paseo-market-confirm-host = 信頼してプラグインを有効にする
+
+plugins-paseo-market-confirm-install = 信頼してインストール
+
+plugins-paseo-market-conflict = ホストで設定が変更されました。保存する前に設定を再読み込みしてください。
+
+plugins-paseo-market-directory = ディレクトリからインストール
+
+plugins-paseo-market-display = 表示設定
+
+plugins-paseo-market-display-title = タイトル
+
+plugins-paseo-market-electron = このプラグインの画面と設定は Electron で開いてください。
+
+plugins-paseo-market-empty = このホストのギャラリーにプラグインがありません。
+
+plugins-paseo-market-failed = プラグインのリクエストに失敗しました。
+
+plugins-paseo-market-gallery = プラグインギャラリー
+
+plugins-paseo-market-group = グループ化の基準
+
+plugins-paseo-market-group-none = グループ化しない
+
+plugins-paseo-market-hide-metadata = メタデータを非表示
+
+plugins-paseo-market-host-off = このホストではプラグインが無効です。
+
+plugins-paseo-market-host-trust = プラグインを有効にすると、すべての有効なプラグインがこのホストで信頼済みのコードを実行できます。
+
+plugins-paseo-market-inspect = ディレクトリを確認
+
+plugins-paseo-market-installed = ホストがインストールを確認しました。
+
+plugins-paseo-market-invalid-display = タイトルを 1～40 文字で入力し、表示設定を確認してください。
+
+plugins-paseo-market-open = 開く
+
+plugins-paseo-market-path = ホスト上のディレクトリの絶対パス
+
+plugins-paseo-market-pending = ホストの応答を待っています…
+
+plugins-paseo-market-permission = ホストがアクセスを拒否しました。許可された管理者接続を使用してください。
+
+plugins-paseo-market-reload-failed = プラグインを実行できませんでした。ログを確認してください。
+
+plugins-paseo-market-reloaded = ホストがプラグインを再読み込みしました。
+
+plugins-paseo-market-reviewed = レジストリの審査日
+
+plugins-paseo-market-save = 設定を保存
+
+plugins-paseo-market-saved = 設定を保存しました。
+
+plugins-paseo-market-show-metadata = メタデータを表示
+
+plugins-paseo-market-unavailable = このホストはこのプラグイン機能を提供していません。
+
+plugins-paseo-market-uncertain = ホストが変更を確認できませんでした。必要に応じて再接続し、再試行の前にインストール済みの一覧を更新してください。

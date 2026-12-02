@@ -153,7 +153,7 @@ impl OpenTargets {
 
 /// This computer and the launcher that starts programs on it.
 #[cfg(all(not(test), not(target_arch = "wasm32")))]
-fn this_computer() -> (Option<SharedProbe>, Arc<dyn Launcher>) {
+pub(crate) fn this_computer() -> (Option<SharedProbe>, Arc<dyn Launcher>) {
     (
         Some(Arc::new(system::Computer::here())),
         Arc::new(system::System),
@@ -162,7 +162,7 @@ fn this_computer() -> (Option<SharedProbe>, Arc<dyn Launcher>) {
 
 /// Tests set their own computer; the page's build has none.
 #[cfg(any(test, target_arch = "wasm32"))]
-fn this_computer() -> (Option<SharedProbe>, Arc<dyn Launcher>) {
+pub(crate) fn this_computer() -> (Option<SharedProbe>, Arc<dyn Launcher>) {
     (None, Arc::new(launcher::Nothing))
 }
 

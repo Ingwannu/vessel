@@ -238,3 +238,67 @@ plugins-paseo-native-no-projects = No hay proyectos en este host.
 plugins-paseo-native-no-workspaces = No hay espacios de trabajo activos en este proyecto.
 
 plugins-paseo-native-more = Cargar más espacios de trabajo
+
+plugins-paseo-market-absolute-path = Introduce un directorio absoluto del host.
+
+plugins-paseo-market-activated = Los complementos están activados en este host.
+
+plugins-paseo-market-confirm-host = Confiar y activar complementos
+
+plugins-paseo-market-confirm-install = Confiar e instalar
+
+plugins-paseo-market-conflict = La configuración cambió en el host. Vuelve a cargarla antes de guardar.
+
+plugins-paseo-market-directory = Instalar desde un directorio
+
+plugins-paseo-market-display = Configuración de visualización
+
+plugins-paseo-market-display-title = Título
+
+plugins-paseo-market-electron = Abre las pantallas y la configuración del complemento en Electron.
+
+plugins-paseo-market-empty = No hay complementos en la galería de este host.
+
+plugins-paseo-market-failed = Falló la solicitud del complemento.
+
+plugins-paseo-market-gallery = Galería de complementos
+
+plugins-paseo-market-group = Agrupar por
+
+plugins-paseo-market-group-none = Sin agrupar
+
+plugins-paseo-market-hide-metadata = Ocultar metadatos
+
+plugins-paseo-market-host-off = Los complementos están desactivados en este host.
+
+plugins-paseo-market-host-trust = Al activar los complementos, todas las instalaciones activadas podrán ejecutar código de confianza en este host.
+
+plugins-paseo-market-inspect = Inspeccionar directorio
+
+plugins-paseo-market-installed = El host confirmó la instalación.
+
+plugins-paseo-market-invalid-display = Introduce un título de 1 a 40 caracteres y revisa la configuración de visualización.
+
+plugins-paseo-market-open = Abrir
+
+plugins-paseo-market-path = Directorio absoluto del host
+
+plugins-paseo-market-pending = Esperando la respuesta del host…
+
+plugins-paseo-market-permission = El host denegó el permiso. Usa una conexión de administrador autorizada.
+
+plugins-paseo-market-reload-failed = El complemento no llegó a ejecutarse. Consulta sus registros.
+
+plugins-paseo-market-reloaded = El host volvió a cargar el complemento.
+
+plugins-paseo-market-reviewed = Fecha de revisión del registro
+
+plugins-paseo-market-save = Guardar configuración
+
+plugins-paseo-market-saved = Configuración guardada.
+
+plugins-paseo-market-show-metadata = Mostrar metadatos
+
+plugins-paseo-market-unavailable = Este host no anuncia esta función de complementos.
+
+plugins-paseo-market-uncertain = El host no confirmó el cambio. Vuelve a conectarte si hace falta y actualiza la lista de instalaciones antes de intentarlo de nuevo.

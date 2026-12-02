@@ -1,6 +1,9 @@
 //! Vessel 1.0 plugin inventory and diagnostics. The daemon owns plugin
 //! execution. The GPUI client consumes typed, inert catalog metadata.
 
+mod catalog_changes;
+pub mod display_settings;
+pub mod marketplace;
 mod native;
 mod wire;
 
@@ -12,6 +15,7 @@ use vessel_proto::plugins::PluginStatus;
 use super::transport::{PaseoClient, PaseoError, PaseoGeneration};
 use wire::{Catalog, Installed, WireLogs, payload};
 
+pub use catalog_changes::CatalogChanges;
 pub use native::{
     CounterValue, ListedAgents, NativeContribution, increment_counter, list_host_agents,
 };
@@ -32,10 +36,21 @@ pub enum PluginError {
     /// The selected plugin ID has no native adapter for this action.
     #[error("plugin contribution is unavailable in GPUI")]
     UnsupportedContribution,
+    /// The directory must be an absolute path on the selected host.
+    #[error("enter an absolute plugin directory")]
+    InvalidSource,
+    /// The daemon returned a state different from the requested change.
+    #[error("the plugin change could not be confirmed")]
+    Unconfirmed,
+    /// The saved or proposed plugin settings document is invalid.
+    #[error("invalid plugin settings")]
+    InvalidSettings,
+    /// The host's settings revision changed while the editor was open.
+    #[error("plugin settings changed on the host")]
+    SettingsConflict,
 }
 
-/// The configured enablement for one installation. The host-wide switch
-/// and startup failures still influence its separate runtime status.
+/// The configured enablement of an installation or the host-wide switch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Enablement {
     /// The installation is configured to be enabled.
@@ -82,6 +97,8 @@ pub struct Plugin {
     pub failure: Option<String>,
     /// A live publication, when visible in the daemon's contribution catalog.
     pub contribution: Option<ClientContribution>,
+    /// Registry listing identity, if the daemon installed it from a registry.
+    pub listing: Option<marketplace::ListingId>,
 }
 
 impl fmt::Debug for Plugin {
@@ -155,6 +172,7 @@ fn reconcile(
                         enablement: Some(plugin.enabled.into()),
                         failure: plugin.error,
                         contribution: None,
+                        listing: plugin.listing,
                     },
                 );
             }
@@ -171,6 +189,7 @@ fn reconcile(
                     enablement: None,
                     failure: None,
                     contribution: None,
+                    listing: None,
                 });
                 // During a lifecycle change, the two replies can describe
                 // different moments. A configured status owns the row.

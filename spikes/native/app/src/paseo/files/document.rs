@@ -11,7 +11,10 @@ use vessel_app_link::paseo::files::{FilesError, MAX_TEXT_BYTES, Preview, Revisio
 use vessel_app_view::workspace::{editor::wraps, syntax::language_of};
 use vessel_proto::workspace::RelPath;
 
-use super::{FilesPage, Scope, Workspace, note};
+use super::{
+    FilesPage, Scope, Workspace, note,
+    os_actions::{self, FileLocation},
+};
 use crate::areas::workspace::ViewSyntax;
 
 pub(super) struct Document {
@@ -42,6 +45,26 @@ impl Editor {
 }
 
 impl Document {
+    pub(super) const fn opening(&self) -> u64 {
+        self.opening
+    }
+
+    pub(super) fn location(&self, cx: &App) -> Option<FileLocation> {
+        let State::Editing(editor) = &self.state else {
+            return None;
+        };
+        let (line, column) = editor.control.cursor(cx);
+        let (line, column) = editor
+            .control
+            .selected_lines(cx)
+            .map_or((line, Some(column)), |(first, _)| (first, None));
+        Some(FileLocation {
+            path: self.path.clone(),
+            line,
+            column,
+        })
+    }
+
     pub(super) fn retain_on_switch(&self, cx: &App) -> bool {
         match &self.state {
             State::Editing(editor) => {
@@ -329,6 +352,7 @@ pub(super) fn render(
             };
             frame
                 .child(toolbar.child(save))
+                .children(os_actions::controls(page, Some(opening), tokens, cx))
                 .children(status.map(|status| note(status, tokens)))
                 .child(
                     div()

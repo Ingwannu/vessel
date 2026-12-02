@@ -238,3 +238,67 @@ plugins-paseo-native-no-projects = 此主机上没有项目。
 plugins-paseo-native-no-workspaces = 此项目中没有活跃的工作区。
 
 plugins-paseo-native-more = 加载更多工作区
+
+plugins-paseo-market-absolute-path = 请输入主机上目录的绝对路径。
+
+plugins-paseo-market-activated = 此主机已启用插件。
+
+plugins-paseo-market-confirm-host = 信任并启用插件
+
+plugins-paseo-market-confirm-install = 信任并安装
+
+plugins-paseo-market-conflict = 主机上的设置已更改。请重新加载设置后再保存。
+
+plugins-paseo-market-directory = 从目录安装
+
+plugins-paseo-market-display = 显示设置
+
+plugins-paseo-market-display-title = 标题
+
+plugins-paseo-market-electron = 请在 Electron 中打开此插件的页面和设置。
+
+plugins-paseo-market-empty = 此主机的插件库中没有插件。
+
+plugins-paseo-market-failed = 插件请求失败。
+
+plugins-paseo-market-gallery = 插件库
+
+plugins-paseo-market-group = 分组依据
+
+plugins-paseo-market-group-none = 不分组
+
+plugins-paseo-market-hide-metadata = 隐藏元数据
+
+plugins-paseo-market-host-off = 此主机的插件功能已关闭。
+
+plugins-paseo-market-host-trust = 启用插件后，所有已启用的插件都可在此主机上运行受信任的代码。
+
+plugins-paseo-market-inspect = 检查目录
+
+plugins-paseo-market-installed = 主机已确认安装。
+
+plugins-paseo-market-invalid-display = 请输入 1 至 40 个字符的标题，并检查显示设置。
+
+plugins-paseo-market-open = 打开
+
+plugins-paseo-market-path = 主机上目录的绝对路径
+
+plugins-paseo-market-pending = 正在等待主机响应…
+
+plugins-paseo-market-permission = 主机拒绝了权限。请使用经过授权的管理员连接。
+
+plugins-paseo-market-reload-failed = 插件未能进入运行状态。请查看其日志。
+
+plugins-paseo-market-reloaded = 主机已重新加载插件。
+
+plugins-paseo-market-reviewed = 注册库审核日期
+
+plugins-paseo-market-save = 保存设置
+
+plugins-paseo-market-saved = 设置已保存。
+
+plugins-paseo-market-show-metadata = 显示元数据
+
+plugins-paseo-market-unavailable = 此主机未通告此插件功能。
+
+plugins-paseo-market-uncertain = 主机没有确认更改。请在需要时重新连接，并在重试前刷新已安装插件列表。

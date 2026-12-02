@@ -26,6 +26,12 @@ native detail view and requests the selected plugin's retained stdout and
 stderr via `plugin.logs.get.request`. Check the echoed installation ID and
 current authenticated connection generation before accepting a reply. A new
 connection generation refetches the inventory and clears previous details.
+The daemon acknowledges the host-wide enable switch before it finishes
+starting and publishing the configured plugins. The Plugins page owns a
+`status.plugin_catalog_changed` subscription for its authenticated generation
+and rereads both inventories when a publication arrives or the event buffer
+lags. This keeps installed details and their available actions current while
+the host starts plugins asynchronously.
 Configured installations also expose **Enable** or **Disable**. The action
 uses the configured flag because the host-wide switch can keep an enabled
 installation stopped. A confirmed, refused, or ambiguous result rereads
@@ -55,8 +61,32 @@ still transfers client bundle strings when a fresh catalog is requested
 because this v1 protocol has no metadata-only mode. GPUI discards those
 strings after classification and renders log output as plain text.
 
-Installation, updates, reload, removal, plugin settings, and auto-refresh
-from external catalog events remain future work. The sidebar adapter covers
+The native gallery reads `plugin.registry.list` and `plugin.registry.get`
+when the authenticated daemon advertises registry support. It presents the
+reviewed name, author, summary, review date, and overview as text. After
+host-specific confirmation, it submits the listing ID to
+`plugin.source.install` so the daemon resolves and verifies the reviewed
+artifact. An install from an absolute host directory inspects its manifest
+ID first and obtains separate confirmation of the directory. The v1 inspect
+reply identifies the manifest and supplies no file-content digest. The user
+must continue to trust that exact directory through installation.
+
+Installation waits for the daemon's returned runtime ID, opens its installed
+detail, and refreshes the inventory. The host-wide switch requires separate
+confirmation because activating it can start all enabled installations. v1
+applies that switch live. Reload restarts the selected plugin through the
+daemon lifecycle and reports the returned status. Mutations disable their
+controls while pending. A lost response leads to an inventory read before
+another attempt. Registry and install keep the TS client's 60-second and
+five-minute response budgets through the shared transport.
+
+The v1 SDK registers settings as `settings.<id>.read/write/reset`, with
+revisioned host values. The wire exposes no client form descriptor. GPUI
+exposes a typed `settings-example/display` editor for the exact pinned
+example. It saves against the loaded revision, preserves the draft on a
+conflict, and offers a reread. Other published client screens and settings
+use Electron. Updates, removal, and other settings contracts remain future
+work. The sidebar adapter covers
 the selected host's project and workspace directory, with pin grouping and
 other example sidebar views still in Electron. The host-agents adapter
 offers the selected host query. Its cross-host shortcuts remain in Electron;

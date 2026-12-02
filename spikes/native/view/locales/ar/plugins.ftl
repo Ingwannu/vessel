@@ -238,3 +238,67 @@ plugins-paseo-native-no-projects = لا توجد مشاريع على هذا ال
 plugins-paseo-native-no-workspaces = لا توجد مساحات عمل نشطة في هذا المشروع.
 
 plugins-paseo-native-more = تحميل المزيد من مساحات العمل
+
+plugins-paseo-market-absolute-path = أدخل المسار المطلق لمجلد على المضيف.
+
+plugins-paseo-market-activated = الإضافات مفعّلة على هذا المضيف.
+
+plugins-paseo-market-confirm-host = الثقة بالإضافات وتفعيلها
+
+plugins-paseo-market-confirm-install = الثقة والتثبيت
+
+plugins-paseo-market-conflict = تغيّرت الإعدادات على المضيف. أعد تحميلها قبل الحفظ مجددًا.
+
+plugins-paseo-market-directory = التثبيت من مجلد
+
+plugins-paseo-market-display = إعدادات العرض
+
+plugins-paseo-market-display-title = العنوان
+
+plugins-paseo-market-electron = افتح شاشات هذه الإضافة وإعداداتها في Electron.
+
+plugins-paseo-market-empty = لا توجد إضافات في معرض هذا المضيف.
+
+plugins-paseo-market-failed = فشل طلب الإضافة.
+
+plugins-paseo-market-gallery = معرض الإضافات
+
+plugins-paseo-market-group = التجميع حسب
+
+plugins-paseo-market-group-none = بلا تجميع
+
+plugins-paseo-market-hide-metadata = إخفاء البيانات الوصفية
+
+plugins-paseo-market-host-off = الإضافات معطّلة على هذا المضيف.
+
+plugins-paseo-market-host-trust = يتيح تفعيل الإضافات لكل إضافة مفعّلة تشغيل تعليمات برمجية موثوقة على هذا المضيف.
+
+plugins-paseo-market-inspect = فحص المجلد
+
+plugins-paseo-market-installed = أكّد المضيف التثبيت.
+
+plugins-paseo-market-invalid-display = أدخل عنوانًا من حرف واحد إلى 40 حرفًا وتحقّق من إعدادات العرض.
+
+plugins-paseo-market-open = فتح
+
+plugins-paseo-market-path = المسار المطلق لمجلد على المضيف
+
+plugins-paseo-market-pending = في انتظار ردّ المضيف…
+
+plugins-paseo-market-permission = رفض المضيف الإذن. استخدم اتصالًا مصرحًا به للمسؤول.
+
+plugins-paseo-market-reload-failed = لم تبدأ الإضافة في العمل. تحقّق من سجلاتها.
+
+plugins-paseo-market-reloaded = أعاد المضيف تحميل الإضافة.
+
+plugins-paseo-market-reviewed = تاريخ المراجعة في السجل
+
+plugins-paseo-market-save = حفظ الإعدادات
+
+plugins-paseo-market-saved = حُفظت الإعدادات.
+
+plugins-paseo-market-show-metadata = إظهار البيانات الوصفية
+
+plugins-paseo-market-unavailable = هذا المضيف لا يعلن عن دعم هذه الميزة للإضافات.
+
+plugins-paseo-market-uncertain = لم يؤكّد المضيف التغيير. أعد الاتصال عند الحاجة وحدّث قائمة الإضافات المثبتة قبل المحاولة مجددًا.

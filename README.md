@@ -38,7 +38,9 @@ See [docs/VISION.md](docs/VISION.md) for the long version and
 ## Status
 
 The separate Vessel 1.0 GPUI desktop connects to the TypeScript daemon. Its
-development build, package recipes and verification are in the
+Files page can open a registered local workspace in the user's editor or file
+manager and choose a workspace file through the native picker. Development
+build, package recipes and verification are in the
 [native workspace guide](spikes/native/README.md#vessel-10-daemon-connection).
 
 Milestones 1 to 7 are done, on `main`, and green on Linux, macOS and

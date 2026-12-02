@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use vessel_proto::ProjectId;
 
 use super::projects::{ProjectKey, ProjectKeyed};
-use crate::open_targets::{ForgeSite, TargetId};
+use crate::open_targets::{ForgeSite, Kind, TargetId};
 
 /// The most projects with a chosen editor kept.
 pub const MAX_PREFERRED_EDITORS: usize = 256;
@@ -130,6 +130,57 @@ impl ProjectKeyed for PreferredEditors {
             any = true;
         }
         any
+    }
+}
+
+/// Local desktop editor choices for the opaque Paseo server/project pair.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct PaseoEditors(Vec<PaseoEditor>);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct PaseoEditor {
+    server: String,
+    project: String,
+    editor: String,
+}
+
+impl PaseoEditors {
+    /// The default document omits the empty list.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// The explicit editor chosen on this desktop for this project.
+    #[must_use]
+    pub fn get(&self, server: &str, project: &str) -> Option<TargetId> {
+        let choice = self.0.iter().find(|entry| entry.matches(server, project))?;
+        TargetId::from_id(&choice.editor).filter(|target| target.kind() == Kind::Editor)
+    }
+
+    pub(super) fn set(&mut self, server: &str, project: &str, editor: &str) {
+        if ![server, project]
+            .iter()
+            .all(|id| !id.is_empty() && id.len() <= 4096 && !id.chars().any(char::is_control))
+            || !TargetId::from_id(editor).is_some_and(|target| target.kind() == Kind::Editor)
+        {
+            return;
+        }
+        self.0.retain(|entry| !entry.matches(server, project));
+        self.0.push(PaseoEditor {
+            server: server.to_owned(),
+            project: project.to_owned(),
+            editor: editor.to_owned(),
+        });
+        let excess = self.0.len().saturating_sub(MAX_PREFERRED_EDITORS);
+        drop(self.0.drain(..excess));
+    }
+}
+
+impl PaseoEditor {
+    fn matches(&self, server: &str, project: &str) -> bool {
+        self.server == server && self.project == project
     }
 }
 

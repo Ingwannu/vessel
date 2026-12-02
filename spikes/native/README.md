@@ -58,6 +58,13 @@ the process and host ownership boundaries. Optional integrated witnesses
 write separate ledgers alongside the baseline
 [desktop flow gate](scripts/paseo-gate/README.md).
 
+In **Files** on the configured local daemon, use **Choose editor** to save a
+per-project choice, **Open workspace folder** to open the registered checkout
+in the file manager, or **Choose local file** to browse files inside that
+checkout through the system dialog. **Open in editor** on a text file opens
+at its selected line or caret. Linux needs a working XDG FileChooser portal.
+See the [workspace desktop actions ADR](../../docs/adr/vessel-1-gpui-workspace-desktop-actions.md).
+
 Open **Hosts → Add host** to register a destination through the managing
 daemon. The review shows the endpoint and, for a relay invitation, the
 expected daemon ID and public-key fingerprint. **Pair device** shows an

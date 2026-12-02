@@ -1,5 +1,7 @@
 //! Bounded actor messages and caller-owned reply channels.
 
+use std::time::Duration;
+
 use serde_json::Value;
 use tokio::sync::oneshot;
 
@@ -23,6 +25,7 @@ pub(super) enum Answer {
     Reply {
         request_id: String,
         response_type: String,
+        timeout: Duration,
         reply: oneshot::Sender<Result<Value, PaseoError>>,
     },
 }

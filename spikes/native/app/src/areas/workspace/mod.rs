@@ -47,6 +47,8 @@ pub(crate) use code::{code_beside, code_toggle, frame_row};
 pub(crate) use code::{diff_row, file_header_frame, note_row};
 pub(crate) use directory_entry::render as render_directory_entry;
 pub(crate) use open_targets::open_button as open_in_editor;
+#[cfg(feature = "paseo-desktop")]
+pub(crate) use open_targets::this_computer as desktop_open_targets;
 pub(crate) use open_targets::{FolderResolution, LocalDirectoryLauncher, Origin as OpenOrigin};
 #[cfg(all(test, not(target_arch = "wasm32")))]
 pub(in crate::areas) use open_targets::{

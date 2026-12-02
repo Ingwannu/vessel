@@ -18,6 +18,7 @@ fn plugin(
         description: None,
         failure: None,
         enablement: None,
+        listing: None,
     })
 }
 

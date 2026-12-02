@@ -159,7 +159,7 @@ pub(super) fn listen(scope: &Scope) -> io::Result<Listener> {
 
 fn server_options() -> ServerOptions {
     let mut options = ServerOptions::new();
-    options.max_instances(2).reject_remote_clients(true);
+    let _configured = options.max_instances(2).reject_remote_clients(true);
     options
 }
 
@@ -205,8 +205,8 @@ async fn admit_client(
     stream.write_all(&client).await?;
     let mut server = [0; NONCE_LEN];
     let mut proof = [0; PROOF_LEN];
-    stream.read_exact(&mut server).await?;
-    stream.read_exact(&mut proof).await?;
+    let _server_bytes = stream.read_exact(&mut server).await?;
+    let _proof_bytes = stream.read_exact(&mut proof).await?;
     mac(key, Proof::Server, &client, &server)?
         .verify_slice(&proof)
         .map_err(|_error| io::Error::from(io::ErrorKind::PermissionDenied))?;
@@ -221,7 +221,7 @@ async fn admit_server(
     key: &[u8; NONCE_LEN],
 ) -> io::Result<()> {
     let mut client = [0; NONCE_LEN];
-    stream.read_exact(&mut client).await?;
+    let _client_bytes = stream.read_exact(&mut client).await?;
     let server = *Uuid::new_v4().as_bytes();
     let proof = mac(key, Proof::Server, &client, &server)?
         .finalize()
@@ -229,7 +229,7 @@ async fn admit_server(
     stream.write_all(&server).await?;
     stream.write_all(&proof).await?;
     let mut proof = [0; PROOF_LEN];
-    stream.read_exact(&mut proof).await?;
+    let _proof_bytes = stream.read_exact(&mut proof).await?;
     mac(key, Proof::Client, &client, &server)?
         .verify_slice(&proof)
         .map_err(|_error| io::Error::from(io::ErrorKind::PermissionDenied))

@@ -5,6 +5,7 @@ mod agent;
 mod input;
 #[cfg(any(target_os = "linux", windows))]
 mod ipc;
+pub(super) mod workspace;
 
 use std::{ffi::OsString, sync::Arc};
 

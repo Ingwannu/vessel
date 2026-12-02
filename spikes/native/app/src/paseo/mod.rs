@@ -44,6 +44,7 @@ struct PageContext {
     runtime: Handle,
     selection: Entity<Selection>,
     workspace_restore: Entity<WorkspaceRestore>,
+    local_desktop: Option<desktop_entry::workspace::LocalDesktop>,
 }
 
 impl PageContext {

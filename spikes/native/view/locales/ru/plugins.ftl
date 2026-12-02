@@ -238,3 +238,67 @@ plugins-paseo-native-no-projects = На этом хосте нет проект�
 plugins-paseo-native-no-workspaces = В этом проекте нет активных рабочих пространств.
 
 plugins-paseo-native-more = Загрузить ещё рабочие пространства
+
+plugins-paseo-market-absolute-path = Укажите абсолютный путь к каталогу на хосте.
+
+plugins-paseo-market-activated = Расширения включены на этом хосте.
+
+plugins-paseo-market-confirm-host = Доверять и включить расширения
+
+plugins-paseo-market-confirm-install = Доверять и установить
+
+plugins-paseo-market-conflict = Настройки изменились на хосте. Загрузите их заново перед сохранением.
+
+plugins-paseo-market-directory = Установить из каталога
+
+plugins-paseo-market-display = Настройки отображения
+
+plugins-paseo-market-display-title = Заголовок
+
+plugins-paseo-market-electron = Откройте экраны и настройки этого расширения в Electron.
+
+plugins-paseo-market-empty = В галерее этого хоста нет расширений.
+
+plugins-paseo-market-failed = Не удалось выполнить запрос расширения.
+
+plugins-paseo-market-gallery = Галерея расширений
+
+plugins-paseo-market-group = Группировать по
+
+plugins-paseo-market-group-none = Без группировки
+
+plugins-paseo-market-hide-metadata = Скрыть метаданные
+
+plugins-paseo-market-host-off = Расширения выключены на этом хосте.
+
+plugins-paseo-market-host-trust = После включения все активированные расширения смогут выполнять доверенный код на этом хосте.
+
+plugins-paseo-market-inspect = Проверить каталог
+
+plugins-paseo-market-installed = Хост подтвердил установку.
+
+plugins-paseo-market-invalid-display = Введите заголовок длиной от 1 до 40 символов и проверьте настройки отображения.
+
+plugins-paseo-market-open = Открыть
+
+plugins-paseo-market-path = Абсолютный путь к каталогу на хосте
+
+plugins-paseo-market-pending = Ожидание ответа хоста…
+
+plugins-paseo-market-permission = Хост отказал в доступе. Используйте разрешённое подключение администратора.
+
+plugins-paseo-market-reload-failed = Расширение не запустилось. Проверьте журналы.
+
+plugins-paseo-market-reloaded = Хост перезагрузил расширение.
+
+plugins-paseo-market-reviewed = Дата проверки в реестре
+
+plugins-paseo-market-save = Сохранить настройки
+
+plugins-paseo-market-saved = Настройки сохранены.
+
+plugins-paseo-market-show-metadata = Показать метаданные
+
+plugins-paseo-market-unavailable = Хост не сообщает о поддержке этой функции расширений.
+
+plugins-paseo-market-uncertain = Хост не подтвердил изменение. При необходимости подключитесь заново и обновите список установленных расширений перед повторной попыткой.

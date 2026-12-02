@@ -238,3 +238,67 @@ plugins-paseo-native-no-projects = Não há projetos neste host.
 plugins-paseo-native-no-workspaces = Não há espaços de trabalho ativos neste projeto.
 
 plugins-paseo-native-more = Carregar mais espaços de trabalho
+
+plugins-paseo-market-absolute-path = Informe um diretório absoluto no host.
+
+plugins-paseo-market-activated = Os plugins estão ativados neste host.
+
+plugins-paseo-market-confirm-host = Confiar e ativar plugins
+
+plugins-paseo-market-confirm-install = Confiar e instalar
+
+plugins-paseo-market-conflict = As configurações mudaram no host. Recarregue-as antes de salvar novamente.
+
+plugins-paseo-market-directory = Instalar de um diretório
+
+plugins-paseo-market-display = Configurações de exibição
+
+plugins-paseo-market-display-title = Título
+
+plugins-paseo-market-electron = Abra as telas e configurações deste plugin no Electron.
+
+plugins-paseo-market-empty = Não há plugins na galeria deste host.
+
+plugins-paseo-market-failed = A solicitação do plugin falhou.
+
+plugins-paseo-market-gallery = Galeria de plugins
+
+plugins-paseo-market-group = Agrupar por
+
+plugins-paseo-market-group-none = Sem agrupamento
+
+plugins-paseo-market-hide-metadata = Ocultar metadados
+
+plugins-paseo-market-host-off = Os plugins estão desativados neste host.
+
+plugins-paseo-market-host-trust = A ativação permite que todas as instalações habilitadas executem código confiável neste host.
+
+plugins-paseo-market-inspect = Inspecionar diretório
+
+plugins-paseo-market-installed = O host confirmou a instalação.
+
+plugins-paseo-market-invalid-display = Informe um título de 1 a 40 caracteres e confira as configurações de exibição.
+
+plugins-paseo-market-open = Abrir
+
+plugins-paseo-market-path = Diretório absoluto no host
+
+plugins-paseo-market-pending = Aguardando a resposta do host…
+
+plugins-paseo-market-permission = O host negou a permissão. Use uma conexão de administrador autorizada.
+
+plugins-paseo-market-reload-failed = O plugin não entrou em execução. Confira os logs.
+
+plugins-paseo-market-reloaded = O host recarregou o plugin.
+
+plugins-paseo-market-reviewed = Data da revisão no registro
+
+plugins-paseo-market-save = Salvar configurações
+
+plugins-paseo-market-saved = Configurações salvas.
+
+plugins-paseo-market-show-metadata = Mostrar metadados
+
+plugins-paseo-market-unavailable = Este host não anuncia este recurso de plugins.
+
+plugins-paseo-market-uncertain = O host não confirmou a alteração. Reconecte-se, se necessário, e atualize a lista de instalações antes de tentar novamente.

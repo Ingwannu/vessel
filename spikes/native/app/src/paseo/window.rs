@@ -15,7 +15,7 @@ use vessel_app_link::paseo::{
 use super::{
     PageContext, Selection, WorkspaceRestore,
     config::{Endpoint, LocalEndpoint},
-    desktop_entry::LaunchInbox,
+    desktop_entry::{LaunchInbox, workspace::LocalDesktop},
     navigation::{Pages, Route},
     notices, projects,
     settings::local_preferences,
@@ -50,6 +50,7 @@ impl Scope {
         target: Option<HostId>,
         client: PaseoClient,
         runtime: Handle,
+        desktop: Option<LocalDesktop>,
         restore: WorkspaceRestore,
         cx: &mut Context<'_, Desktop>,
     ) -> Self {
@@ -90,6 +91,7 @@ impl Scope {
                 runtime,
                 selection,
                 workspace_restore: cx.new(|_| restore),
+                local_desktop: desktop,
             },
             _watch: watch,
             _selection: observe,
@@ -140,7 +142,18 @@ impl Desktop {
             Ok(endpoint) => {
                 desktop.local = endpoint.local;
                 let client = PaseoClient::start(endpoint.transport, &runtime);
-                let scope = Scope::new(None, client, runtime, WorkspaceRestore::Available, cx);
+                let local = desktop
+                    .local
+                    .as_ref()
+                    .map(|_| LocalDesktop::new(&client, desktop.navigation.subscribe()));
+                let scope = Scope::new(
+                    None,
+                    client,
+                    runtime,
+                    local,
+                    WorkspaceRestore::Available,
+                    cx,
+                );
                 desktop.manager = Some(scope.page.clone());
                 desktop.scope = Some(scope);
             }
@@ -264,10 +277,22 @@ impl Desktop {
         notices::viewing_agent(cx, None);
         // Explicit host selection still hydrates that host's tab list.
         // Its saved active workspace cannot replace the requested route.
+        let desktop = self
+            .local
+            .as_ref()
+            .and_then(|_| {
+                self.manager
+                    .as_ref()?
+                    .local_desktop
+                    .as_ref()?
+                    .for_client(&client)
+            })
+            .cloned();
         self.scope = Some(Scope::new(
             target,
             client,
             runtime,
+            desktop,
             WorkspaceRestore::Blocked,
             cx,
         ));

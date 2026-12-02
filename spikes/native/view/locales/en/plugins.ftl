@@ -268,3 +268,99 @@ plugins-paseo-native-no-workspaces = No active workspaces in this project.
 
 # Load the selected daemon’s next opaque workspace cursor.
 plugins-paseo-native-more = Load more workspaces
+
+# Error for the install directory input.
+plugins-paseo-market-absolute-path = Enter an absolute directory on the host.
+
+# Saved host-wide switch now enabled.
+plugins-paseo-market-activated = Plugins are enabled on this host.
+
+# Confirm the host-wide code trust action.
+plugins-paseo-market-confirm-host = Trust and enable plugins
+
+# Confirm installing the identified reviewed listing or host directory.
+plugins-paseo-market-confirm-install = Trust and install
+
+# The host changed the settings revision during editing.
+plugins-paseo-market-conflict = Settings changed on the host. Reload the settings before saving again.
+
+# Open directory-based installation.
+plugins-paseo-market-directory = Install from directory
+
+# The registered display settings screen.
+plugins-paseo-market-display = Display settings
+
+# The name field in the display settings.
+plugins-paseo-market-display-title = Title
+
+# Where the client bundle's screens and settings can be opened.
+plugins-paseo-market-electron = Open this plugin’s screens and settings in Electron.
+
+# The daemon's registry returned zero listings.
+plugins-paseo-market-empty = No plugins in this host’s gallery.
+
+# A plugin operation failed without known details.
+plugins-paseo-market-failed = The plugin request failed.
+
+# Navigate to reviewed registry listings.
+plugins-paseo-market-gallery = Plugin gallery
+
+# Caption for the group-by choice.
+plugins-paseo-market-group = Group by
+
+# Choice for no grouping.
+plugins-paseo-market-group-none = No grouping
+
+# Turn the draft's metadata setting off.
+plugins-paseo-market-hide-metadata = Hide metadata
+
+# The selected daemon's global setting is off.
+plugins-paseo-market-host-off = Plugins are turned off on this host.
+
+# Confirmation body for the global plugin switch.
+plugins-paseo-market-host-trust = Enabling plugins lets all enabled installations run trusted code on this host.
+
+# Read the directory manifest on the selected host.
+plugins-paseo-market-inspect = Inspect directory
+
+# Install acknowledgement from the daemon.
+plugins-paseo-market-installed = Installation confirmed by the host.
+
+# Settings validation failed at the daemon or in the title field.
+plugins-paseo-market-invalid-display = Enter a title of 1 to 40 characters and check the display settings.
+
+# Open an installed plugin's detail.
+plugins-paseo-market-open = Open
+
+# Label for an absolute path on the daemon machine.
+plugins-paseo-market-path = Absolute directory on the host
+
+# Waiting on a daemon operation with its action disabled.
+plugins-paseo-market-pending = Waiting for the host…
+
+# The selected connection's authorization rejected an operation.
+plugins-paseo-market-permission = The host denied permission. Use an authorized admin connection.
+
+# A plugin failed to reach running after Reload.
+plugins-paseo-market-reload-failed = The plugin did not reach Running. Check its logs.
+
+# The daemon confirmed the installed plugin's reload.
+plugins-paseo-market-reloaded = The host reloaded the plugin.
+
+# Prefix next to the registry's review date.
+plugins-paseo-market-reviewed = Registry review date
+
+# Save the example host settings.
+plugins-paseo-market-save = Save settings
+
+# The daemon confirmed a revisioned settings change.
+plugins-paseo-market-saved = Settings saved.
+
+# Turn the draft's metadata setting on.
+plugins-paseo-market-show-metadata = Show metadata
+
+# The selected daemon does not advertise the capability.
+plugins-paseo-market-unavailable = This host does not advertise this plugin capability.
+
+# An operation timed out or was interrupted, so reread the host state before retrying.
+plugins-paseo-market-uncertain = The host did not confirm the change. Reconnect if needed and refresh the installed list before trying again.

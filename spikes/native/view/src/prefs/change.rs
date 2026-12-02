@@ -76,6 +76,15 @@ pub enum PreferenceChange {
         /// Enable or disable this choice.
         enabled: bool,
     },
+    /// Choose an installed editor for one registered Paseo project.
+    PaseoEditor {
+        /// The authenticated server ID.
+        server: String,
+        /// The server's exact project ID.
+        project: String,
+        /// The fixed editor target ID.
+        editor: String,
+    },
     /// Lines the built-in terminal keeps above its screen; applies to open
     /// terminals at once.
     TerminalScrollback(crate::terminal::ScrollbackLines),
@@ -243,6 +252,13 @@ impl Preferences {
             PreferenceChange::TitleCount(title) => self.notifications.title = *title,
             PreferenceChange::PaseoNotice { setting, enabled } => {
                 self.paseo_notices.set(setting, *enabled);
+            }
+            PreferenceChange::PaseoEditor {
+                server,
+                project,
+                editor,
+            } => {
+                self.paseo_editors.set(server, project, editor);
             }
             PreferenceChange::TerminalScrollback(lines) => self.terminal.scrollback = *lines,
             PreferenceChange::SidebarGroup(group) => self.sidebar.group = *group,
