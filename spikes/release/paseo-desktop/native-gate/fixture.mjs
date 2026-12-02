@@ -13,21 +13,22 @@ const { readLocalCredentialForTarget } = await import(
   source("packages/server/dist/server/server/daemon-instance.js")
 );
 const endpoint = "127.0.0.1:7767";
-const options = () => ({
-  clientId: randomUUID(),
+const sdkClientIds = { unauthorized: randomUUID(), seed: randomUUID() };
+const options = (clientId) => ({
+  clientId,
   clientType: "cli",
   capabilities: { all_providers: true },
   connectTimeoutMs: 8000,
   reconnect: { enabled: false },
 });
-const unauthorized = createHostClient(endpoint, options());
+const unauthorized = createHostClient(endpoint, options(sdkClientIds.unauthorized));
 try {
   await assert.rejects(unauthorized.connect(), /password.required|required.password/i);
 } finally {
   await unauthorized.close();
 }
 const client = createHostClient(endpoint, {
-  ...options(),
+  ...options(sdkClientIds.seed),
   localCredential: () => readLocalCredentialForTarget(home, endpoint) ?? undefined,
 });
 try {
@@ -73,7 +74,8 @@ try {
   const { projects } = await client.listProjects();
   assert.equal(projects.find(({ projectId }) => projectId === project.projectId)?.projectDisplayName,
     projectName);
-  writeFileSync(output, JSON.stringify({ serverId, routes }), { flag: "wx" });
+  writeFileSync(output, JSON.stringify({ serverId, routes, sdkClientIds: Object.values(sdkClientIds) }),
+    { flag: "wx", mode: 0o600 });
 } finally {
   await client.close();
 }

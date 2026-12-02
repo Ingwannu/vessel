@@ -37,6 +37,11 @@ def main():
                  + ("Passed |" if report.get("unauthenticatedClientRejected") is True else "Unverified |"))
     lines.append("| Authenticated SDK read back the named fixture project | "
                  + ("Passed |" if report.get("fixtureProjectListed") is True else "Unverified |"))
+    diagnostics = report.get("daemonObservation", {})
+    for key, title in (("nonSdkHello", "Daemon accepted a non-SDK loopback hello during app exercise"),
+                       ("nonSdkProjectList", "Daemon counted a project-list request beyond the SDK read")):
+        status = "Observed" if diagnostics.get(key) is True else "Unverified"
+        lines.append(f"| {title} | {status} |")
     visual = report.get("ordinaryVisual", {})
     for key, title in (
         ("foregroundWindow", "Native foreground window present"),

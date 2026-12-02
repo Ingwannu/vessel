@@ -47,8 +47,12 @@ Install and foreground launch are recorded independently of GUI capture.
 The summary exposes the two macOS capability checks separately.
 If a project label is missing, the summary distinguishes a missing native
 window, unstable capture, unreadable text, and recognized connection
-states. Only fixed observations are emitted. The project and click
-witnesses still require the native window to show the synthetic labels.
+states. The pinned daemon's existing info-level events report accepted
+loopback hellos during app exercise and whether its project-list count
+exceeds the seed SDK's single read. The fixture excludes both seed SDK
+identities. These diagnostics do not substitute for the project and
+click witnesses. macOS window capture excludes the shadow because it
+would offset the click when mapping screenshot pixels to screen points.
 
 The ordinary suite is the gate for the first packaged GPUI preview.
 Cold and warm URI activation need a later package with the desktop URI

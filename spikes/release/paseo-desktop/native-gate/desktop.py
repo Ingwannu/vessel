@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 import json
+import math
 import os
 from pathlib import Path
 import platform
@@ -286,7 +287,8 @@ class Mac:
         return Window(data["pid"], data["window"], Path(data["path"]), rect)
 
     def screenshot(self, window, output):
-        run(["screencapture", "-x", "-l", str(window.handle), output], timeout=8)
+        # WindowServer reports content bounds in points, excluding the shadow.
+        run(["screencapture", "-x", "-o", "-l", str(window.handle), output], timeout=8)
 
     def ocr(self, frame):
         return json.loads(run([self.visual, "ocr", frame], timeout=12, capture=True))
@@ -295,6 +297,9 @@ class Mac:
         x, y = point
         left, top, width, height = window.rect
         frame_width, frame_height = frame_bounds
+        require(0 <= x < frame_width and 0 <= y < frame_height
+                and math.isclose(frame_width / width, frame_height / height, rel_tol=0.02),
+                "macos_frame_window_scale")
         run([self.visual, "click", str(left + x * width / frame_width),
              str(top + y * height / frame_height)])
 

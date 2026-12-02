@@ -26,6 +26,8 @@ PORT = 7767
 PROJECT_MARKER = "Vessel Fixture Project"
 WORKSPACE_MARKER = "Vessel Fixture Workshop"
 SHA = re.compile(r"[a-f0-9]{40}")
+CLIENT_ID = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
+DAEMON_DIAGNOSTIC_LIMIT = 4 * 1024 * 1024
 
 
 def diagnosed(stage, operation, *args):
@@ -103,6 +105,7 @@ def private_environment(scratch, home):
         "GIT_TERMINAL_PROMPT": "0", "VESSEL_APP_HOME": str(home),
         "PASEO_NODE_ENV": "development", "PASEO_SERVER_ID": "srv_vessel_desktop_fixture",
         "PASEO_LISTEN": f"127.0.0.1:{PORT}", "PASEO_RELAY_ENABLED": "false",
+        "PASEO_LOG_CONSOLE_LEVEL": "info", "PASEO_LOG_CONSOLE_FORMAT": "json",
         "PASEO_SERVICE_PROXY_ENABLED": "false", "PASEO_WEB_UI_ENABLED": "false",
         "PASEO_DICTATION_ENABLED": "0", "PASEO_VOICE_MODE_ENABLED": "0",
         "PASEO_LOCAL_SPEECH_AUTO_DOWNLOAD": "0",
@@ -196,6 +199,44 @@ def listener_closed():
     return result in {errno.ECONNREFUSED, getattr(errno, "WSAECONNREFUSED", errno.ECONNREFUSED)}
 
 
+def daemon_observations(log, sdk_client_ids, launch_ms, cleanup_ms):
+    # Match the pinned daemon's normal structured events. The entire file is
+    # runner-private. Only these booleans can reach the public summary.
+    try:
+        with log.open("rb") as stream:
+            content = stream.read(DAEMON_DIAGNOSTIC_LIMIT + 1)
+    except OSError:
+        return {}
+    if len(content) > DAEMON_DIAGNOSTIC_LIMIT:
+        return {}
+    accepted = False
+    project_lists = 0
+    for line in content.splitlines():
+        try:
+            item = json.loads(line)
+        except (UnicodeError, ValueError):
+            continue
+        if not isinstance(item, dict):
+            continue
+        if item.get("msg") == "Client connected via hello":
+            client, timestamp = item.get("clientId"), item.get("time")
+            if (isinstance(client, str) and CLIENT_ID.fullmatch(client)
+                    and client not in sdk_client_ids and isinstance(timestamp, int)
+                    and launch_ms <= timestamp <= cleanup_ms and item.get("peer") == "loopback"
+                    and item.get("host") == f"127.0.0.1:{PORT}"):
+                accepted = True
+        if item.get("msg") == "ws_runtime_metrics":
+            counts = item.get("inboundSessionRequestTypesTop")
+            if isinstance(counts, list):
+                for count in counts:
+                    if (isinstance(count, list) and len(count) == 2 and count[0] == "project.list.request"
+                            and type(count[1]) is int and count[1] > 0):
+                        project_lists += count[1]
+    # Only the seeding SDK and the installed apps read projects. One explicit
+    # SDK read precedes app launch. Cleanup's CLI sends only the shutdown RPC.
+    return {"nonSdkHello": accepted, "nonSdkProjectList": accepted and project_lists > 1}
+
+
 def normalize(value):
     return re.sub(r"[^a-z0-9]+", "", value.casefold())
 
@@ -243,7 +284,7 @@ class Gate:
             lines = diagnosed("native_ocr", self.desktop.ocr, frame)
             point = label_position(lines, marker)
             after = diagnosed("native_foreground_probe", self.desktop.foreground)
-            if not after or (window.pid, window.handle) != (after.pid, after.handle):
+            if not after or (window.pid, window.handle, window.rect) != (after.pid, after.handle, after.rect):
                 return None
             if fixture_server is not None:
                 self.record_ordinary_visual(lines, fixture_server)
@@ -388,7 +429,8 @@ def dispatch(args):
     require(SHA.fullmatch(args.commit), "invalid_dispatch_commit")
     windows = sys.platform == "win32"
     require(windows or sys.platform == "darwin", "unsupported_desktop")
-    for key in ("VESSEL_APP_HOME", "VESSEL_APP_HOST", "VESSEL_GPUI_PORT"):
+    for key in ("VESSEL_APP_HOME", "VESSEL_APP_HOST", "VESSEL_GPUI_PORT", "VESSEL_GPUI_ENDPOINT",
+                "VESSEL_GPUI_SERVER_ID", "VESSEL_GPUI_PASSWORD_FILE"):
         require(key not in os.environ, "desktop_environment_not_clean")
     desktop = Windows(args.elevated_diagnostics) if windows else Mac()
     require(windows or not args.elevated_diagnostics, "diagnostics_requires_windows")
@@ -410,6 +452,7 @@ def dispatch(args):
         gate = Gate(desktop, scratch, args.suite)
         installed = False
         passed = False
+        launch_ms = None
         try:
             installed = True
             portable = diagnosed("package_install", desktop.install, artifacts, scratch)
@@ -429,6 +472,7 @@ def dispatch(args):
             receipt["unauthenticatedClientRejected"] = True
             receipt["fixtureProjectListed"] = True
             receipt["fixtureServerId"] = fixture["serverId"]
+            launch_ms = time.time_ns() // 1_000_000
             gate.launch_installed()
             gate.scenarios(portable, fixture)
             passed = True
@@ -436,12 +480,16 @@ def dispatch(args):
             receipt["failure"] = str(error)
             raise
         finally:
+            cleanup_ms = time.time_ns() // 1_000_000
             try:
                 finalize_fixture(gate, desktop, daemon, installed, receipt)
             finally:
                 receipt["stages"] = gate.evidence
                 receipt["capabilities"] = gate.capabilities
                 receipt["ordinaryVisual"] = gate.ordinary_visual
+                if launch_ms is not None:
+                    receipt["daemonObservation"] = daemon_observations(
+                        daemon.log, fixture["sdkClientIds"], launch_ms, cleanup_ms)
                 if windows:
                     receipt["capabilities"]["windowsFixtureElevated"] = desktop.fixture_elevated
                     if desktop.app_elevated:
