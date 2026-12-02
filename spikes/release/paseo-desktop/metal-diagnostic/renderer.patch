@@ -1,0 +1,147 @@
+--- a/src/metal_renderer.rs
++++ b/src/metal_renderer.rs
+@@ -0,0 +1,3 @@
++#[cfg(target_os = "macos")]
++mod vessel_probe;
++
+@@ -520,0 +524,2 @@
++        #[cfg(target_os = "macos")]
++        let probe = vessel_probe::Probe::begin(scene);
+@@ -534,0 +540,5 @@
++        #[cfg(target_os = "macos")]
++        if let Some(probe) = probe {
++            probe.viewport(viewport_size);
++            probe.record("next_drawable_entered");
++        }
+@@ -535,0 +546,4 @@
++            #[cfg(target_os = "macos")]
++            if let Some(probe) = probe {
++                probe.record("drawable_acquired");
++            }
+@@ -537,0 +552,4 @@
++            #[cfg(target_os = "macos")]
++            if let Some(probe) = probe {
++                probe.record("drawable_unavailable");
++            }
+@@ -547,0 +566,4 @@
++                #[cfg(target_os = "macos")]
++                if let Some(probe) = probe {
++                    probe.record("encode_failed");
++                }
+@@ -552,0 +575,5 @@
++        #[cfg(target_os = "macos")]
++        if let Some(probe) = probe {
++            probe.record("encode_succeeded");
++            probe.attach(&command_buffer, drawable);
++        }
+@@ -554,0 +582,4 @@
++            #[cfg(target_os = "macos")]
++            if let Some(probe) = probe {
++                probe.record("submitted");
++            }
+@@ -559,0 +591,4 @@
++            #[cfg(target_os = "macos")]
++            if let Some(probe) = probe {
++                probe.record("submitted");
++            }
+--- /dev/null
++++ b/src/metal_renderer/vessel_probe.rs
+@@ -0,0 +1,98 @@
++//! Fixture-only observations of two actual onscreen Metal draws.
++
++use std::{
++    ptr::NonNull,
++    sync::atomic::{AtomicU8, Ordering},
++};
++
++use block2::RcBlock;
++use foreign_types::ForeignTypeRef;
++use gpui::{DevicePixels, Scene, Size};
++use objc2::runtime::AnyObject;
++
++const TARGET: &str = "vessel_gpui_macos_metal";
++const PROJECT_ARMED: &str = "vessel_gpui_macos_metal_project_armed";
++static OBSERVED: AtomicU8 = AtomicU8::new(0);
++
++#[derive(Clone, Copy)]
++pub(super) struct Probe(&'static str);
++
++impl Probe {
++    pub(super) fn begin(scene: &Scene) -> Option<Self> {
++        if !log::log_enabled!(target: TARGET, log::Level::Info) {
++            return None;
++        }
++        let (bit, label) = if log::log_enabled!(target: PROJECT_ARMED, log::Level::Info) {
++            (2, "project")
++        } else {
++            (1, "initial")
++        };
++        if OBSERVED.fetch_or(bit, Ordering::Relaxed) & bit != 0 {
++            return None;
++        }
++        let probe = Self(label);
++        probe.record("draw_entered");
++        let quads = !scene.quads.is_empty();
++        let glyphs = !scene.monochrome_sprites.is_empty() || !scene.subpixel_sprites.is_empty();
++        if quads
++            || glyphs
++            || !scene.polychrome_sprites.is_empty()
++            || !scene.paths.is_empty()
++            || !scene.underlines.is_empty()
++            || !scene.shadows.is_empty()
++            || !scene.surfaces.is_empty()
++        {
++            probe.record("scene_nonempty");
++        }
++        if quads {
++            probe.record("scene_has_quads");
++        }
++        if glyphs {
++            probe.record("scene_has_glyph_sprites");
++        }
++        Some(probe)
++    }
++
++    pub(super) fn viewport(self, size: Size<DevicePixels>) {
++        if size.width.0 > 0 && size.height.0 > 0 {
++            self.record("viewport_nonempty");
++        }
++    }
++
++    pub(super) fn record(self, stage: &'static str) {
++        log::info!(target: TARGET, "{} {stage}", self.0);
++    }
++
++    pub(super) fn attach(
++        self,
++        buffer: &metal::CommandBufferRef,
++        drawable: &metal::MetalDrawableRef,
++    ) {
++        let completed = RcBlock::new(move |object: NonNull<AnyObject>| {
++            // SAFETY: Metal passes the live command buffer to its completion
++            // callback, and we only borrow it for this invocation.
++            let buffer = unsafe { metal::CommandBufferRef::from_ptr(object.as_ptr().cast()) };
++            match buffer.status() {
++                metal::MTLCommandBufferStatus::Completed => self.record("command_completed"),
++                metal::MTLCommandBufferStatus::Error => self.record("command_error"),
++                _ => {}
++            }
++        });
++        let presented = RcBlock::new(move |object: NonNull<AnyObject>| {
++            // SAFETY: The presented callback supplies its live drawable.
++            let drawable = unsafe { metal::DrawableRef::from_ptr(object.as_ptr().cast()) };
++            self.record("present_callback");
++            let time = drawable.presented_time();
++            if time.is_finite() && time > 0.0 {
++                self.record("presented");
++            }
++        });
++        // SAFETY: As in the renderer's instance-buffer completion handler,
++        // these wrappers use the same Objective-C block ABI. Both callbacks
++        // carry only a static cohort name and never retain Metal objects.
++        unsafe {
++            buffer.add_completed_handler(&*RcBlock::as_ptr(&completed).cast());
++            drawable.add_presented_handler(&*RcBlock::as_ptr(&presented).cast());
++        }
++    }
++}
