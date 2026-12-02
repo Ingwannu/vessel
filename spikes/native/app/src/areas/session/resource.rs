@@ -14,8 +14,8 @@ pub(crate) struct SessionView {
     pub(crate) resuming: Option<String>,
     /// Why starting it again failed, under the composer.
     pub(crate) resume_error: Option<String>,
-    /// A failed resume's text, put back in the composer on the next frame.
-    pub(super) restore: std::cell::RefCell<Option<String>>,
+    /// Draft text waiting for a window frame after a node reply.
+    pub(in crate::areas) restore: std::cell::RefCell<Option<String>>,
     pub(crate) pending: Option<Pending>,
     pub(crate) conversation: Conversation,
     pub(crate) entries: ListState,

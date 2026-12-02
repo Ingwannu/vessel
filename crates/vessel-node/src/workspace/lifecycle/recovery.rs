@@ -4,16 +4,18 @@
 use std::sync::Arc;
 
 use chrono::Utc;
-use vessel_proto::WorkspaceId;
 use vessel_proto::registry::{
     RegistryRevision, WorkspaceBacking, WorkspaceDescriptor, WorkspaceLifecycle, WorkspacePin,
 };
+use vessel_proto::workspace::WorkspaceRoot;
+use vessel_proto::{WorkspaceId, WorktreeId};
 use vessel_store::{
     RegistryRecord, RegistryReservation, RegistryResourceReadiness, RegistryStartState,
     ReservationStage, StoreError, WorkspaceArchivePurpose,
 };
 
 use super::WorkspaceActors;
+use crate::workspace::projects::admission::ProjectAdmission;
 use crate::workspace::{WorkspaceError, Workspaces};
 
 /// What the next caller can safely do with the existing provision.
@@ -56,34 +58,55 @@ impl Workspaces {
         // the exact worktree. A missing receipt cannot prove Git did
         // nothing, so that reservation still holds its capacity.
         let admission = self.admit_project(reserved.intent.project).await?;
-        let repaired = self.recover_workspace_backing(reserved, worktree).await;
-        drop(admission);
-        repaired.map(ReconciledProvision::Published)
+        self.recover_workspace_backing(reserved, worktree, &admission)
+            .await
+            .map(ReconciledProvision::Published)
     }
 
     async fn recover_workspace_backing(
         &self,
+        observed: RegistryReservation,
+        worktree: WorktreeId,
+        admission: &ProjectAdmission,
+    ) -> Result<WorkspaceDescriptor, WorkspaceError> {
+        let id = observed.workspace;
+        // Provisioning can settle while recovery waits for project admission.
+        // Reread under that hold before treating the old observation as a claim.
+        if let Some(record) = self.store.registry_workspace(id).await? {
+            if record.descriptor.project != observed.intent.project
+                || record.descriptor.backing != (WorkspaceBacking::Managed { worktree })
+            {
+                return Err(StoreError::RegistryConflict.into());
+            }
+            return Ok(record.descriptor);
+        }
+        let reserved = self
+            .store
+            .registry_reservation(id)
+            .await?
+            .filter(|current| {
+                current.worktree == Some(worktree)
+                    && current.intent == observed.intent
+                    && matches!(
+                        current.stage,
+                        ReservationStage::Creating | ReservationStage::Uncertain
+                    )
+            })
+            .ok_or(StoreError::RegistryConflict)?;
+        self.publish_recovered_backing(reserved, worktree, admission)
+            .await
+    }
+
+    async fn publish_recovered_backing(
+        &self,
         reserved: RegistryReservation,
-        worktree: vessel_proto::WorktreeId,
+        worktree: WorktreeId,
+        admission: &ProjectAdmission,
     ) -> Result<WorkspaceDescriptor, WorkspaceError> {
         let id = reserved.workspace;
         let recovery = self
-            .store
-            .workspace()
-            .await?
-            .worktrees
-            .into_iter()
-            .find(|row| {
-                row.id == worktree
-                    && row.project == reserved.intent.project
-                    && row.created_for.is_none()
-            })
-            .ok_or_else(|| {
-                WorkspaceError::Conflict(
-                    "workspace backing could not be confirmed; its reservation is retained"
-                        .to_owned(),
-                )
-            })?;
+            .checked_recovery_backing(reserved.intent.project, worktree, admission)
+            .await?;
         if reserved.stage == ReservationStage::Uncertain {
             self.store
                 .set_registry_reservation_stage(
@@ -113,6 +136,43 @@ impl Workspaces {
             })
             .await?;
         Ok(descriptor)
+    }
+
+    async fn checked_recovery_backing(
+        &self,
+        project: vessel_proto::ProjectId,
+        worktree: WorktreeId,
+        admission: &ProjectAdmission,
+    ) -> Result<vessel_proto::workspace::WorktreeInfo, WorkspaceError> {
+        let recovery = self
+            .store
+            .workspace()
+            .await?
+            .worktrees
+            .into_iter()
+            .find(|row| row.id == worktree && row.project == project && row.created_for.is_none())
+            .ok_or_else(|| {
+                WorkspaceError::Conflict(
+                    "workspace backing could not be confirmed; its reservation is retained"
+                        .to_owned(),
+                )
+            })?;
+        // The ordinary root resolver skips reciprocal Git registration for
+        // a project whose .git is itself a file. Recovery needs positive
+        // evidence before it can publish a previously unconfirmed checkout.
+        if !tokio::fs::metadata(admission.root().path().join(".git"))
+            .await
+            .is_ok_and(|entry| entry.is_dir())
+        {
+            return Err(WorkspaceError::Conflict(
+                "the managed checkout's repository registration cannot be confirmed".to_owned(),
+            ));
+        }
+        let checked = self.resolve(WorkspaceRoot::Worktree { worktree }).await?;
+        if checked.project != recovery.project || checked.root.path() != recovery.path.as_path() {
+            return Err(StoreError::RegistryConflict.into());
+        }
+        Ok(recovery)
     }
 }
 

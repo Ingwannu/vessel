@@ -65,6 +65,57 @@ impl Shell {
 }
 
 impl super::Labels {
+    /// Registry placement proved by the exact original admission's follow.
+    pub(crate) fn active_workspace(
+        &self,
+        connection: &ConnectionContext,
+        workspace: vessel_proto::WorkspaceId,
+    ) -> Option<vessel_app_view::labels::ActiveWorkspace> {
+        self.current_registry(connection)?
+            .active_workspace(workspace)
+    }
+
+    /// A successful complete snapshot for this exact connection epoch.
+    pub(crate) fn current_registry(
+        &self,
+        connection: &ConnectionContext,
+    ) -> Option<&vessel_app_view::labels::Assignments> {
+        self.follows
+            .iter()
+            .find(|follow| &follow.connection == connection && follow.registry_current)
+            .map(|follow| &follow.registry)
+    }
+
+    /// The owning workspace's title for this admitted host's history row.
+    pub(crate) fn workspace_title(
+        &self,
+        connection: &ConnectionContext,
+        card: &vessel_app_view::Card,
+    ) -> Option<&str> {
+        let follow = self
+            .follows
+            .iter()
+            .find(|follow| &follow.connection == connection)?;
+        follow
+            .registry
+            .workspace_title(card.session, card.member_project())
+    }
+
+    pub(crate) fn active_workspace_name(
+        &self,
+        connection: &ConnectionContext,
+        session: vessel_proto::SessionId,
+    ) -> Option<(
+        vessel_proto::WorkspaceId,
+        Option<&vessel_proto::SessionTitle>,
+    )> {
+        self.follows
+            .iter()
+            .find(|follow| &follow.connection == connection)?
+            .registry
+            .active_workspace_name(session)
+    }
+
     /// The open picker's target with its registry labels and access now.
     fn picker_view(
         &self,

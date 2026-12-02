@@ -155,6 +155,7 @@ fn buttons_that_would_say_the_same_all_keep_the_agents_names() {
 
 mod card {
     use serde_json::{Value, json};
+    use vessel_app_view::localization::{ENGLISH, Number, Translator};
     use vessel_app_view::timeline::{AnswerMark, CardTitle, Timeline, permission_card};
 
     use crate::support::{EN, Log, uuid};
@@ -359,7 +360,14 @@ mod card {
             EN.permission_kind(kind)
         });
         assert_eq!(card.count, Some((1, 2)));
-        assert_eq!(EN.permission_count(1, 2), "1/2");
+        let words = Translator::get(ENGLISH).unwrap();
+        assert_eq!(
+            words
+                .chat_permission()
+                .count(Number::count(1), Number::count(2))
+                .unwrap(),
+            "\u{2068}1\u{2069}/\u{2068}2\u{2069}"
+        );
     }
 }
 

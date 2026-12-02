@@ -17,6 +17,27 @@
   min-height: 0;
 }
 
+.file-text-views {
+  display: grid;
+  flex: 1;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-height: 0;
+}
+
+.file-text-side {
+  display: flex;
+  grid-area: 1 / 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Keep the inactive editor/list measured so virtual rows and scroll
+   offsets survive. The inert side cannot receive input or accessibility focus. */
+.file-text-side[inert] {
+  visibility: hidden;
+}
+
 .files-tools {
   display: flex;
   flex: none;

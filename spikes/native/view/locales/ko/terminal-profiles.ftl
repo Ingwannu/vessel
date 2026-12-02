@@ -50,3 +50,8 @@ terminal-profiles-too-long = 이 프로필은 너무 길어서 저장할 수 없
 terminal-profiles-character = 이 프로필에 쓸 수 없는 문자가 있습니다.
 
 terminal-profiles-too-many = 이 머신은 이미 저장할 수 있는 만큼 프로필을 가지고 있습니다.
+
+terminal-profiles-hooks-title = 터미널 에이전트 훅 사용
+terminal-profiles-hooks-hint = 터미널 에이전트의 상태와 알림을 받습니다. 에이전트 설정 파일에 훅을 설치합니다.
+terminal-profiles-hooks-refused = 터미널 에이전트 훅 설정을 읽거나 변경할 수 없습니다.
+terminal-profiles-hooks-retry = 다시 시도

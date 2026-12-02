@@ -37,11 +37,13 @@ import { useScheduleTarget } from "./use-schedule-target";
 export function ScheduleForm({
   initialNode,
   edit,
+  canSave,
   close,
   saved,
 }: {
   initialNode: NodeKey;
   edit?: ScheduleEdit;
+  canSave?: () => boolean;
   close: () => void;
   saved: (node: NodeKey) => void;
 }) {
@@ -88,7 +90,12 @@ export function ScheduleForm({
   const nameProblem = nameError(draft.name);
   const promptProblem = draft.prompt === "" ? null : promptError(draft.prompt);
   const cap = maxRuns(draft.maxRuns);
+  const current = canSave?.() !== false;
+  const failure = current
+    ? submitError
+    : "This schedule changed or its original connection closed. Reopen it to edit.";
   const valid =
+    current &&
     supportsSchedules(connection) &&
     isolation.valid &&
     nameProblem === null &&
@@ -105,7 +112,7 @@ export function ScheduleForm({
     setDraft((current) => ({ ...current, ...next }));
   };
   const save = async () => {
-    if (busy || !valid) return;
+    if (busy || !valid || canSave?.() === false) return;
     const wireCadence =
       preview.kind === "ready"
         ? preview.result.cadence
@@ -275,9 +282,9 @@ export function ScheduleForm({
             {target.options.message}
           </p>
         ) : null}
-        {submitError === null ? null : (
+        {failure === null ? null : (
           <p className="schedule-form-error" role="alert">
-            {submitError}
+            {failure}
           </p>
         )}
       </form>

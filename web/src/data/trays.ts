@@ -6,6 +6,7 @@ import { Tray } from "./tray";
 
 /** The trays of this tab, by composer. */
 const trays = new Map<string, Tray>();
+const retained = new WeakMap<Tray, number>();
 
 /** The most trays kept: a tray for each of the last sessions written in
  * is enough; the oldest is dropped beyond it. */
@@ -24,13 +25,36 @@ export function trayOf(key: string): Tray {
   const made = new Tray();
   trays.set(key, made);
   if (trays.size > TRAYS) {
-    const [oldest] = trays.keys();
+    const oldest = [...trays].find(
+      ([, candidate]) =>
+        !retained.has(candidate) &&
+        !candidate.takingQueued &&
+        candidate.queuedBlocks.get().length === 0,
+    )?.[0];
     if (oldest !== undefined) {
       trays.get(oldest)?.dispose();
       trays.delete(oldest);
     }
   }
   return made;
+}
+
+/** A mounted editor must not mistake cache eviction for a user removal. */
+export function retainTray(tray: Tray): () => void {
+  retained.set(tray, (retained.get(tray) ?? 0) + 1);
+  return () => {
+    const remaining = (retained.get(tray) ?? 1) - 1;
+    if (remaining === 0) retained.delete(tray);
+    else retained.set(tray, remaining);
+  };
+}
+
+/** Taking a server row needs a retained tray until the reply and until
+ * its carried blocks are sent. A temporary tray has no such slot. */
+export function reserveQueueTake(key: string, tray: Tray): boolean {
+  if (trays.get(key) !== tray || tray.takingQueued) return false;
+  tray.takingQueued = true;
+  return true;
 }
 
 /** Give the new-session page's files to the session it created: the

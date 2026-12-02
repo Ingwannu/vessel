@@ -132,10 +132,70 @@ describe("the view the person chose", () => {
       group: "status",
       ended: false,
     });
-    expect(groups.map((group) => group.label)).toEqual(["Idle"]);
+    expect(groups.map((group) => group.label)).toEqual(["Done"]);
     expect(groups[0]?.sessions.map((row) => row.machine)).toEqual([
       "laptop",
       "laptop",
+    ]);
+  });
+
+  it("orders all five reported states and moves only the changed host's row", () => {
+    const laptop = fixtureId("NodeKey", "laptop");
+    const gpu = fixtureId("NodeKey", "gpu-box");
+    const now = "2026-11-11T08:00:00Z";
+    const view = { ...DEFAULT_VIEW, group: "status" } as const;
+    const failed = session("shared", now, { state_bucket: "failed" });
+    const working = session("shared", now, { state_bucket: "working" });
+    const state: FleetState = {
+      ...STATE,
+      sessions: {
+        [laptop]: [
+          working,
+          session("done", now, {
+            state_bucket: "done",
+            marks: { unread: true },
+          }),
+          session("review", now, { state_bucket: "review" }),
+          session("permission", now, { state_bucket: "needs_input" }),
+        ],
+        [gpu]: [failed],
+      },
+    };
+    const order = (snapshot: FleetState) =>
+      sidebarOrder(snapshot, view).map((row) => [row.node, row.id]);
+    expect(sidebarStatuses(state, view).map((group) => group.label)).toEqual([
+      "Needs input",
+      "Failed",
+      "Ready to review",
+      "Working",
+      "Done",
+    ]);
+    expect(order(state)).toEqual([
+      [laptop, "permission"],
+      [gpu, "shared"],
+      [laptop, "review"],
+      [laptop, "shared"],
+      [laptop, "done"],
+    ]);
+    const updated: FleetState = {
+      ...state,
+      sessions: {
+        ...state.sessions,
+        [laptop]: [
+          { ...working, state_bucket: "review", next_seq: 1 },
+          ...(state.sessions[laptop]?.slice(1) ?? []),
+        ],
+      },
+    };
+    expect(sidebarStatuses(updated, view).map((group) => group.bucket)).toEqual(
+      ["needs_input", "failed", "review", "done"],
+    );
+    expect(order(updated)).toEqual([
+      [laptop, "permission"],
+      [gpu, "shared"],
+      [laptop, "shared"],
+      [laptop, "review"],
+      [laptop, "done"],
     ]);
   });
 

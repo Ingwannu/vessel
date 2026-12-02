@@ -68,6 +68,100 @@ no runtime to compile. The package that serves the method changes `staged`
 to `pending` in the commit that adds its handler; from then on the guard
 requires the handler, as for every assigned or pending row.
 
+## Version 58 (milestone 12). Verified web host for a Git SSH origin
+
+Workspace Git status may include `OriginRepo.web_host` after the node resolves
+a literal SSH alias to a supported Forge host without opening a connection.
+The node keeps the original SSH host and repository identity. Dynamic SSH
+configuration provides no web authority. A peer below 58 receives the
+original alias without the derived web host or derived provider.
+
+## Version 57 (milestone 12). Explicit change request monitors
+
+An authenticated agent can subscribe or unsubscribe with `pr.watch` and
+`pr.unwatch` for its authorized change request. Native and web Chat list idle
+monitors through `session.background_work` and stop one registration through
+`session.background_stop` on the original host. A peer below 57 refuses all
+four methods before dispatch. An idle monitor does not put a chat in Running.
+
+## Version 56 (milestone 12). Keyed direct Send and receipt lookup
+
+`session.submit_prompt` accepts an identified direct start owned by the
+original authenticated creator, session and content. The node commits
+acceptance and the turn binding together after the matching provider echo is
+durable. `session.observe_prompt_receipt` reads that same binding after a lost
+reply. Opening a saved draft observes its receipt without replaying the send.
+The older unkeyed prompt contract remains available. Queue, steer, interrupt
+and the wider timeline event model keep their existing meanings.
+
+## Version 55 (milestone 12). Start a chat in an admitted workspace
+
+`workspace.session.create` compares the authenticated host, workspace, root
+and inspected revision before it claims the existing start lease. The saved
+native draft transfers input only after an explicit Send and exact registration.
+Peers below 55 refuse the dedicated creation call before dispatch.
+
+## Version 54 (milestone 12). Open an exact directory workspace
+
+`workspace.open_project` finds, restores or creates the foreground workspace
+for a directory on the original authenticated node. The opt-in `exact_node`
+field on `project.add` registers that exact directory and does not create a
+workspace. Older peers retain ordinary registration and registry inspection.
+The existing separate Restore action stays at 51 and checks the inspected revision.
+
+## Version 53 (milestone 12). Retained output for scheduled runs
+
+An authorized `schedule.runs` caller may request the retained output for
+the original authenticated node using `output_for`. This field requires
+protocol 53. The default request and older peers retain the existing
+metadata projection, with no change to schedule creation or execution.
+CLI logs and native and web run history can show the checked reply beside
+the exact run that produced it. ADR 0033 records capture, access and retention.
+
+## Version 52 (milestone 12). Guarded queue removal (TRACKER 841, ADR 0024)
+
+The existing `session.queue` Remove operation may carry `expected_revision`.
+The session actor compares the revision before it changes the queue or
+its hold. This prevents a client from taking another caller's newer edit.
+Direct and forwarded callers require protocol 52 when sending the
+revision. Older peers retain ordinary Remove and inline Edit.
+
+The page and native composer restore the acknowledged content to the
+original session's draft. An acknowledgement received after a session
+switch retains the attachment and waits for an explicit send.
+
+## Version 51 (milestone 12). Restore a retained managed workspace (F-C49/F-C51)
+
+The authenticated CLI can restore an archived managed workspace in place.
+The request binds the owning node ID and the archived revision reported
+by workspace inspection. A person with Operate can restore the retained
+checkout while keeping its tracked edits. Missing backing needs a
+separate provisioning decision.
+
+The node uses the existing compare-and-set transition so that another
+caller cannot restore against a later archive revision or a different
+node. Older peers retain registry inspection. The restore request is
+refused before dispatch below 51. Restore runs on the owning node and
+does not provision a new checkout, run setup, or resume archived sessions.
+
+## Version 50 (2026-11-22, milestone 12): scheduled workspace isolation (TRACKER 838, ADR 0033)
+
+Drafted 50 (`SCHEDULE_ISOLATION_PROTOCOL`, `PROTOCOL_VERSION` 50). The
+integrator assigns the number at the node-line merge.
+
+`schedule.create` and `schedule.update` can carry the explicit `Local` or
+managed `Worktree` isolation policy on a new-session target. The request
+needs this protocol on each hop. Legacy records keep their original
+placement until a policy is saved. A revisioned update of an isolated
+record carries its explicit policy, so an older whole-definition editor
+cannot erase it. Run replies offer the optional workspace archive
+disposition and hide it from peers below the isolation threshold.
+
+The page shows Isolation after Mode when the route supports it. New
+definitions default to Local. Each isolated run starts with its own
+workspace and ownership receipt. A person's Archive of a kept session
+requests cleanup of that exact workspace, including after a node restart.
+
 ## Version 49 (2026-11-22, milestone 12). Agents settings (F-L21, F-L23 and F-L24)
 
 `VESSEL_TOOLS_PROTOCOL`, `APPEND_SYSTEM_PROMPT_PROTOCOL` and

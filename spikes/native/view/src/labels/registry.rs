@@ -1,5 +1,5 @@
-//! A host's workspaces as the labels see them (ADR 0082, ADR 0086): which
-//! workspace a session belongs to, and each workspace's labels in order.
+//! The followed registry's workspace membership, titles and ordered labels
+//! (ADR 0082, ADR 0086). Sessions history shares this membership projection.
 //!
 //! [Decision Log]
 //! - Purpose: a session row shows its workspace's labels, and its menu's
@@ -13,8 +13,8 @@
 //!   start writes nothing, so a read waiting on the revision does not wake
 //!   for it and a new session would wait up to a whole wait for its row's
 //!   Labels.
-//! - Choice: keep only those maps from each snapshot, with its revision
-//!   for the next `changed_from` read. A session without an explicit row
+//! - Choice: keep the membership, title and assignment maps with the
+//!   snapshot's revision for the next `changed_from` read. A session without an explicit row
 //!   takes the node's own derived rule from its `SessionInfo.workspace`
 //!   project, as the ADR tells a client to: the project's oldest Active,
 //!   foreground `Local` workspace. A committed assignment
@@ -34,20 +34,32 @@ use vessel_proto::registry::{
     RegistryRevision, RegistrySnapshot, WorkspaceBacking, WorkspaceLifecycle, WorkspaceResource,
     WorkspaceVisibility,
 };
-use vessel_proto::{ProjectId, SessionId, WorkspaceId};
+use vessel_proto::workspace::WorkspaceRoot;
+use vessel_proto::{ProjectId, SessionId, SessionTitle, WorkspaceId};
 
 use super::Name;
 
-/// One host's session workspaces and workspace labels.
+/// One host's session workspaces and their names and labels.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Assignments {
     revision: Option<RegistryRevision>,
     sessions: BTreeMap<SessionId, WorkspaceId>,
+    active: BTreeMap<WorkspaceId, ActiveWorkspace>,
     /// Each project's workspace for its derived members.
     owners: BTreeMap<ProjectId, WorkspaceId>,
+    titles: BTreeMap<WorkspaceId, SessionTitle>,
     labels: BTreeMap<WorkspaceId, Vec<Name>>,
     /// Committed assignments the registry may not show yet.
     committed: BTreeMap<WorkspaceId, Committed>,
+}
+
+/// The typed backing and descriptor revision of an exact active workspace.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ActiveWorkspace {
+    /// Root already named by the workspace registry.
+    pub root: WorkspaceRoot,
+    /// Changes to this descriptor invalidate earlier destination receipts.
+    pub revision: RegistryRevision,
 }
 
 /// A committed assignment awaiting the snapshot that carries it.
@@ -77,10 +89,30 @@ impl Assignments {
             .iter()
             .map(|assigned| (assigned.workspace, assigned.labels.clone()))
             .collect();
+        let titles = snapshot
+            .workspaces
+            .iter()
+            .filter_map(|workspace| Some((workspace.id, workspace.title.clone()?)))
+            .collect();
         Self {
             revision: Some(snapshot.revision),
             sessions,
+            active: snapshot
+                .workspaces
+                .iter()
+                .filter(|descriptor| descriptor.lifecycle == WorkspaceLifecycle::Active)
+                .map(|descriptor| {
+                    (
+                        descriptor.id,
+                        ActiveWorkspace {
+                            root: descriptor.root(),
+                            revision: descriptor.revision,
+                        },
+                    )
+                })
+                .collect(),
             owners: owners(snapshot),
+            titles,
             labels,
             committed: BTreeMap::new(),
         }
@@ -116,6 +148,12 @@ impl Assignments {
         self.revision
     }
 
+    /// An exact editable placement, including a registered workspace with no sessions.
+    #[must_use]
+    pub fn active_workspace(&self, workspace: WorkspaceId) -> Option<ActiveWorkspace> {
+        self.active.get(&workspace).copied()
+    }
+
     /// The workspace `session` belongs to: its explicit row, else, placed
     /// in `project` (its `SessionInfo.workspace` without a worktree, not
     /// archived), that project's workspace.
@@ -125,6 +163,25 @@ impl Assignments {
             .get(&session)
             .copied()
             .or_else(|| project.and_then(|project| self.owners.get(&project).copied()))
+    }
+
+    /// A session's workspace title from the same revision as its ownership.
+    #[must_use]
+    pub fn workspace_title(&self, session: SessionId, project: Option<ProjectId>) -> Option<&str> {
+        let workspace = self.workspace(session, project)?;
+        self.titles.get(&workspace).map(SessionTitle::as_str)
+    }
+
+    /// The active workspace and title from the node's membership snapshot.
+    #[must_use]
+    pub fn active_workspace_name(
+        &self,
+        session: SessionId,
+    ) -> Option<(WorkspaceId, Option<&SessionTitle>)> {
+        let workspace = *self.sessions.get(&session)?;
+        self.active
+            .contains_key(&workspace)
+            .then(|| (workspace, self.titles.get(&workspace)))
     }
 
     /// `workspace`'s labels, in their committed order.

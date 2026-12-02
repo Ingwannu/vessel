@@ -79,6 +79,7 @@ mod system_prompt;
 mod transport;
 
 pub use attached::{AttachmentBody, Attachments};
+pub use codex::codex_saved_messages;
 pub use context::PromptContext;
 pub use drivers::Driver;
 pub use error::{AgentError, Disconnect, InputError, LaunchRefusal};

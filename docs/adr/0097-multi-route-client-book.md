@@ -363,3 +363,31 @@ worker whose caller cancels but permit remains held; every byte/count/counter
 boundary and one over; complete redacted error/source chains with a canary.
 The published lock/writer, credential and typed-id implementations still
 need their actual narrow tests and security review; this ADR is not them.
+## Opening a session on its original admission
+
+[Decision Log]
+
+- Purpose. Open a structured session named in a previously read record, even
+  when the current session list omits it.
+- Existing assets. The native navigation hub owns ticketing, deadlines and
+  supersession. Link already owns exact connection selection, weak delivery
+  guards and guarded subscriptions.
+- Decision. A recorded-session lookup passes its original connection and
+  session ID and uses the existing `session.get`. The receipt preserves the
+  authenticated node, alias, epoch and session. App settlement validates that
+  receipt before changing route. Link selects the identical connection again
+  for passive hydration and log follow, and fences the first subscription and
+  catch-up reads on that connection.
+- Alternatives. A fleet scan depends on visibility filters. Address discovery
+  can find a different alias for the same node, which is useful for deep links
+  but would recast recorded intent under a different admission.
+- Effects. Retirement before route settlement produces unavailable feedback
+  from the source view. A later failed follow reports the recorded session ID.
+  Schedule history owns the matching navigation ticket and a local
+  cancellation channel. Closing, replacing or retiring the visit drops the
+  channel to stop a queued or in-flight lookup and revokes any already queued
+  receipt. This avoids depending on space in the command queue for
+  cancellation. Retirement retains the last confirmed display list and IDs
+  with an unavailable notice. Actions use only a live visit, so the display
+  snapshot grants no authority. Existing node-address and terminal navigation
+  retain their route discovery.

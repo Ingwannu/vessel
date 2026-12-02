@@ -142,8 +142,9 @@ pub(super) fn chose(
             shell.open_rename(window, cx);
         }
         Action::Close(scope) => {
-            shell.layout_select(tab, cx);
-            let _handled = shell.run_layout_action(LayoutAction::Close(scope), window, cx);
+            if shell.layout_select(tab, window, cx) {
+                let _handled = shell.run_layout_action(LayoutAction::Close(scope), window, cx);
+            }
         }
         Action::Reload => shell.tab_menu_reload(tab, cx),
         Action::Session(action) => {

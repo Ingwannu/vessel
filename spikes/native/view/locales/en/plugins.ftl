@@ -53,6 +53,18 @@ plugins-reload = Reload
 # The reload row while it reloads; keep short. No values.
 plugins-reloading = Reloading…
 
+# Status and reload action for an open plugin settings document.
+plugins-document-loading = Loading settings…
+
+# Inline status while the chosen plugin setting is being saved. Keep short. No values.
+plugins-document-saving = Saving settings…
+
+# Inline warning when the plugin settings document cannot be opened. No values.
+plugins-document-invalid = The settings document could not be read.
+
+# Button that reads the current values and revision from the plugin host. Keep short. No values.
+plugins-document-reload = Reload settings
+
 # Menu row, and the confirmation's button, that removes a plugin; keep short. No values.
 plugins-remove = Remove
 
@@ -166,3 +178,30 @@ plugins-screen-close-tip = Close
 
 # The line at the top of a plugin screen on a device without admin. $machine is the machine's name.
 plugins-screen-read-only = Changing this needs admin access to { $machine }.
+
+# An independent read of configured plugin statuses failed on the v1 host.
+plugins-paseo-installations-failed = Unable to load configured plugins
+
+# The v1 daemon’s live contribution catalog could not be read.
+plugins-paseo-catalog-failed = Unable to load the daemon’s contribution catalog
+
+# Both plugin discovery requests succeeded and found no rows.
+plugins-paseo-empty = No plugins found on this host
+
+# A live v1 plugin supplies a React client bundle. It can be used in the Electron app.
+plugins-paseo-client-bundle = Client bundle available in Electron
+
+# The v1 daemon lists this plugin with an empty client bundle.
+plugins-paseo-daemon-only = Daemon-only plugin
+
+# The v1 daemon published the plugin but client bundle availability is unknown.
+plugins-paseo-catalog-entry = Published by the daemon
+
+# Button to leave a plugin’s log view and return to the inventory.
+plugins-paseo-back = Back to plugins
+
+# Label on a log line from the process’s stdout stream.
+plugins-paseo-stdout = Standard output
+
+# Label on a log line from the process’s stderr stream.
+plugins-paseo-stderr = Standard error

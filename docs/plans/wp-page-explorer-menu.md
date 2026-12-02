@@ -68,6 +68,10 @@ file opens.
 ## Status
 
 - E1 done (2026-11-18): the menu, Collapse, the copies, Download, Add to chat.
+- Collapse folder clears the selected branch's expansion, including its
+  descendants, using the same component-aware path filter as Delete.
+  This matches Paseo and keeps sibling branches open. A row click folds
+  just the selected folder so a temporary fold preserves its descendants.
 - E2 done (2026-11-18): New file and New folder (a row and the empty space),
   Rename in the row, Duplicate (protocol 27), Delete after the question; a new
   file is written only where none is (`expect: absent`); the open folders follow

@@ -79,6 +79,27 @@ describe("AccountReader", () => {
     expect(reader.store.get()).toMatchObject({ kind: "ready", node: SECOND });
   });
 
+  it("coalesces cached polls and retires a late reply when the summary closes", async () => {
+    const { calls, reads } = pending();
+    const reader = new AccountReader(calls);
+    reader.open(FIRST);
+    reader.pollCached();
+    expect(reads).toHaveLength(1);
+    reads[0]?.answer({ ok: true, value: reports("on") });
+    await settle();
+
+    reader.pollCached();
+    reader.pollCached();
+    expect(reads.map(({ refresh }) => refresh)).toEqual(["cached", "cached"]);
+    reader.stop();
+    reader.open(SECOND);
+    reads[1]?.answer({ ok: true, value: reports("off") });
+    await settle();
+    reader.pollCached();
+    expect(reads).toHaveLength(3);
+    expect(reader.store.get()).toEqual({ kind: "loading", node: SECOND });
+  });
+
   it("keeps the shown list when Refresh all fails", async () => {
     const { calls, reads } = pending();
     const reader = new AccountReader(calls);

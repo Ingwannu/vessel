@@ -9,6 +9,8 @@
 //! `reconnect` (an attach that survives a lost connection).
 
 #[cfg(test)]
+mod agent_history;
+#[cfg(test)]
 mod automation;
 #[cfg(test)]
 mod canary;
@@ -35,8 +37,14 @@ mod node_stop;
 mod nodes;
 #[cfg(test)]
 mod output;
+#[cfg(all(test, unix))]
+mod plugin_settings;
 #[cfg(test)]
 mod reconnect;
+#[cfg(test)]
+mod run_prompt;
+#[cfg(test)]
+mod session_modes;
 #[cfg(test)]
 mod side_questions;
 #[cfg(test)]
@@ -50,6 +58,13 @@ mod transfers;
 mod ui;
 #[cfg(test)]
 mod usage;
+#[cfg(test)]
+mod usage_reports;
+#[cfg(test)]
+mod workspace_registry;
+
+#[cfg(test)]
+mod session_inspect;
 
 use support::{Fixture, within};
 

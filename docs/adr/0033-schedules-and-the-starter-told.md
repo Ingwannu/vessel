@@ -124,6 +124,18 @@ an instant. The rules:
 - At most 4 runs are made at once on a node, one per schedule; a slot is
   freed when the run has its outcome.
 
+Startup also completes saved active and paused heartbeats whose targets
+are archived or missing, as in Paseo 0.15.4's `sweepOrphanedSchedule`.
+Waiting for a failed run would leave paused heartbeats visible indefinitely
+and could create a misleading run during catch-up. The scheduler checks the
+stored session and its archive mark. A record with a stopped process can
+still be resumed. When a read fails, the scheduler logs it and keeps the
+heartbeat. On confirmed loss the scheduler records the existing `TargetGone`
+end reason, advances the revision and preserves the definition and history.
+Existing end reasons and agent-owned cleanup retain their existing rules.
+Clients get the result through `schedule.get` and `schedule.list` on the
+protocols that already carry those calls.
+
 **4. Who a run acts as.** The schedule's `defined_by` (whoever last wrote
 its definition), rebuilt **as it is when the run comes**: the owner; a
 device with its scopes now (revoked: the schedule ends); an agent whose
@@ -153,6 +165,29 @@ archives it, and the schedule's later runs skip meanwhile. Nothing
 automatic (a scheduled prompt, a heartbeat, a notice) starts a session
 whose last turn a person stopped (its board says `interrupted`): ADR
 0024's rule, kept for prompts that come after the stop.
+
+### Retaining the source of a scheduled reply
+
+Paseo 0.15.4 stores its selected reply, final text or timeline fallback
+in the run record (`schedule/service.ts`, `buildRunOutput`). A Vessel run
+starts by recording only its outcome and session. Copying unclassified
+model text into schedule history could retain an echoed credential or a
+person's later input under the wider schedule-read permission.
+
+Use the session actor's tracked prompt receipt to keep the exact session
+and start/end event positions on the retained run row. This applies to a
+new session whose own prompt began the followed turn and completed with
+visible reply text. A steered turn, one that needs an answer, an unsuccessful
+turn or a queued prompt yields no reference. Heartbeat delivery remains an
+acknowledgment, with no attribution to a shared turn.
+
+The scheduler writes the private span with the final outcome, keeps it
+through archive updates and lets the existing newest-50 history trim it.
+Existing run rows remain readable. Neither the schedule definition nor any
+public run reply carries the span. A future reader must authorize the
+original session and verify the stored boundaries, then project only
+bounded visible reply text. The provenance stage added no text snapshot or read
+capability. If that session's log is deleted, only the run result remains.
 
 **6. The starter told.** `session.prompt { notify: true }`, asked by a
 session's agent, tells that agent's own session about this prompt's turn,
@@ -308,6 +343,13 @@ serialization and storage path are unchanged. This requires no wire/schema
 change. Source tests and narrow/V3 evidence are recorded in wp-F1-node; this
 amendment itself does not claim a gate or reactivation behavior.
 
+On `vessel schedule edit SELECTOR`, omitting `--name` preserves the
+saved name and an explicit blank value clears it. The CLI resolves the
+selector on the selected node and sends the merged definition with its
+observed revision. The ordinary update already carries an optional
+name, so clearing it uses the same wire and stale edit check. The CLI
+continues to display a dash for an unnamed schedule.
+
 ### Heartbeat cadence edits preserve the owner (TRACKER 839)
 
 Paseo calls every existing-session target a Heartbeat (`schedule-format.ts`
@@ -326,6 +368,21 @@ prompt, run history, limit, expiry and catch-up stay with the saved record.
 The method landed pending at protocol 47. Its activation assigned
 `HEARTBEAT_CADENCE_PROTOCOL` 48 at its node-line merge.
 A client offers the editor when the exact peer negotiates that version.
+
+## Structured CLI history
+
+`vessel schedule logs SELECTOR --json` and
+`vessel schedule runs SELECTOR --json` print the newest-first array of
+typed run records already returned by `schedule.runs`. This brings the
+pinned Paseo CLI's structured log use case to the existing read-only
+Vessel command. Scripts can use the run number, due and start times,
+trigger, session ID and outcome without parsing human descriptions.
+The shared CLI formatter serializes the node's record directly so
+cancellation, failure details and archive disposition keep their
+existing meanings. A successful empty history prints `[]`. A refused
+history read exits with an error before writing stdout. The ordinary
+text command retains the established output. No node call or output
+capture is added.
 
 ## Amendment for TRACKER 838, per-run workspace isolation
 
@@ -361,9 +418,46 @@ A client offers the editor when the exact peer negotiates that version.
   Replies omit the field and the archive disposition for older peers. A
   revisioned edit of an isolated definition must include an explicit known
   policy, preventing an older whole-definition save from discarding it.
-  Integration assigns the pending protocol in merge order. Store schema 26
-  appends the lifecycle receipts after the startup recovery migration.
+  The activation drafts protocol 50 for the page consumer. Integration
+  assigns the number in merge order. Store schema 26 appends the lifecycle
+  receipts after the startup recovery migration.
 
 These choices keep the same authority for interactive and unattended execution.
 A shared directory cannot establish ownership of an actor, and client-created
 backing would make unattended execution depend on a connected editor.
+
+## Retained scheduled replies
+
+`vessel schedule logs` and the schedule run-details views can show an
+independently retained assistant reply. It comes from the session actor's
+exact prompt receipt for both a new session and an existing session. For a
+queued heartbeat the receipt follows its queue entry. Its original prompt
+must also match the start event, since someone may edit a waiting entry.
+Capture ends at that turn's successful end and never searches for the last
+message in the session. Heartbeat delivery still reports Started or Queued
+right away. Its output follow waits for at most an hour.
+
+We retain at most 4,096 UTF-8 bytes with the run's original definer and turn
+markers. Withhold the whole reply when a transcript gap, joined input,
+permission, tool activity, control text, excessive size, or a credential
+check makes it unsuitable. The check compares the complete reply against
+configured fleet credential values and the node token, including escaped
+forms, and also rejects credential-shaped text from other sources. This
+filter is conservative. An opaque secret unknown to the node may lack any
+recognizable marker. Provider thinking, tool payloads, user messages and
+arbitrary transcript text are outside the output stream. The original
+session keeps its normal history and access rules.
+
+The scheduler writes the checked reply and result in the same retained run
+record. Session deletion leaves that record alone. Existing schedule deletion
+and run trimming remove the output with the record, and a late write cannot
+recreate a trimmed run. The old metadata replies carry no output. The
+selected host checks `output_for` before reading and serves the text only to
+its owner or the exact defining paired device with read scope. Delegated and
+agent credentials cannot request it. The browser and native views discard
+the reply when their original admission retires. There is no backfill of
+older runs or interrupted in-memory capture after a restart.
+
+The output request has an independently negotiated floor. Existing SDK/history
+clients and older peers keep their metadata-only request. The writer sets
+`SCHEDULE_RUN_OUTPUT_PROTOCOL` and regenerates web declarations for activation.

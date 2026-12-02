@@ -113,11 +113,11 @@ pub(super) fn group(
 
 /// Keeps the existing state/tooltip renderer independent of list reach.
 fn header(listed: &SidebarMachine<'_>, shell: &Shell, tokens: &Tokens, touch: bool) -> Div {
-    let t = shell.t;
+    let words = shell.words.shell_nav();
     let machine = listed.machine;
     let (state, color) = match &machine.reach {
-        Reach::Online => (t.online, tokens.st_ready),
-        Reach::Unreachable(_) => (t.unreachable, tokens.danger),
+        Reach::Online => (words.online(), tokens.st_ready),
+        Reach::Unreachable(_) => (words.unreachable(), tokens.danger),
     };
     let mut rows = div().flex().flex_col().gap(px(spacing::S0_5)).child(
         div()
@@ -145,7 +145,7 @@ fn header(listed: &SidebarMachine<'_>, shell: &Shell, tokens: &Tokens, touch: bo
             .px(px(INSET))
             .type_(Type::Tiny)
             .text_color(tokens.text_tertiary)
-            .child(t.unreachable_hint);
+            .child(words.unreachable_hint());
         rows = rows.child(
             state
                 .tips

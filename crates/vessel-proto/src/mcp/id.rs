@@ -48,6 +48,10 @@ pub enum ToolId {
     GetPullRequest,
     /// `open_pull_request`.
     OpenPullRequest,
+    /// `subscribe_change_request`.
+    SubscribeChangeRequest,
+    /// `unsubscribe_change_request`.
+    UnsubscribeChangeRequest,
     /// `create_terminal`.
     CreateTerminal,
     /// `list_terminals`.
@@ -114,6 +118,8 @@ pub enum AddedId {
     SetSessionOption,
     /// `get_schedule`.
     GetSchedule,
+    /// `inspect_schedule`.
+    InspectSchedule,
     /// `update_schedule`.
     UpdateSchedule,
     /// `list_harnesses`.
@@ -136,6 +142,7 @@ impl AddedId {
             Self::RenameSession => "rename_session",
             Self::SetSessionOption => "set_session_option",
             Self::GetSchedule => "get_schedule",
+            Self::InspectSchedule => "inspect_schedule",
             Self::UpdateSchedule => "update_schedule",
             Self::ListHarnesses => "list_harnesses",
             Self::ListProfiles => "list_profiles",
@@ -173,6 +180,8 @@ impl ToolId {
             "create_worktree" => Self::CreateWorktree,
             "get_pull_request" => Self::GetPullRequest,
             "open_pull_request" => Self::OpenPullRequest,
+            "subscribe_change_request" => Self::SubscribeChangeRequest,
+            "unsubscribe_change_request" => Self::UnsubscribeChangeRequest,
             "create_terminal" => Self::CreateTerminal,
             "list_terminals" => Self::ListTerminals,
             "read_terminal" => Self::ReadTerminal,
@@ -192,6 +201,7 @@ impl ToolId {
             "rename_session" => Self::Added(AddedId::RenameSession),
             "set_session_option" => Self::Added(AddedId::SetSessionOption),
             "get_schedule" => Self::Added(AddedId::GetSchedule),
+            "inspect_schedule" => Self::Added(AddedId::InspectSchedule),
             "update_schedule" => Self::Added(AddedId::UpdateSchedule),
             "list_harnesses" => Self::Added(AddedId::ListHarnesses),
             "list_profiles" => Self::Added(AddedId::ListProfiles),
@@ -240,6 +250,8 @@ impl ToolId {
             Self::CreateWorktree => "create_worktree",
             Self::GetPullRequest => "get_pull_request",
             Self::OpenPullRequest => "open_pull_request",
+            Self::SubscribeChangeRequest => "subscribe_change_request",
+            Self::UnsubscribeChangeRequest => "unsubscribe_change_request",
             Self::CreateTerminal => "create_terminal",
             Self::ListTerminals => "list_terminals",
             Self::ReadTerminal => "read_terminal",

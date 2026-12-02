@@ -174,6 +174,7 @@ function ChangesBody({
         <EmptyState title={scopeEmpty(scope)} icon="git-compare" />
       ) : (
         <ChangesList
+          node={node}
           session={session}
           files={files}
           states={changes.states}

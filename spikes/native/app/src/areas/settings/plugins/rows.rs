@@ -406,7 +406,7 @@ pub(super) fn menu(
     let plugin = page.plugins().iter().find(|plugin| &plugin.id == id)?;
     let words = shell.words.plugins();
     let look = page.row(id);
-    let items: Vec<MenuItem> = ROW_ACTS
+    let mut items: Vec<MenuItem> = ROW_ACTS
         .iter()
         .map(|act| {
             let (mut item, pending) = match act {
@@ -428,10 +428,35 @@ pub(super) fn menu(
             item
         })
         .collect();
+    let settings = shell
+        .areas
+        .plugin_catalogs
+        .settings_screens(page.machine(), id);
+    items.extend(settings.iter().map(|screen| {
+        let mut item = MenuItem::new(screen.title.as_str().to_owned());
+        item.disabled = look.busy;
+        item
+    }));
     let handlers = MenuHandlers {
         state: |shell: &mut Shell| &mut shell.areas.settings.plugins.menu,
-        chose: Rc::new(|shell: &mut Shell, index, window, cx| {
-            shell.plugins_menu_chose(index, window, cx);
+        chose: Rc::new(move |shell: &mut Shell, index, window, cx| {
+            if let Some(screen) = index
+                .checked_sub(ROW_ACTS.len())
+                .and_then(|row| settings.get(row))
+            {
+                let state = &mut shell.areas.settings.plugins;
+                if state.menu_for.as_ref() != Some(&screen.at.plugin)
+                    || !state.page().is_some_and(|page| {
+                        page.machine() == &screen.at.machine && !page.row(&screen.at.plugin).busy
+                    })
+                {
+                    return;
+                }
+                state.menu_for = None;
+                shell.open_plugin_settings_screen(screen.clone(), window, cx);
+            } else {
+                shell.plugins_menu_chose(index, window, cx);
+            }
         }),
     };
     let content = Content::new("plugin-row-menu", &items)

@@ -113,8 +113,8 @@ export function launchAt(url: string, path: string): string {
   return at.toString();
 }
 
-export async function openUi(page: Page): Promise<string> {
-  const { url, origin } = await launchUi(page);
+export async function openUi(page: Page, root?: string): Promise<string> {
+  const { url, origin } = await launchUi(page, 0, root);
   try {
     // Do not let Playwright's navigation error echo a capability URL.
     await page.goto(url);

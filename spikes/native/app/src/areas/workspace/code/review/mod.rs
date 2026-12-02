@@ -22,12 +22,11 @@ use chrono::Utc;
 use vessel_app_kit::field::FieldId;
 use vessel_app_kit::ui::{Context, Window};
 use vessel_app_kit::{FormMinimum, FormTextareaPresentation, TextField};
-use vessel_app_view::workspace::changes::ScopeKind;
 use vessel_app_view::workspace::diff_rows::DiffRow;
 use vessel_app_view::workspace::review::{
     CommentId, ReviewKey, ReviewMode, ReviewSide, ReviewTarget, Saved,
 };
-use vessel_proto::workspace::{LineKind, RelPath};
+use vessel_proto::workspace::{DiffScope, LineKind, RelPath};
 
 use crate::shell::Shell;
 
@@ -75,13 +74,14 @@ pub(super) struct Editor {
     pub(super) row: usize,
 }
 
-/// The review mode of a comparison.
-pub(super) const fn mode_of(scope: ScopeKind) -> ReviewMode {
+/// Historical browsing keeps the working comparison's review draft separate.
+const fn mode_of(scope: &DiffScope) -> Option<ReviewMode> {
     match scope {
-        ScopeKind::Base => ReviewMode::Base,
-        ScopeKind::Uncommitted => ReviewMode::Uncommitted,
-        ScopeKind::Staged => ReviewMode::Staged,
-        ScopeKind::Unstaged => ReviewMode::Unstaged,
+        DiffScope::Base { .. } => Some(ReviewMode::Base),
+        DiffScope::Uncommitted => Some(ReviewMode::Uncommitted),
+        DiffScope::Staged => Some(ReviewMode::Staged),
+        DiffScope::Unstaged => Some(ReviewMode::Unstaged),
+        DiffScope::Commit { .. } => None,
     }
 }
 
@@ -118,7 +118,7 @@ impl Shell {
         Some(ReviewKey {
             machine: machine.to_owned(),
             root: *root,
-            mode: mode_of(code.changes.scope),
+            mode: mode_of(&code.changes.scope)?,
             base: None,
             ignore_whitespace: false,
         })

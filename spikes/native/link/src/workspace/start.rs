@@ -201,14 +201,9 @@ async fn walk(client: &SelectedConnection, reply: &Reply, mut start: StartAsk) {
     };
     match made {
         Ok(part) => {
-            start.creation.target = match start.creation.target {
-                crate::creation::Target::New(spec) => {
-                    crate::creation::Target::New(part.applied(spec))
-                }
-                crate::creation::Target::Registered(session) => {
-                    crate::creation::Target::Registered(session)
-                }
-            };
+            if let crate::creation::Target::New(spec) = start.creation.target {
+                start.creation.target = crate::creation::Target::New(part.applied(spec));
+            }
             reply
                 .send(Answer::StartEnded {
                     key,

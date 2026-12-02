@@ -43,6 +43,11 @@ pub(crate) fn bar(
         .as_deref()
         .and_then(|info| session_name(info, area.timeline.title()))
         .unwrap_or(title);
+    let detail = if let Some(workspace_name) = crate::areas::layout::workspace_display_name(shell) {
+        format!("{workspace_name} · {detail}")
+    } else {
+        detail
+    };
     let renamable = area.info.as_deref().is_some_and(can_rename);
     let status = area
         .info
@@ -99,6 +104,9 @@ pub(crate) fn bar(
         .child(div().flex_1())
         .children(lost)
         .children(refused)
+        .children(crate::areas::plugin_items::buttons::header(
+            shell, tokens, vessel_app_kit::ControlSizing::from_compact(narrow), cx,
+        ))
         // Track F's slots: Open in editor (TRACKER 467, Paseo's header puts
         // it before the explorer's toggle), then the code panel's toggle.
         .children(crate::areas::workspace::open_in_editor(
@@ -193,7 +201,7 @@ pub(super) fn lost_line(shell: &Shell, tokens: &Tokens, narrow: bool) -> Option<
                 .truncate()
                 .type_(Type::Meta)
                 .text_color(tokens.neutral.foreground_muted)
-                .child(shell.t.session_lost),
+                .child(shell.words.shell_nav().session_lost()),
         );
     let (tips, place) = &area.lost_tip;
     Some(

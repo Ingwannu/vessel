@@ -6,7 +6,9 @@
 // opens the usage modal.
 import "./sidebar-usage.css";
 
-import { Fragment, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+
+import { summaryUsageReports } from "../../data/account-usage/card-layout";
 
 import { type QuotaMark, quotaCards } from "../../data/account-usage/cards";
 import { quotaSummaryHost } from "../../data/account-usage/hosts";
@@ -42,18 +44,29 @@ export function SidebarUsage() {
   const { hosts, active, picked } = useUsageHosts();
   const node = quotaSummaryHost({ picked, active, hosts });
   if (!inSidebar || node === null) return null;
-  return <SummaryLine node={node} />;
+  return <SummaryLine key={node} node={node} />;
 }
 
+const SUMMARY_READ_EVERY = 5 * 60_000;
+
 function SummaryLine({ node }: { node: NodeKey }) {
-  const { read } = useAccountReader(node, true, null);
+  const { read, reader } = useAccountReader(node, true, null);
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") reader.pollCached();
+    }, SUMMARY_READ_EVERY);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [reader]);
   const { usage } = useUsagePrefs();
   const { now, locale } = useQuotaClock();
   const [open, setOpen] = useState(false);
   const sources: SummarySource[] = [];
   if (read.kind === "ready") {
-    const pins = effectivePins(usage.pins, read.reports, usage.display);
-    for (const card of quotaCards(read.reports, usage.display, locale, now)) {
+    const reports = summaryUsageReports(read.reports, usage, locale);
+    const pins = effectivePins(usage.pins, reports, usage.display);
+    for (const card of quotaCards(reports, usage.display, locale, now)) {
       const windows = card.windows.flatMap((window): SummaryWindow[] => {
         const pinned = pins.some(
           (pin) => pin.source === card.source && pin.window === window.key,
@@ -73,16 +86,17 @@ function SummaryLine({ node }: { node: NodeKey }) {
         sources.push({ key: card.key, mark: card.mark, windows });
     }
   }
-  if (sources.length === 0) return null;
   return (
     <>
-      <SummaryRow
-        sources={sources}
-        locale={locale}
-        onOpen={() => {
-          setOpen(true);
-        }}
-      />
+      {sources.length === 0 ? null : (
+        <SummaryRow
+          sources={sources}
+          locale={locale}
+          onOpen={() => {
+            setOpen(true);
+          }}
+        />
+      )}
       {open ? (
         <UsageModal
           initial={node}

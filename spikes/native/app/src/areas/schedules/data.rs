@@ -10,6 +10,9 @@ use vessel_app_view::schedules::{
 
 pub(super) struct Data {
     pub(super) page: Page,
+    pub(super) history: vessel_app_view::schedules::history::reader::Reader,
+    pub(super) history_cache:
+        Result<Option<vessel_app_view::schedules::history::presentation::Page>, Notice>,
     pub(super) rows: Vec<PreparedRow>,
     pub(super) host_errors: Vec<SharedString>,
     pub(super) blocking: Vec<Notice>,
@@ -21,6 +24,8 @@ impl Default for Data {
     fn default() -> Self {
         Self {
             page: Page::default(),
+            history: vessel_app_view::schedules::history::reader::Reader::default(),
+            history_cache: Ok(None),
             rows: Vec::new(),
             host_errors: Vec::new(),
             blocking: Vec::new(),
@@ -38,15 +43,24 @@ impl Data {
                 &request,
                 result.and_then(|value| match value {
                     Value::Listed(snapshot) => Ok(*snapshot),
-                    Value::Written(_) => Err(Failure::Unexpected),
+                    Value::Written(_) | Value::History(_) => Err(Failure::Unexpected),
                 }),
             ),
+            Ask::History(_) => {
+                let _kept = self.history.answered(
+                    &request,
+                    result.and_then(|value| match value {
+                        Value::History(runs) => Ok(runs),
+                        Value::Listed(_) | Value::Written(_) => Err(Failure::Unexpected),
+                    }),
+                );
+            }
             Ask::Pause(_) | Ask::Resume(_) | Ask::Run(_) | Ask::Delete(_) => {
                 self.page.written(
                     &request,
                     result.and_then(|value| match value {
                         Value::Written(written) => Ok(written),
-                        Value::Listed(_) => Err(Failure::Unconfirmed),
+                        Value::Listed(_) | Value::History(_) => Err(Failure::Unconfirmed),
                     }),
                 );
             }

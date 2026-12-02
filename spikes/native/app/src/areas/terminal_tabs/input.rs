@@ -160,7 +160,7 @@ impl EntityInputHandler for TerminalKeys {
 }
 
 /// A GPUI key name as a named terminal key.
-fn named(key: &str) -> Option<Named> {
+pub(crate) fn named(key: &str) -> Option<Named> {
     Some(match key {
         "enter" => Named::Enter,
         "tab" => Named::Tab,
@@ -184,7 +184,7 @@ fn named(key: &str) -> Option<Named> {
 }
 
 /// A GPUI key name as the one character a chord sends with it.
-fn character(key: &str) -> Option<char> {
+pub(crate) fn character(key: &str) -> Option<char> {
     if key == "space" {
         return Some(' ');
     }
@@ -193,7 +193,8 @@ fn character(key: &str) -> Option<char> {
     chars.next().is_none().then_some(only)
 }
 
-fn mods_of(modifiers: gpui::Modifiers) -> Mods {
+/// GPUI modifiers in the terminal key encoder’s representation.
+pub(crate) fn mods_of(modifiers: gpui::Modifiers) -> Mods {
     let mut mods = Mods::NONE;
     for (held, which) in [
         (modifiers.shift, Mods::SHIFT),
@@ -209,7 +210,7 @@ fn mods_of(modifiers: gpui::Modifiers) -> Mods {
 
 /// Paseo's paste chord: Cmd+V on macOS, Ctrl+V elsewhere (and the
 /// terminals' Ctrl+Shift+V).
-fn is_paste(stroke: &gpui::Keystroke) -> bool {
+pub(crate) fn is_paste(stroke: &gpui::Keystroke) -> bool {
     let modifiers = stroke.modifiers;
     stroke.key == "v"
         && !modifiers.alt

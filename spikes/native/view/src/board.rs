@@ -62,6 +62,19 @@ impl Lane {
     }
 }
 
+impl<'a> crate::localization::Board<'a> {
+    /// The caption used for each rendered lane.
+    #[must_use]
+    pub fn lane(self, lane: Lane) -> &'a str {
+        match lane {
+            Lane::Building => self.building(),
+            Lane::Validating => self.validating(),
+            Lane::InReview => self.in_review(),
+            Lane::Ready => self.ready(),
+        }
+    }
+}
+
 /// One session's card.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Card {

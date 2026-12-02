@@ -75,3 +75,15 @@ notifications-test-failed = Unable to send test notification
 
 # Inline Alert description: Linux without a session bus. No values.
 notifications-test-no-bus = There is no session bus here, so the desktop's notification service cannot be reached.
+
+# Title of a system notification when a session needs a reply or permission.
+notifications-session-needs-input = Session needs you
+
+# Title of a system notification for a finished session.
+notifications-session-finished = Session finished
+
+# Title of a system notification when a terminal is waiting for input.
+notifications-terminal-needs-input = Terminal needs input
+
+# Title of a system notification for a finished terminal.
+notifications-terminal-finished = Terminal finished

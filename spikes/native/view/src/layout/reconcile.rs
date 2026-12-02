@@ -55,6 +55,7 @@ impl Layout {
                 }
                 Target::NewTab
                 | Target::Draft(_)
+                | Target::WorkspaceDraft(_)
                 | Target::ProviderSubagent { .. }
                 | Target::Browser(_)
                 | Target::Changes

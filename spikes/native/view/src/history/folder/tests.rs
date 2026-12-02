@@ -11,6 +11,7 @@ fn project(id: u8, name: &str, root: &str) -> ProjectInfo {
             .unwrap(),
         name: name.parse().unwrap(),
         root: PathBuf::from(root),
+        directory_identity: None,
         git: true,
         default_branch: None,
         state: ProjectState::Ready,

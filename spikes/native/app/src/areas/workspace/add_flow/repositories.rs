@@ -10,7 +10,7 @@
 //!   the page's (the page's `repositories.ts`); a failed call keeps no
 //!   rows and says Paseo's generic words, never the node's error text.
 
-use vessel_app_link::workspace::{Ask, ProjectAsk};
+use vessel_app_link::workspace::{ProjectAsk, ProjectFlowTicket};
 use vessel_app_view::workspace::add_flow::model::PageId;
 use vessel_app_view::workspace::add_flow::repositories::{REPOSITORY_ROWS, Searched, searched};
 use vessel_app_view::workspace::problem::Problem;
@@ -31,17 +31,17 @@ pub(super) struct Repositories {
 /// The machine and query the page searches with, when it searches: the
 /// GitHub page, a machine that has `forge.repos`, a field that can be a
 /// query.
-fn asks(open: &Open) -> Option<(String, RepoQuery)> {
+fn asks(open: &Open) -> Option<(&str, RepoQuery)> {
     let page = open.flow.page();
-    if page.kind.id() != PageId::GithubSearch {
+    if page.kind.id() != PageId::GithubSearch || open.host.is_none() {
         return None;
     }
     let machine = open
         .flow
         .machine()
-        .filter(|machine| machine.can_search_github)?;
+        .filter(|machine| machine.can_clone && machine.can_search_github)?;
     let query = page.field.parse().ok()?;
-    Some((machine.name.clone(), query))
+    Some((&machine.name, query))
 }
 
 /// What the page's search shows for the field as it is now: the answer
@@ -51,8 +51,15 @@ pub(super) fn shown(open: &Open) -> Searched {
         return Searched::default();
     };
     match &open.repositories {
-        Some(answer) if answer.machine == machine && answer.query == query.as_str() => {
-            searched(answer.found.as_ref())
+        Some(answer) if answer.machine == machine => {
+            let mut found = searched(answer.found.as_ref());
+            if answer.query != query.as_str() {
+                found.loading = true;
+                if found.error.take().is_some() {
+                    found.repositories.clear();
+                }
+            }
+            found
         }
         Some(_) | None => Searched {
             loading: true,
@@ -61,35 +68,27 @@ pub(super) fn shown(open: &Open) -> Searched {
     }
 }
 
-impl Shell {
-    /// Ask the page's machine for repositories matching the field, on the
-    /// GitHub page of a machine that answers.
-    pub(super) fn add_flow_ask_repositories(&mut self) {
-        let Some(open) = &self.areas.workspace.add_flow.open else {
-            return;
-        };
-        let Some((machine, query)) = asks(open) else {
-            return;
-        };
-        let Ok(limit) = RepoLimit::new(REPOSITORY_ROWS) else {
-            return;
-        };
-        self.ask(
-            &machine,
-            Ask::Project(ProjectAsk::SearchRepositories(SearchRepositories {
-                query,
-                limit,
-            })),
-        );
-    }
+pub(super) fn request(open: &Open, ticket: ProjectFlowTicket) -> Option<ProjectAsk> {
+    let (_, query) = asks(open)?;
+    let limit = RepoLimit::new(REPOSITORY_ROWS).ok()?;
+    Some(ProjectAsk::SearchRepositories(
+        SearchRepositories { query, limit },
+        ticket,
+    ))
+}
 
+impl Shell {
     /// Repositories arrived for `query` on `machine`.
     pub(in crate::areas::workspace) fn add_flow_repositories(
         &mut self,
         machine: &str,
         query: &str,
+        ticket: ProjectFlowTicket,
         result: Result<RepositoryList, Problem>,
     ) {
+        if !self.add_flow_search_is_current(machine, ticket) {
+            return;
+        }
         let Some(open) = &mut self.areas.workspace.add_flow.open else {
             return;
         };
@@ -98,6 +97,7 @@ impl Shell {
         if asks(open).is_none_or(|(asked, current)| asked != machine || current.as_str() != query) {
             return;
         }
+        open.search = None;
         open.repositories = Some(Repositories {
             machine: machine.to_owned(),
             query: query.to_owned(),

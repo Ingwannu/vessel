@@ -9,13 +9,12 @@
 //! agent has said what it takes (its first records) the files go and the
 //! prompt follows (the node takes a file only into a live session).
 
+mod resume;
 mod upload;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use vessel_app_kit::ui::{Context, Window};
-use vessel_app_link::Command;
-use vessel_app_link::attachments::Files;
 use vessel_app_view::Card;
 use vessel_app_view::composer::drafts::DraftKey;
 use vessel_app_view::composer::tray::{ItemState, Origin, Target};
@@ -99,7 +98,10 @@ pub(crate) struct Waiting {
     pub(super) expected_node: vessel_proto::NodeId,
     pub(super) text: String,
     pub(super) context: Option<vessel_app_view::composer::context::Submission>,
+    pub(super) queued: Vec<vessel_proto::ContentBlock>,
     pub(super) phase: super::transmission::Phase,
+    pub(super) draft_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub(super) workspace: Option<vessel_app_link::attachments::receipts::WorkspacePromptSource>,
     pub(super) local_files: Vec<Arc<vessel_app_view::composer::local::LocalFile>>,
     pub(super) delivery: Delivery,
     pub(super) creation: Option<vessel_app_view::creation::Ticket>,
@@ -127,8 +129,9 @@ impl Shell {
         files: Vec<Incoming>,
         cx: &mut Context<'_, Self>,
     ) {
-        if let DraftKey::Session { session } = key
-            && self.areas.composer.sends.contains_key(&session)
+        if self.workspace_creation_locked(key)
+            || matches!(key, DraftKey::Session { session }
+                if self.areas.composer.sends.contains_key(&session))
         {
             self.composer_context_refused(
                 vessel_app_view::composer::context::ContextProblem::Busy,
@@ -170,8 +173,11 @@ impl Shell {
 
     /// Whether the open session's composer holds files.
     pub(crate) fn session_has_files(&self) -> bool {
-        self.session_tray_key()
-            .is_some_and(|key| self.composer_has_files(key) || self.composer_has_context(key))
+        self.session_tray_key().is_some_and(|key| {
+            self.composer_has_files(key)
+                || self.composer_has_context(key)
+                || matches!(key, DraftKey::Session { session } if self.has_queue_take_blocks(session))
+        })
     }
 
     /// Whether the new chat's composer holds files.
@@ -194,25 +200,22 @@ impl Shell {
         }
         let composer = &self.areas.composer;
         let tray = composer.trays.get(DraftKey::Session { session });
-        let files = tray.is_some_and(|tray| !tray.is_empty());
+        let has_blocks = self.session_has_files();
         let refused = tray.is_some_and(|tray| {
             tray.items()
                 .iter()
                 .any(|item| matches!(item.state, ItemState::Refused(_)))
         });
         let waiting = composer.sends.contains_key(&session)
-            || (files || self.composer_has_context(DraftKey::Session { session }))
+            || self.queue_take_waiting(session)
+            || has_blocks
                 && composer
                     .sends
                     .len()
                     .saturating_add(usize::from(composer.starting.borrow().is_some()))
                     .saturating_add(composer.workspace_starting.len())
                     >= vessel_app_view::composer::trays::Trays::MAX;
-        (files
-            || self.composer_has_context(DraftKey::Session { session })
-            || !text.trim().is_empty())
-            && !refused
-            && !waiting
+        (has_blocks || !text.trim().is_empty()) && !refused && !waiting
     }
 
     /// The session composer's tray key, when a session is open.
@@ -250,11 +253,17 @@ impl Shell {
             return;
         };
         let target = self.composer_target(key);
-        let Some(tray) = self.areas.composer.trays.get_mut(key) else {
-            return;
-        };
-        tray.target(target);
-        if let DraftKey::Session { session } = key {
+        if let Some(tray) = self.areas.composer.trays.get_mut(key) {
+            tray.target(target);
+        }
+        if let DraftKey::Session { session } = key
+            && self
+                .areas
+                .session
+                .open
+                .as_ref()
+                .is_some_and(|open| open.live)
+        {
             self.composer_pump(session, cx);
         }
     }
@@ -275,13 +284,13 @@ impl Shell {
         let Some(open) = self.areas.session.open.as_ref() else {
             return false;
         };
-        if !self.session_has_files() {
+        if !self.session_has_files() && !self.durable_session_prompt() {
             return false;
         }
         let Ok(machine) = vessel_app_view::machine_book::Name::parse(&open.machine) else {
             return true;
         };
-        let Some(connection) = self.attachment_context(&machine) else {
+        let Some(connection) = self.attachment_connection_for_open(&machine, session) else {
             self.conversation_send_failed();
             self.toast(
                 self.words.composer().file_capabilities_failed(),
@@ -298,8 +307,15 @@ impl Shell {
             connection,
             message,
             local_files: self.retained_local_files(DraftKey::Session { session }),
+            draft_at: self
+                .areas
+                .composer
+                .drafts
+                .capture(DraftKey::Session { session }, text),
+            workspace: None,
             phase: super::transmission::Phase::Preparing,
             context,
+            queued: self.queue_take_blocks(session),
             machine,
             expected_node,
             text: text.to_owned(),
@@ -311,73 +327,6 @@ impl Shell {
         self.session_composer_sent(window, cx);
         self.composer_pump(session, cx);
         true
-    }
-
-    /// Resume an ended conversation before uploading, preserving the pending
-    /// text and tray if resuming fails. No plain-text prompt escapes first.
-    pub(crate) fn resume_attachment_prompt(
-        &mut self,
-        message: vessel_proto::timeline::ClientMessageId,
-        text: &str,
-        window: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) {
-        let Some(open) = self.areas.session.open.as_ref() else {
-            return;
-        };
-        let session = open.session;
-        let machine = open.machine.clone();
-        let Ok(key) = vessel_app_view::machine_book::Name::parse(&machine) else {
-            self.toast(
-                self.words.composer().file_wake_failed(),
-                vessel_app_view::toasts::ToastTone::Error,
-                cx,
-            );
-            return;
-        };
-        let Some(connection) = self.attachment_context(&key) else {
-            self.conversation_send_failed();
-            self.toast(
-                self.words.composer().file_capabilities_failed(),
-                vessel_app_view::toasts::ToastTone::Error,
-                cx,
-            );
-            return;
-        };
-        let expected_node = connection.node();
-        let Ok(context) = self.prepare_session_context(session, cx) else {
-            return;
-        };
-        let local_files = self.retained_local_files(DraftKey::Session { session });
-        drop(self.areas.composer.sends.insert(
-            session,
-            Waiting {
-                connection: connection.clone(),
-                message: message.clone(),
-                local_files,
-                phase: super::transmission::Phase::Preparing,
-                context,
-                machine: key.clone(),
-                expected_node,
-                text: text.to_owned(),
-                delivery: Delivery::Queue,
-                creation: None,
-            },
-        ));
-        self.local_files_changed(cx);
-        self.areas.session.resuming = Some(text.to_owned());
-        self.areas.session.resume_error = None;
-        self.command(Command::Files(Files::Wake(
-            vessel_app_link::attachments::Wake {
-                connection,
-                message,
-                machine: key,
-                expected_node,
-                session,
-            },
-        )));
-        self.session_composer_sent(window, cx);
-        cx.notify();
     }
 
     /// A session started from the app: opened as before (`started`), the
@@ -427,6 +376,11 @@ impl Shell {
         cx: &mut Context<'_, Self>,
     ) {
         let session = card.session;
+        let workspace_recovery = starting
+            .ticket
+            .and_then(|ticket| self.workspace_prompt_source(source, ticket));
+        let (receipt_source, draft_at) =
+            workspace_recovery.map_or((None, None), |(source, at)| (Some(source), at));
         let local_files = starting
             .files
             .items()
@@ -437,7 +391,8 @@ impl Shell {
             })
             .collect();
         let composer = &mut self.areas.composer;
-        if let Some(draft) = composer.trays.get_mut(source) {
+        let workspace = matches!(source, DraftKey::Workspace { .. });
+        if !workspace && let Some(draft) = composer.trays.get_mut(source) {
             for captured in starting.files.items() {
                 let _removed = draft.remove(captured.key);
             }
@@ -446,7 +401,7 @@ impl Shell {
             *composer.trays.tray(DraftKey::Session { session }) = starting.files;
         }
         if let Some(context) = &starting.context {
-            if let Some(draft) = composer.contexts.get_mut(source) {
+            if !workspace && let Some(draft) = composer.contexts.get_mut(source) {
                 let _settled = draft.settle(
                     context,
                     vessel_app_view::composer::context::SubmissionOutcome::Sent,
@@ -459,8 +414,11 @@ impl Shell {
             connection: starting.connection,
             message: starting.message,
             local_files,
+            draft_at,
+            workspace: receipt_source,
             phase: super::transmission::Phase::Preparing,
             context: starting.context,
+            queued: Vec::new(),
             machine: starting.machine,
             expected_node: starting.expected_node,
             text: starting.text,

@@ -1,9 +1,6 @@
-//! Text or not, and a page of text: shared by `file.read` and `git.show`.
-//!
-//! A file is text when its first 8 KiB hold no NUL byte and the bytes are
-//! UTF-8 (the references' test: agent-orchestrator and GOAT use the NUL
-//! byte, Paseo adds UTF-8 validity). Pages are cut back to a character
-//! boundary so no page ends inside a character.
+//! Prefix sniffing for Git blobs and other small text callers, and UTF-8
+//! page conversion. Workspace reads classify the complete source before
+//! passing the captured page here. Pages end on a character boundary.
 
 use vessel_proto::workspace::FileContent;
 

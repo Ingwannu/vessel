@@ -44,6 +44,35 @@ impl Shell {
         shell
     }
 
+    /// Apply the persisted Usage opt-out for fixtures asserting an exact Link
+    /// request sequence. The normal usage fixtures keep the default sidebar.
+    pub(crate) fn fixture_hide_sidebar_usage(&mut self) -> Option<()> {
+        use vessel_app_view::prefs::PreferenceChange;
+        use vessel_app_view::sidebar::navigation::{
+            Builtin, Entries, Item, Key, Section, Visibility,
+        };
+
+        let entries = Entries::try_from(vec![Item {
+            key: Key::of(Builtin::Usage),
+            visible: Visibility::Hidden,
+        }])
+        .ok()?;
+        self.prefs.settings = self
+            .prefs
+            .settings
+            .changed(&PreferenceChange::SidebarNavigation {
+                section: Section::Footer,
+                entries,
+            })
+            .ok()?;
+        Some(())
+    }
+
+    /// Feed a synthetic link event through the same dispatcher as the live app.
+    pub(crate) fn receive_test_event(&mut self, event: Event, cx: &mut Context<'_, Self>) {
+        self.on_event(event, cx);
+    }
+
     /// Puts `link` in the shell's place and gives back the one it had: a
     /// test set up through the framed fixture takes, on a detached link, a
     /// command whose handling waits on a node's answer (the fixture serves
@@ -109,23 +138,16 @@ fn select_triggers_name_the_host_filter_and_settings_field(cx: &mut TestAppConte
     });
     let handle = cx.update(|window, _| window.window_handle());
     assert!(cx.simulate_accessibility_activation(handle));
-    for (lang, locale, filter, field) in [
+    for (locale, filter, field) in [
+        (ENGLISH, "Filter: All hosts", "Language (English)"),
         (
-            vessel_app_view::Lang::En,
-            ENGLISH,
-            "Filter: All hosts",
-            "Language (English)",
-        ),
-        (
-            vessel_app_view::Lang::Ko,
             Locale::from_tag("ko").unwrap(),
             "필터: 모든 호스트",
-            "언어 (English)",
+            "언어 (English - 영어)",
         ),
     ] {
-        shell.update(cx, |shell, cx| {
-            shell.words = Translator::get(locale).unwrap();
-            shell.t = lang.text();
+        shell.update_in(cx, |shell, window, cx| {
+            shell.apply_language(Translator::get(locale).unwrap(), window, cx);
             shell.route = Route::Sessions;
             cx.notify();
         });

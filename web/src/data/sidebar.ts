@@ -9,8 +9,7 @@
 //   status and sorts by creation or by the last prompt; GOAT sorts by the
 //   last user message or creation; all three leave archived sessions out.
 // - Choice: grouping by machine (Vessel's tree, the default) or by status
-//   (Paseo's buckets in the board's words: Needs you, Working, Idle,
-//   Ended); sorting by creation (the default) or by last activity (the
+//   (Paseo's five buckets); sorting by creation (the default) or by last activity (the
 //   node's `last_activity_at`, ADR 0019); ended sessions stay visible
 //   until archived or explicitly hidden, so a stopped machine's work
 //   does not disappear. Kept with the bridge (`data/prefs.ts`, ADR 0036).
@@ -25,7 +24,7 @@
 
 import type { Grouping, NodeKey, SidebarView } from "../wire/bridge";
 import { DEFAULT_PREFERENCES } from "./prefs-change";
-import type { SessionInfo } from "../wire/proto";
+import type { AgentStateBucket, SessionInfo } from "../wire/proto";
 import { placement } from "./board";
 import { isWorking, needsYou } from "./phrase";
 import type { FleetState } from "./fleet";
@@ -36,7 +35,7 @@ import { nodeLabel } from "./nodes";
 import { sessionName } from "./titles";
 
 /** The mark a session's row leads with. */
-export type SessionMark = "needs-you" | "working" | "idle" | "ended";
+export type SessionMark = "needs-you" | "failed" | "working" | "idle" | "ended";
 
 /** What the person chose: how the sidebar groups sessions, how it
  * orders them (newest first either way), whether ended sessions are
@@ -79,7 +78,7 @@ export interface SidebarMachine {
 
 /** One status group and its sessions (grouping by status). */
 export interface SidebarStatus {
-  mark: SessionMark;
+  bucket: AgentStateBucket;
   label: string;
   sessions: readonly (SidebarSession & { machine: string })[];
   more: number;
@@ -179,13 +178,24 @@ export function sidebarMachines(
   });
 }
 
-/** The status groups, in the order they are listed. */
-const STATUSES: readonly { mark: SessionMark; label: string }[] = [
-  { mark: "needs-you", label: "Needs you" },
-  { mark: "working", label: "Working" },
-  { mark: "idle", label: "Idle" },
-  { mark: "ended", label: "Ended" },
+/** Status display and shortcuts offer review before work in progress. */
+const STATUSES: readonly { bucket: AgentStateBucket; label: string }[] = [
+  { bucket: "needs_input", label: "Needs input" },
+  { bucket: "failed", label: "Failed" },
+  { bucket: "review", label: "Ready to review" },
+  { bucket: "working", label: "Working" },
+  { bucket: "done", label: "Done" },
 ];
+
+function statusBucket(session: SessionInfo): AgentStateBucket {
+  if (session.state_bucket != null) return session.state_bucket;
+  // Older peers can still describe process failure, activity and log marks.
+  const activity = isLive(session) ? session.board?.activity : undefined;
+  if (activity === "waiting_input") return "needs_input";
+  if (session.status.state === "failed") return "failed";
+  if (activity === "active") return "working";
+  return isUnread(session) ? "review" : "done";
+}
 
 /** Every listed session of every machine, grouped by what it is doing;
  * a group with none is left out. */
@@ -209,16 +219,17 @@ export function sidebarStatuses(
   );
   const shown = everything
     .filter((item) => order.has(item.session))
-    .sort((a, b) => (order.get(a.session) ?? 0) - (order.get(b.session) ?? 0));
-  return STATUSES.map(({ mark, label }) => {
+    .sort((a, b) => (order.get(a.session) ?? 0) - (order.get(b.session) ?? 0))
+    .map((item) => ({ ...item, bucket: statusBucket(item.session) }));
+  return STATUSES.map(({ bucket, label }) => {
     const rows = shown
-      .filter((item) => sessionMark(item.session) === mark)
+      .filter((item) => item.bucket === bucket)
       .map((item) => ({
         ...sessionRow(item.node, item.session),
         machine: item.machine,
       }));
     return {
-      mark,
+      bucket,
       label,
       sessions: rows.slice(0, limit),
       more: Math.max(0, rows.length - limit),

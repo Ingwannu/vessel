@@ -4,6 +4,45 @@ Status: the conservative precommit guard passed bounded source/affected narrow
 checks. The real File owner and opener remain staged; there is no completed File
 close-dispatch or payload-retirement approval here.
 
+## Files Explorer Back
+
+The Files Explorer's desktop Source editor uses the existing `CodePanel`
+viewer as its owner. Back reads the current GPUI buffer synchronously. Cancel
+keeps that editor, its undo history and its draft. Discard releases only the
+opening and buffer revision named by the current prompt. A subsequent open of
+the same path gets a fresh identity. Re-selecting the path while the owner is
+still open reuses it. Back waits for an outstanding read or write, and keeps a
+buffer whose write lost its receipt. It never starts a write.
+
+- Purpose and intent. Preserve accepted text before leaving Files, including
+  a draft the editor's deferred change callback has yet to report.
+- Existing assets and constraints. The viewer already owns `CodeEditor`, the
+  guarded `EditorModel`, and the registered project or worktree. Scoped desktop
+  openings carry the original machine, node and connection epoch with the
+  root. The path remains on that viewer. The legacy file reply carries a path,
+  so the viewer drains pending reads and a write before releasing ownership.
+- Alternatives and choice. Moving the whole staged multi-pane owner would
+  also require its Explorer mount and dispatcher integration. The live Back
+  action uses the existing Kit dialog and editor revision with a monotonic
+  opening and prompt ID. This makes old prompts, edit events and autosaves
+  ineligible for a later opening with the same path.
+- Impact. Cancel resumes eligible autosave on the same buffer. A clean return
+  to the tree is immediate once reads and writes have settled. Confirmed
+  discard is local. Copy draft remains available on a deleted source while the
+  opening is retained. The same read settlement still updates the missing-file
+  watch and starts the image byte fetch for the preview. Multi-document
+  retention, retirement recovery, actor-level correlation of legacy file I/O
+  and layout-driven tab closes are separate
+  dependencies.
+
+Fixture regression from `spikes/native` uses
+`cargo test --locked -p vessel-app --bin vessel-app files_back_`. The framed
+fixtures cover Cancel, Discard, changes after the prompt, pending reads, and a
+save that lost its reply. The deletion draft-copy and image-decode tests cover
+the receiving behaviors beside Back.
+
+## Shared layout guard
+
 The prepared implementation now rejects a generic metadata transaction before
 commit when any original File tab is removed or retargeted, including automatic
 compact truncation and remove-then-reopen with a fresh tab. Ordinary moves,

@@ -34,6 +34,7 @@ fn notice(session: SessionId, kind: NoticeKind) -> Notice {
     Notice {
         kind,
         machine: "lab".to_owned(),
+        node: None,
         session,
         title: String::new(),
     }

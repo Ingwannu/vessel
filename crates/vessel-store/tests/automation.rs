@@ -4,11 +4,16 @@
 use fixtures::{at, data_dir, open};
 use vessel_proto::automation::{
     Cadence, CatchUp, DeliveryOutcome, EverySeconds, HookDefinition, HookDelivery, HookInfo,
-    RunNumber, RunOutcome, RunTrigger, SavedPrompt, ScheduleDefinition, ScheduleInfo, ScheduleRun,
-    ScheduleState, ScheduleTarget, SkipReason,
+    RunArchive, RunEnd, RunNumber, RunOutcome, RunOutput, RunTrigger, SavedPrompt,
+    ScheduleDefinition, ScheduleInfo, ScheduleRun, ScheduleState, ScheduleTarget, SkipReason,
 };
-use vessel_proto::{Creator, HookId, ProjectId, SavedPromptId, ScheduleId, SessionId};
-use vessel_store::{DELIVERIES_KEPT, RUNS_KEPT, StoreConfig};
+use vessel_proto::{
+    Creator, EventSeq, HookId, ProjectId, SavedPromptId, ScheduleId, SessionId, StopReason,
+};
+use vessel_store::{
+    CapturedRunReply, DELIVERIES_KEPT, OwnedRunOutput, RUNS_KEPT, RunReplySpan, Store, StoreConfig,
+    StoreError,
+};
 
 #[cfg(test)]
 #[path = "support/fixtures.rs"]
@@ -53,6 +58,7 @@ mod support {
     pub(crate) fn run(number: u32, outcome: RunOutcome) -> ScheduleRun {
         ScheduleRun {
             archive: None,
+            output: None,
             number: RunNumber::new(number).unwrap(),
             due_at: at(i64::from(number)),
             at: at(i64::from(number)),
@@ -138,6 +144,171 @@ async fn runs_are_trimmed_to_the_newest() {
     assert_eq!(numbers.len(), usize::try_from(RUNS_KEPT).unwrap());
     assert_eq!(numbers.first(), Some(&(RUNS_KEPT + 5)));
     assert_eq!(numbers.last(), Some(&6));
+}
+
+struct ReplyFixture {
+    schedule: ScheduleId,
+    finished: ScheduleRun,
+    reply: CapturedRunReply,
+}
+
+async fn reply_fixture(store: &Store, text: RunOutput) -> Result<ReplyFixture, StoreError> {
+    let info = schedule();
+    let schedule = info.id;
+    let session = SessionId::random();
+    store
+        .put_schedule(info, Some(run(1, RunOutcome::Started { session })))
+        .await?;
+    let finished = run(
+        1,
+        RunOutcome::Finished {
+            session,
+            end: RunEnd::Turn {
+                reason: StopReason::EndTurn,
+            },
+        },
+    );
+    let reply = CapturedRunReply {
+        span: RunReplySpan {
+            session,
+            first: EventSeq::new(1),
+            last: EventSeq::new(3),
+        },
+        output: Some(OwnedRunOutput {
+            creator: Creator::Owner,
+            text,
+        }),
+    };
+    Ok(ReplyFixture {
+        schedule,
+        finished,
+        reply,
+    })
+}
+
+#[tokio::test]
+async fn reply_provenance_stays_with_the_original_retained_run() {
+    let (_temp, dir) = data_dir();
+    let store = open(&dir, StoreConfig::default()).await;
+    let ReplyFixture {
+        schedule,
+        mut finished,
+        reply,
+    } = reply_fixture(
+        &store,
+        "The report is ready.".to_owned().try_into().unwrap(),
+    )
+    .await
+    .unwrap();
+    let mut wrong = reply.clone();
+    wrong.span.session = SessionId::random();
+    store
+        .put_run_reply(schedule, finished.clone(), None, wrong)
+        .await
+        .unwrap();
+    assert!(
+        store
+            .run_reply_span(schedule, finished.number)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        store
+            .runs_with_output(schedule)
+            .await
+            .unwrap()
+            .first()
+            .unwrap()
+            .retained_output
+            .is_none()
+    );
+
+    store
+        .put_run_reply(schedule, finished.clone(), None, reply.clone())
+        .await
+        .unwrap();
+    finished.archive = Some(RunArchive::Archived);
+    store.put_run(schedule, finished.clone()).await.unwrap();
+    assert_eq!(
+        store
+            .run_reply_span(schedule, finished.number)
+            .await
+            .unwrap(),
+        Some(reply.span)
+    );
+    assert_eq!(
+        store.runs(schedule).await.unwrap(),
+        std::slice::from_ref(&finished)
+    );
+
+    let retained = store
+        .runs_with_output(schedule)
+        .await
+        .unwrap()
+        .pop()
+        .unwrap();
+    assert_eq!(retained.run, finished);
+    let stored = retained.retained_output.unwrap();
+    let expected = reply.output.unwrap();
+    assert_eq!(stored.creator, expected.creator);
+    assert_eq!(stored.text, expected.text);
+}
+
+#[tokio::test]
+async fn trimmed_run_cannot_be_recreated_by_a_late_reply() {
+    let (_temp, dir) = data_dir();
+    let store = open(&dir, StoreConfig::default()).await;
+    let ReplyFixture {
+        schedule,
+        finished,
+        reply,
+    } = reply_fixture(
+        &store,
+        "The report is ready.".to_owned().try_into().unwrap(),
+    )
+    .await
+    .unwrap();
+    let number = finished.number;
+    store
+        .put_run_reply(schedule, finished.clone(), None, reply.clone())
+        .await
+        .unwrap();
+    assert!(
+        store
+            .runs_with_output(schedule)
+            .await
+            .unwrap()
+            .first()
+            .unwrap()
+            .retained_output
+            .is_some()
+    );
+
+    let run_count_boundary = RUNS_KEPT.saturating_add(1);
+    let newer = run(run_count_boundary, RunOutcome::Making);
+    store.put_run(schedule, newer.clone()).await.unwrap();
+    store
+        .put_run_reply(schedule, finished, None, reply)
+        .await
+        .unwrap();
+    assert!(
+        store
+            .run_reply_span(schedule, number)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        store.runs(schedule).await.unwrap(),
+        std::slice::from_ref(&newer)
+    );
+    let retained = store.runs_with_output(schedule).await.unwrap();
+    let [retained] = retained.as_slice() else {
+        panic!("only the newer run should remain");
+    };
+    assert_eq!(retained.run, newer);
+    assert!(retained.retained_output.is_none());
 }
 
 #[tokio::test]

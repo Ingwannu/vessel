@@ -142,7 +142,7 @@ export function Sidebar({
       ) : (
         <SidebarStatuses />
       )}
-      <SidebarUsage />
+      {onPick === undefined && phone ? null : <SidebarUsage />}
       <SidebarPluginFoot />
       <div className="side-foot">
         <Link className={rowClass(inSettings)} to="/settings">

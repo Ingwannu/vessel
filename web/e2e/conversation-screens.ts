@@ -94,8 +94,8 @@ async function queue(page: Page, scheme: Scheme): Promise<void> {
   ).toBeVisible();
   await shot(page, `a13-send-queue-held-${scheme}`);
   await page.keyboard.up("Control");
-  // Editing one in the box.
-  await text(page).fill("");
+  // Keep the box occupied to capture inline Edit on either capability level.
+  await text(page).fill("Look at the reducer's index before you change it");
   await page
     .getByRole("region", { name: "2 queued messages" })
     .getByRole("button", { name: "Edit queued message" })

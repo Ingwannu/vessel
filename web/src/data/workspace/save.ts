@@ -9,8 +9,8 @@
 // - Constraint: `file.write` (protocol 11) is guarded by the SHA-256 of
 //   the content the edit started from (`expect: { kind: "content", hash
 //   }`), which the node compares on its side and refuses with `conflict`,
-//   writing nothing. A file over 8 MiB carries no hash; the editor edits
-//   at most 1 MiB, so an editable file always has one. Protocol 10's
+//   writing nothing. Guarded writes rehash at most 8 MiB, and the editor
+//   opens edits at most 1 MiB. Protocol 10's
 //   guard compared a nanosecond time no JavaScript number holds, and the
 //   page then checked the disk itself and wrote with `any`, which lost a
 //   change landing between its check and its write.
@@ -48,8 +48,8 @@ export type Saved =
   | { kind: "failed"; message: string };
 
 /** What a save of an edit that started from `base` sends as its guard;
- * `null` when it can carry none (no hash: the file was over 8 MiB when
- * read). `base` `null` is the person's Overwrite. */
+ * `null` when the node supplied no hash. `base` `null` is the person's
+ * Overwrite. */
 export function saveGuard(base: FileVersion | null): WriteExpect | null {
   if (base === null) {
     return { kind: "any" };

@@ -231,7 +231,7 @@ impl WorkspaceActors for NodeService {
         match self.sessions.archive_idle(session).await {
             Ok(result) => {
                 if result == IdleStop::Stopped {
-                    self.unwatch_session(session);
+                    self.unwatch_session(session).await;
                 }
                 Ok(result)
             }

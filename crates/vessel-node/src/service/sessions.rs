@@ -6,9 +6,9 @@ use std::{sync::Arc, time::Duration};
 
 use vessel_proto::workspace::SessionPlace;
 use vessel_proto::{
-    Ack, CreateSession, EventPage, GetSession, KillSession, ListSessions, ReadEvents, SendInput,
-    SessionId, SessionInfo, SessionInput, SessionOrigin, SessionSpec, Subscribe, Subscribed,
-    TerminalInput, Unsubscribe, WireError,
+    Ack, CreateSession, EventPage, EventSeq, GetSession, KillSession, ListSessions, ReadEvents,
+    SendInput, SessionId, SessionInfo, SessionInput, SessionOrigin, SessionSpec, Subscribe,
+    Subscribed, TerminalInput, Unsubscribe, WireError,
 };
 
 use crate::error::ServiceError;
@@ -21,31 +21,34 @@ use super::{Connection, NodeService, wire};
 impl NodeService {
     pub(crate) async fn list_sessions(
         &self,
-        _: &Connection,
+        connection: &Connection,
         request: ListSessions,
     ) -> Result<Vec<SessionInfo>, WireError> {
-        let list = match request.selection() {
+        let mut list = match request.selection() {
             Some(selection) => self.sessions.selected(selection).await,
             None => self.sessions.list().await,
-        };
-        list.map(|list| {
-            list.into_iter()
-                .map(|info| self.with_workspace(info))
-                .collect()
-        })
-        .map_err(|error| wire(&error))
+        }
+        .map_err(|error| wire(&error))?;
+        self.project_agent_buckets(connection, &mut list).await?;
+        Ok(list
+            .into_iter()
+            .map(|info| self.with_workspace(info))
+            .collect())
     }
 
     pub(crate) async fn get_session(
         &self,
-        _: &Connection,
+        connection: &Connection,
         request: GetSession,
     ) -> Result<SessionInfo, WireError> {
-        self.sessions
+        let mut info = self
+            .sessions
             .get(request.session)
             .await
-            .map(|info| self.with_workspace(info))
-            .map_err(|error| wire(&error))
+            .map_err(|error| wire(&error))?;
+        self.project_agent_buckets(connection, std::slice::from_mut(&mut info))
+            .await?;
+        Ok(self.with_workspace(info))
     }
 
     /// `session.create`: the spec's profile resolved, the caller recorded
@@ -58,6 +61,11 @@ impl NodeService {
     ) -> Result<SessionInfo, WireError> {
         crate::label_ingress::spec(&request.spec)?;
         let info = self.create(connection, request.spec, None).await?;
+        self.arm_session_title(&info);
+        Ok(info)
+    }
+
+    pub(super) fn arm_session_title(&self, info: &SessionInfo) {
         if let Some(handle) = self.sessions.live(info.id) {
             let cwd = info
                 .spec
@@ -73,7 +81,6 @@ impl NodeService {
                 self.sessions.metadata_work(),
             );
         }
-        Ok(info)
     }
 
     /// A session of `spec` for `connection`'s caller: `session.create`'s
@@ -163,6 +170,9 @@ impl NodeService {
         // worktree, `_starting` keeps a removal out until the session is
         // live, or failed to start (ADR 0030); it is dropped on return.
         let (notices, _starting) = self.place(principal, &mut spec).await?;
+        self.require_launch_directory(&spec)
+            .await
+            .map_err(|error| wire(&error))?;
         if workspace.is_none()
             && let Some(SessionPlace::Project { project, .. }) = spec.place.as_deref()
         {
@@ -320,6 +330,10 @@ impl NodeService {
         connection: &Connection,
         mut request: ReadEvents,
     ) -> Result<EventPage, WireError> {
+        if request.from == EventSeq::ZERO && request.wait.is_none() {
+            self.restore_saved_history(connection, request.session)
+                .await;
+        }
         let here = self.links.node();
         let shares = Waiter::of(connection.principal(), here).shares(here);
         let _slot = self.wait_slot(connection, shares, &mut request.wait);
@@ -347,6 +361,10 @@ impl NodeService {
         // Before it opens: an older client must not be subscribed to what
         // it cannot decode (protocol 11's added agents).
         self.refuse_older(connection, request.session).await?;
+        if request.from == EventSeq::ZERO {
+            self.restore_saved_history(connection, request.session)
+                .await;
+        }
         subscribe::open(
             &self.sessions,
             &connection.outbound,

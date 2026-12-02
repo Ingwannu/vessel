@@ -12,6 +12,7 @@ import { hasFilePanels } from "../../data/workspace/files";
 import { Button, EmptyState, Skeleton } from "../../ui/kit";
 import type { NodeKey } from "../../wire/bridge";
 import type { RelPath, SessionInfo, WorkspaceRoot } from "../../wire/proto";
+import { rootKey } from "../../data/workspace/root";
 import { ChangesTab } from "./changes-tab";
 import type { ProjectsView } from "../../data/workspace/project-store";
 import { FileView } from "./file-view";
@@ -84,10 +85,9 @@ export function WorkspacePanel({
   onBack: () => void;
   onDirtyChange: (dirty: boolean) => void;
 }) {
-  const protocol = useFleetState((state) => {
-    const status = state.statuses[node];
-    return status?.state === "connected" ? status.protocol : null;
-  });
+  const status = useFleetState((state) => state.statuses[node]);
+  const connected = status?.state === "connected" ? status : null;
+  const protocol = connected?.protocol ?? null;
   if (root === null) {
     return projects.kind === "loading" ? (
       <div className="changes-pad">
@@ -121,9 +121,15 @@ export function WorkspacePanel({
           defaultBranch={project?.default_branch ?? null}
         />
       );
-    case "files":
+    case "files": {
+      if (connected === null) {
+        return <EmptyState icon="machine" title="Machine disconnected" />;
+      }
+      const scope = JSON.stringify([node, connected.node.id, rootKey(root)]);
       return (
         <FilesTab
+          key={scope}
+          scope={scope}
           node={node}
           root={root}
           folder={folder}
@@ -131,6 +137,7 @@ export function WorkspacePanel({
           onOpen={onOpen}
         />
       );
+    }
     case "file":
       return (
         <FileView

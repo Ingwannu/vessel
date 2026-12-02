@@ -356,9 +356,14 @@ pub trait Forge: Send + Sync + fmt::Debug {
         limit: RepoLimit,
     ) -> Answer<'a, Vec<Repository>>;
 
-    /// `number`'s reviews, conversation comments and review threads for
-    /// the pane (ADR 0088). A person's call.
-    fn timeline<'a>(&'a self, repo: &'a RepoRef, number: PullNumber) -> Answer<'a, Timeline>;
+    /// `number`'s reviews, conversation comments and review threads
+    /// (ADR 0088). An explicit watch shares the background rate budget.
+    fn timeline<'a>(
+        &'a self,
+        repo: &'a RepoRef,
+        number: PullNumber,
+        priority: Priority,
+    ) -> Answer<'a, Timeline>;
 
     /// The check run `run` read whole, with the failed jobs of its
     /// workflow run (`workflow_run`, when it has one) and their log tails

@@ -86,6 +86,7 @@ impl Runner {
             pool: PoolKind::Local,
             hooks: false,
             own_config: true,
+            checkout_environment: false,
             cancel: None,
         }
     }
@@ -168,10 +169,18 @@ pub(crate) struct GitCommand {
     /// before the run (ADR 0030): every run in a repository; not the
     /// version probe, a clone or an init, which run in no repository.
     own_config: bool,
+    checkout_environment: bool,
     cancel: Option<CancellationToken>,
 }
 
 impl GitCommand {
+    /// Discover Git from the checked checkout, with its ordinary index
+    /// and Git's usual ownership checks.
+    pub(crate) const fn checkout_index(mut self) -> Self {
+        self.checkout_environment = true;
+        self
+    }
+
     /// One argument.
     pub(crate) fn arg(mut self, arg: impl Into<OsString>) -> Self {
         self.args.push(arg.into());
@@ -268,6 +277,29 @@ impl GitCommand {
         }
         for (name, value) in setup.env.iter().chain(&self.env) {
             spec = spec.env(name, value);
+        }
+        if self.checkout_environment {
+            // A node launched from a Git hook may inherit another index,
+            // worktree, or command-line configuration.
+            for name in [
+                "GIT_DIR",
+                "GIT_WORK_TREE",
+                "GIT_IMPLICIT_WORK_TREE",
+                "GIT_COMMON_DIR",
+                "GIT_INDEX_FILE",
+                "GIT_OBJECT_DIRECTORY",
+                "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+                "GIT_PREFIX",
+                "GIT_CONFIG",
+                "GIT_CONFIG_COUNT",
+                "GIT_CONFIG_PARAMETERS",
+                "GIT_GLOB_PATHSPECS",
+                "GIT_NOGLOB_PATHSPECS",
+                "GIT_ICASE_PATHSPECS",
+            ] {
+                spec = spec.env_remove(name);
+            }
+            spec = spec.env("GIT_LITERAL_PATHSPECS", "1");
         }
         for setting in OVERRIDES {
             spec = spec.args(["-c", setting]);

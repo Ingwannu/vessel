@@ -27,6 +27,8 @@ mod asks;
 mod mapper;
 mod mode;
 mod protocol;
+mod read_probe;
+mod saved_history;
 mod session;
 mod wire;
 
@@ -46,6 +48,8 @@ use crate::handshake::AgentSetup;
 use crate::history::{HistoryError, HistoryFrom, HistoryPage};
 use crate::input::Command;
 use crate::output::AgentOutput;
+
+pub use saved_history::codex_saved_messages;
 
 /// Whether this driver runs sessions: since slice 1. Whether the node
 /// offers it is `vessel_harness::direct`'s `selectable`.

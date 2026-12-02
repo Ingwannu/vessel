@@ -5,7 +5,9 @@
 //! last mark (or the list says unread); at most once a second; never
 //! right after the person marked it unread here; and no more to a machine
 //! that answered `forbidden` (a device given only `read`). The rule is the
-//! view's (`view::session::read_through`).
+//! view's (`view::session::read_through`). A fresh attention mark during
+//! an uninterrupted foreground view waits for an acknowledgement. An
+//! outstanding permission is excluded from automatic acknowledgement.
 //!
 //! [Decision Log]
 //! - Purpose: a session read on screen stayed unread in the list and on
@@ -38,15 +40,46 @@ use std::time::{Duration, Instant};
 use vessel_app_kit::ui::{Context, Window};
 use vessel_app_link::claims::ReadInbox;
 use vessel_app_link::{Act, ActAnswer, ActFailed, ActKind, Command};
+use vessel_app_view::composer::drafts::DraftKey;
 use vessel_app_view::notices::claims::{ReadCall, read_call};
 use vessel_app_view::session::{ReadView, read_through};
 use vessel_proto::{ErrorCode, EventSeq, Mark, SessionId};
 
-use super::{ConversationArea, Seat};
+use super::{ConversationArea, Seat, area::Shown};
 use crate::shell::Shell;
 
 /// At most one read mark a second (the page's).
 const GAP: Duration = Duration::from_secs(1);
+
+#[derive(Debug, Clone, Copy)]
+struct Attention {
+    front: bool,
+    unread: bool,
+    sequence: Option<EventSeq>,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct FocusRead {
+    earlier: Option<Attention>,
+    deferred: bool,
+}
+
+impl FocusRead {
+    fn observe(&mut self, now: Attention) {
+        if !now.unread && now.sequence.is_none() {
+            self.deferred = false;
+        } else if self.earlier.is_some_and(|earlier| {
+            earlier.front
+                && now.front
+                && ((now.unread && !earlier.unread) || now.sequence > earlier.sequence)
+        }) {
+            // A completion that arrives during an uninterrupted view remains
+            // visible until an explicit response. Focus churn is not one.
+            self.deferred = true;
+        }
+        self.earlier = Some(now);
+    }
+}
 
 /// What the session shown knows about its read marks.
 #[derive(Debug, Default)]
@@ -64,13 +97,37 @@ pub(crate) struct ReadMarks {
     in_flight: bool,
     /// A check is deferred to after the frame (set while drawing).
     scheduled: Cell<bool>,
+    focus: Cell<FocusRead>,
 }
 
 impl ConversationArea {
+    fn observe_read_focus(&self, front: bool) {
+        let Some(info) = &self.info else {
+            return;
+        };
+        if self.timeline.next() == EventSeq::ZERO {
+            return;
+        }
+        let mut focus = self.read.focus.get();
+        focus.observe(Attention {
+            front,
+            unread: info.marks.unread,
+            sequence: self
+                .timeline
+                .attention()
+                .filter(|seq| self.read.sent.is_none_or(|sent| *seq >= sent)),
+        });
+        self.read.focus.set(focus);
+    }
+
     /// The mark due now, by the view's rule.
     fn read_due(&self, front: bool) -> Option<EventSeq> {
         let info = self.info.as_ref()?;
-        if self.read.read_only || self.read.in_flight {
+        if self.read.read_only
+            || self.read.in_flight
+            || self.read.focus.get().deferred
+            || self.timeline.pending().is_some()
+        {
             return None;
         }
         read_through(&ReadView {
@@ -115,16 +172,83 @@ impl ConversationArea {
 /// again after the frame and send it.
 pub(super) fn check(shell: &Shell, window: &Window, cx: &mut Context<'_, Shell>) {
     let area = &shell.areas.conversation;
-    if area.read.scheduled.get() || area.read_due(window.is_window_active()).is_none() {
+    let front = shell.conversation_is_front(window);
+    area.observe_read_focus(front);
+    if area.read.scheduled.get() || area.read_due(front).is_none() {
         return;
     }
+    let Some(shown) = area.shown.clone() else {
+        return;
+    };
     area.read.scheduled.set(true);
-    cx.defer_in(window, |shell, window, cx| {
-        shell.conversation_read(window, cx);
+    cx.defer_in(window, move |shell, window, cx| {
+        shell.conversation_read_if_shown(&shown, window, cx);
     });
 }
 
 impl Shell {
+    fn conversation_is_front(&self, window: &Window) -> bool {
+        window.is_window_active()
+            && self
+                .areas
+                .conversation
+                .shown
+                .as_ref()
+                .zip(self.areas.session.open.as_ref())
+                .is_some_and(|(shown, open)| {
+                    shown.machine == open.machine
+                        && shown.session == open.session
+                        && self.composer_destination()
+                            == Some(DraftKey::Session {
+                                session: shown.session,
+                            })
+                })
+    }
+
+    /// A retained conversation can become hidden without drawing its list.
+    /// Preserve the inactive observation so a later return is a focus entry.
+    pub(crate) fn settle_conversation_view(&self, window: &Window) {
+        if !self.conversation_is_front(window) {
+            self.areas.conversation.observe_read_focus(false);
+        }
+    }
+
+    /// Sending a prompt to the displayed conversation acknowledges the
+    /// attention that arrived while it was already in front.
+    pub(crate) fn acknowledge_attention_on_prompt(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if !self.conversation_is_front(window) {
+            return;
+        }
+        let area = &self.areas.conversation;
+        area.observe_read_focus(true);
+        let mut focus = area.read.focus.get();
+        if focus.deferred && area.timeline.pending().is_none() {
+            focus.deferred = false;
+            area.read.focus.set(focus);
+            self.conversation_read(window, cx);
+        }
+    }
+
+    fn conversation_read_if_shown(
+        &mut self,
+        shown: &Shown,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let area = &self.areas.conversation;
+        if area.shown.as_ref() == Some(shown) {
+            if self.conversation_is_front(window) {
+                self.conversation_read(window, cx);
+            } else {
+                area.read.scheduled.set(false);
+            }
+        }
+    }
+
     /// Session `session` on `machine` was marked unread in this app (the
     /// Session actions menu here, a sidebar row's, a board card's; call it
     /// as the mark is sent): when it is the session shown, the open screen
@@ -145,16 +269,21 @@ impl Shell {
     fn conversation_read(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let area = &mut self.areas.conversation;
         area.read.scheduled.set(false);
-        let Some(through) = area.read_due(window.is_window_active()) else {
+        let front = window.is_window_active();
+        area.observe_read_focus(front);
+        let Some(through) = area.read_due(front) else {
             return;
         };
         let since = area.read.last.map(|last| last.elapsed());
         if let Some(wait) = since.and_then(|since| GAP.checked_sub(since)) {
+            let Some(shown) = area.shown.clone() else {
+                return;
+            };
             area.read.scheduled.set(true);
             cx.spawn_in(window, async move |this, cx| {
                 cx.background_executor().timer(wait).await;
                 let _gone = this.update_in(cx, |shell, window, cx| {
-                    shell.conversation_read(window, cx);
+                    shell.conversation_read_if_shown(&shown, window, cx);
                 });
             })
             .detach();

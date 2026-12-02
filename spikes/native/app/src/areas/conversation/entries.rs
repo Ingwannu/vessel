@@ -39,6 +39,8 @@ pub(super) struct Paint<'a> {
     pub(super) seat: Seat,
     /// The conversation's entries (a turn's footer reads its turn).
     pub(super) entries: &'a [Entry],
+    /// Present when an assistant entry has its own current workspace route.
+    pub(super) assistant_links: Option<std::sync::Arc<super::assistant_links::Message>>,
     /// The session's agent: its mark in a reply's avatar.
     pub(super) agent: Option<&'a vessel_proto::HarnessRef>,
     /// The conversation's timeline, when a rewind may be asked now (the
@@ -114,7 +116,7 @@ pub(super) fn entry(
         // in its box: here only a quiet line, so the command is not read
         // twice more.
         EntryKind::Permission(permission) if permission.outcome.is_none() => {
-            meta(paint, words.permission_waiting().to_owned())
+            meta(paint, paint.catalog.chat_permission().waiting().to_owned())
         }
         EntryKind::Permission(permission) => meta(
             paint,
@@ -169,6 +171,7 @@ fn thought(
         .when(open, |row| {
             row.child(
                 div()
+                    .debug_selector(move || format!("conversation-reasoning-body-{index}"))
                     .ml(px(28.0))
                     .py(px(4.0))
                     .type_(Type::Body)

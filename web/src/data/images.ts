@@ -45,7 +45,11 @@ export interface KeptImage {
 }
 
 const kept = new Map<string, KeptImage>();
-const loading = new Map<string, Promise<KeptImage | null>>();
+interface Loading {
+  bytes: Promise<Blob | null>;
+  thumbnail: Promise<KeptImage | null>;
+}
+const loading = new Map<string, Loading>();
 let bytes = 0;
 
 /** Images read at once: the others wait their turn, so a fast scroll
@@ -101,14 +105,7 @@ export function seedImage(
   id: AttachmentId,
   blob: Blob,
 ): void {
-  const key = keyOf(node, session, id);
-  const work = thumbnail(blob, THUMB_HEIGHT).then((thumb) => {
-    loading.delete(key);
-    const image = { blob, thumb };
-    keep(key, image);
-    return image;
-  });
-  loading.set(key, work);
+  prepare(keyOf(node, session, id), Promise.resolve(blob));
 }
 
 /** The image when it is kept, marking it recently used. */
@@ -144,24 +141,58 @@ export function loadImage(
   if (found !== null) {
     return Promise.resolve(found);
   }
+  return openRead(fleet, node, session, id, mime).thumbnail;
+}
+
+/** The lightbox resolves full bytes independently of thumbnail decoding. */
+export function readImage(
+  fleet: Fleet,
+  node: NodeKey,
+  session: SessionId,
+  id: AttachmentId,
+  mime: string,
+): Promise<Blob | null> {
+  const found = keptImage(node, session, id);
+  return found === null
+    ? openRead(fleet, node, session, id, mime).bytes
+    : Promise.resolve(found.blob);
+}
+
+function openRead(
+  fleet: Fleet,
+  node: NodeKey,
+  session: SessionId,
+  id: AttachmentId,
+  mime: string,
+): Loading {
   const key = keyOf(node, session, id);
-  const running = loading.get(key);
-  if (running !== undefined) {
-    return running;
-  }
-  const work = inTurn(() => fetchImage(fleet, node, session, id, mime)).then(
-    async (blob) => {
-      loading.delete(key);
-      if (blob === null) {
-        return null;
-      }
-      const image = { blob, thumb: await thumbnail(blob, THUMB_HEIGHT) };
-      keep(key, image);
-      return image;
-    },
+  return (
+    loading.get(key) ??
+    prepare(
+      key,
+      inTurn(() => fetchImage(fleet, node, session, id, mime)).catch(
+        () => null,
+      ),
+    )
   );
-  loading.set(key, work);
-  return work;
+}
+
+function prepare(key: string, bytes: Promise<Blob | null>): Loading {
+  const picture = bytes.then(async (blob) => {
+    const image =
+      blob === null
+        ? null
+        : { blob, thumb: await thumbnail(blob, THUMB_HEIGHT) };
+    // A send may seed this key while a previous read is still preparing.
+    if (loading.get(key) === pending) {
+      loading.delete(key);
+      if (image !== null) keep(key, image);
+    }
+    return image;
+  });
+  const pending = { bytes, thumbnail: picture };
+  loading.set(key, pending);
+  return pending;
 }
 
 async function fetchImage(

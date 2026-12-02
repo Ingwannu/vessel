@@ -431,6 +431,20 @@ is not smuggled in as a copy.
   matches", a `+` after the total when limited). Terminal activity
   hooks, the tablet key bar and the phone renderer are out of this
   decision.
+- Native terminal-tab Find reuses the viewport's history-row anchor
+  when output is handed to the background parser. A match at the live
+  bottom would otherwise move with every append. Pinning the top row
+  before the handoff keeps it still when it becomes history. The same
+  anchor handles manual scrolling and history trimming. Closing Find
+  or changing the search releases a pending pin while keeping a
+  position already scrolled into history.
+- A native terminal's copy shortcut belongs to the selected output
+  while the background parser holds the model. Falling through to the
+  input encoder during that handoff can interrupt the shell. The pane
+  retains one anchored selection until its parser returns, so copying
+  reuses the grid's normal text extraction without cloning scrollback.
+  Focus loss cancels the request. A changed selection or a reset that
+  removed the text leaves the clipboard alone.
 - The bytes a key becomes are Paseo's, read from its encoder
   (`packages/protocol/src/terminal-key-input.ts`): arrows `ESC [ A`…, or
   `ESC O A`… in application cursor mode, `ESC [ 1 ; m X` with modifiers

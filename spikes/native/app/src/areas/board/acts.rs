@@ -238,8 +238,8 @@ pub(crate) fn confirm(
         Ask::Kill => (
             words.kill_title(&asking.short),
             words.kill_body(&asking.machine),
-            words.cancel,
-            words.kill,
+            shell.words.board().cancel(),
+            shell.words.board().kill(),
         ),
         Ask::Archive => {
             let beside = shell

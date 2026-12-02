@@ -86,7 +86,7 @@ pub(super) fn sync(ticket: Ticket) -> Event {
     })
 }
 
-pub(super) fn node_settings(ask: crate::node_settings::Ask) -> Event {
+pub(super) fn node_settings(ask: &crate::node_settings::Ask) -> Event {
     Event::NodeSettings(ask.refused(vessel_app_view::idle_release::Problem::Refused(
         ErrorCode::Unsupported,
     )))

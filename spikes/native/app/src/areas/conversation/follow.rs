@@ -3,17 +3,16 @@
 //! record to bring into view, a disclosure turned, and the machine book's
 //! renames and forgets.
 
-use vessel_app_kit::ui::Context;
+use vessel_app_kit::{Reveal, ui::Context};
 use vessel_app_link::sessions::{Access, Read};
 use vessel_app_link::{Act, ActAnswer, ActKind, Acted, Command};
 use vessel_app_view::Card;
 use vessel_app_view::prefs::ConversationDisplay;
 use vessel_app_view::session::is_live;
-use vessel_app_view::timeline::Folds;
 use vessel_proto::{EventRecord, EventSeq, SessionId};
 
-use super::Seat;
-use super::area::{Followup, collapsing};
+use super::area::{Followup, display_mode};
+use super::{ConversationArea, Seat};
 use crate::areas::session::Open;
 use crate::shell::Shell;
 
@@ -47,22 +46,15 @@ impl Shell {
         }
     }
 
-    /// The conversation as Settings' display says: its runs folded or
-    /// not, every row measured again (the list starts over at the end).
-    pub(crate) fn conversation_display(&mut self, display: ConversationDisplay) {
-        let collapse = collapsing(Some(display));
-        let area = &mut self.areas.conversation;
-        if area.collapse == collapse {
-            return;
-        }
-        area.collapse = collapse;
-        area.folds = collapse.then(|| Folds::of(area.timeline.entries()));
-        area.open_runs.clear();
-        area.rows_again();
-        self.origin_display(collapse);
-        let area = &mut self.areas.conversation;
-        area.list.reset(area.at(area.rows.len()));
-        area.tail_dropped();
+    /// Apply the saved grouping and default reasoning disclosure to the chat.
+    pub(crate) fn conversation_display(
+        &mut self,
+        display: ConversationDisplay,
+        expand_reasoning: bool,
+    ) {
+        self.areas
+            .conversation
+            .apply_display(display_mode(display), expand_reasoning);
     }
 
     /// Records of the session followed.
@@ -156,11 +148,18 @@ impl Shell {
             self.fork_answered(&answer);
             self.empty_fork_removed(&answer);
         }
+        self.queue_take_answered(&answer, cx);
         // A rename the dialog sent settles there (TRACKER 800); its
         // refusal is said under the field, not again under the title.
         let renamed = self.rename_acted(&answer, cx);
-        if self.areas.conversation.answered(answer) == Followup::ReadWaiting {
-            self.act(Act::Conversation);
+        match self.areas.conversation.answered(answer) {
+            Followup::ReadWaiting => self.act(Act::Conversation),
+            Followup::RetryQuestion => {
+                if let Some(form) = &mut self.areas.conversation.answering {
+                    form.retry(cx);
+                }
+            }
+            Followup::None => {}
         }
         if renamed {
             self.areas.conversation.refused = None;
@@ -273,6 +272,37 @@ impl Shell {
         if area.shown.as_ref().is_some_and(|shown| shown.on(name)) {
             area.clear();
             cx.notify();
+        }
+    }
+}
+
+impl ConversationArea {
+    fn apply_display(&mut self, display: ConversationDisplay, expand_reasoning: bool) {
+        if self.display == display && self.expand_reasoning == expand_reasoning {
+            return;
+        }
+        let regroup =
+            self.display != ConversationDisplay::Full || display != ConversationDisplay::Full;
+        let reading_entry = (!self.list.following())
+            .then(|| self.list.top().0.checked_sub(self.head()))
+            .flatten()
+            .and_then(|row| self.rows.entry(row));
+        self.display = display;
+        self.expand_reasoning = expand_reasoning;
+        if let Some(origin) = self.origin.area_mut() {
+            origin.apply_display(display, expand_reasoning);
+        }
+        if regroup {
+            self.refresh_folds();
+            self.open_runs.clear();
+            self.rows_again();
+            self.list.reset(self.at(self.rows.len()));
+            if let Some(row) = reading_entry.and_then(|entry| self.row_of(entry)) {
+                self.list.reveal(self.at(row), Reveal::Top);
+            }
+            self.tail_dropped();
+        } else {
+            self.list.changed(0..self.list.rows());
         }
     }
 }

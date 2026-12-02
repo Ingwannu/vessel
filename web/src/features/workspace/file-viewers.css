@@ -37,7 +37,7 @@
 }
 
 .md-doc {
-  max-width: 78ch;
+  max-width: var(--content-width);
   margin: 0 auto;
   padding: 16px 24px;
   color: var(--text-primary);

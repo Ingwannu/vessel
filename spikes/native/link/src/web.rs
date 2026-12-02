@@ -134,6 +134,7 @@ impl Link {
             // browser keeps no files and holds no connection to retire.
             Command::Stop { .. }
             | Command::SavePrefs(_)
+            | Command::SaveRememberedPrefs(_)
             | Command::KeepCommands { .. }
             | Command::SaveDrafts(_)
             | Command::RetireConnection(_)
@@ -142,6 +143,7 @@ impl Link {
             | Command::ClearTerminalAttention { .. }
             | Command::LocateTerminal(_)
             | Command::ReadInbox(_) => {}
+            Command::PreferenceStore(ask) => self.emit(Event::PreferenceStore(ask.unavailable())),
             Command::CodeSource(request) => self.emit(refuse::code_source(request)),
             Command::Usage(ask) => self.emit(refuse::usage(ask)),
             Command::SessionAccess(access) => self.emit(refuse::session_access(access)),
@@ -150,6 +152,7 @@ impl Link {
             Command::Create(ask) => self.emit(refuse::create(ask)),
             Command::History(ask) => self.emit(refuse::history(ask)),
             Command::Labels(request) => self.emit(refuse::labels(request)),
+            Command::WorkspaceTitle(request) => self.emit(Event::WorkspaceTitle(request.refused())),
             Command::Agents {
                 machine, request, ..
             } => self.emit(refuse::agents(machine, request)),
@@ -162,7 +165,7 @@ impl Link {
             Command::Sync { ticket, .. } => self.emit(refuse::sync(ticket)),
             Command::Claims(ask) => self.emit(Event::Claims(ask.failed())),
             Command::TerminalClaims(ask) => self.emit(Event::TerminalClaims(ask.failed())),
-            Command::NodeSettings(ask) => self.emit(refuse::node_settings(ask)),
+            Command::NodeSettings(ask) => self.emit(refuse::node_settings(&ask)),
             Command::TerminalProfiles(ask) => self.emit(refuse::terminal_profiles(ask)),
             Command::Diagnostics(ask) => self.emit(refuse::diagnostics(ask)),
             Command::Schedules(request) => self.emit(Event::Schedules(
@@ -181,6 +184,7 @@ impl Link {
             } => self.emit(refuse::act(machine, session, &act)),
             Command::Resume { session, .. } => self.emit(refuse::resume(session)),
             Command::Workspace { machine, ask } => self.emit(refuse::workspace(machine, ask)),
+            Command::Download(download) => download.refuse(vessel_app_view::workspace::problem::Problem::Older),
             Command::Search(ask) => self.emit(refuse::search(ask)),
             Command::Terminals(ask) => {
                 if let Some(event) = refuse::terminals(ask) {
@@ -195,6 +199,12 @@ impl Link {
     fn files(&self, files: Files, now: DateTime<Utc>) {
         match files {
             Files::Prompt(with) => self.demo_prompt(with.session, &with.text, now),
+            Files::ObservePrompt(lookup) => {
+                self.emit(Event::Files(super::attachments::Answer::Receipt {
+                    lookup,
+                    accepted: None,
+                }))
+            }
             Files::Send(attach) => self.emit(refuse::send(attach)),
             Files::Capabilities(ask) => self.emit(refuse::capabilities(ask)),
             Files::Wake(wake) => self.emit(refuse::wake(wake)),

@@ -438,4 +438,8 @@ async fn pending_git_comparison_never_reaches_the_peer() {
 }
 mod file_panels;
 
+mod guarded_queue;
+
+mod forge_watch;
 mod notifications;
+mod prompt_receipt;

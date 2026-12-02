@@ -8,6 +8,7 @@ use vessel_harness::HarnessEnv;
 use vessel_node::{Config, Node, VesselMcp};
 use vessel_proto::{
     EventSeq, HarnessRef, HarnessSessionId, ModelId, ProfileName, SessionMode, SessionSpec,
+    SessionTitle,
 };
 
 use vessel_client::book::Resolved;
@@ -52,20 +53,23 @@ pub(crate) async fn run(cli: Cli) -> Result<(), CliError> {
             .await
         }
         Command::Models => crate::formatted_models::run(target, cli.output.presentation()).await,
-        Command::Sessions => {
-            let client = connect(target).await?.client;
-            let text = render::sessions(&client.sessions().await?);
-            Ok(io::out(text.as_bytes()).await?)
-        }
+        Command::Sessions { status_priority } => list_sessions(target, status_priority).await,
         Command::Run(run) => run_session(target, run).await,
         Command::Project { command } => workspace::project(target, command).await,
+        Command::Workspace { command } => {
+            Box::pin(workspace::registry_command(target, command)).await
+        }
         Command::Worktree { command } => workspace::worktree(target, command).await,
         Command::Pr { command } => crate::forge::pr(target, command).await,
         Command::Shell(shell) => terminals::shell(target, shell).await,
         Command::Script { command } => terminals::script(target, command).await,
         Command::Ports(ports) => terminals::ports(target, &ports).await,
-        Command::Usage { command } => crate::usage::run(target, command).await,
-        Command::Schedule { command } => automation::schedule(target, command).await,
+        Command::Usage { command } => {
+            crate::usage::run(target, command, cli.output.presentation()).await
+        }
+        Command::Schedule { command } => {
+            automation::schedule(target, command, cli.output.presentation()).await
+        }
         Command::Prompt { command } => automation::prompt(target, command).await,
         Command::Plugin { command } => {
             Box::pin(crate::plugins::command(
@@ -109,6 +113,26 @@ pub(crate) async fn run(cli: Cli) -> Result<(), CliError> {
 }
 
 /// `vessel node ...`.
+async fn list_sessions(target: &Target, status_priority: bool) -> Result<(), CliError> {
+    let client = connect(target).await?.client;
+    let mut sessions = client.sessions().await?;
+    if status_priority {
+        if sessions
+            .iter()
+            .any(|session| session.state_bucket.is_none())
+        {
+            return Err(CliError::SessionPriorityUnavailable);
+        }
+        sessions.sort_by_key(|session| {
+            session
+                .state_bucket
+                .map(|bucket| bucket.list_priority(&session.status))
+        });
+    }
+    let text = render::sessions(&sessions);
+    Ok(io::out(text.as_bytes()).await?)
+}
+
 async fn node(target: &Target, command: NodeCommand) -> Result<(), CliError> {
     match command {
         NodeCommand::Start {
@@ -165,6 +189,17 @@ async fn node(target: &Target, command: NodeCommand) -> Result<(), CliError> {
 /// `vessel session ...`.
 async fn session(target: &Target, command: SessionCommand) -> Result<(), CliError> {
     match command {
+        SessionCommand::Modes { session } => {
+            Box::pin(crate::session_modes::list(target, &session)).await
+        }
+        SessionCommand::Mode {
+            session,
+            mode,
+            option,
+        } => Box::pin(crate::session_modes::set(target, &session, mode, option)).await,
+        SessionCommand::Rename { session, title } => {
+            Box::pin(rename_session(target, &session, title)).await
+        }
         SessionCommand::MoveProfile {
             session,
             profile,
@@ -176,10 +211,37 @@ async fn session(target: &Target, command: SessionCommand) -> Result<(), CliErro
         SessionCommand::Move { to } => {
             Box::pin(transfer::copy_session(target, to, true, true)).await
         }
+        SessionCommand::Inspect { session } => Box::pin(inspect_session(target, &session)).await,
         SessionCommand::Conversation(command) => {
             Box::pin(conversation::command(target, command)).await
         }
     }
+}
+
+/// Read the canonical snapshot from one authenticated node before printing it.
+async fn inspect_session(target: &Target, session: &SessionSelector) -> Result<(), CliError> {
+    let client = connect(target).await?.client;
+    let id = session.resolve_id(&client).await?;
+    let info = client.session(id).await?;
+    if info.id != id {
+        return Err(CliError::InspectSessionReceipt(id));
+    }
+    Ok(io::out(render::session_inspection(client.node().id, &info).as_bytes()).await?)
+}
+
+/// Print the title acknowledged by the selected node.
+async fn rename_session(
+    target: &Target,
+    session: &SessionSelector,
+    title: SessionTitle,
+) -> Result<(), CliError> {
+    let client = connect(target).await?.client;
+    let id = session.resolve_id(&client).await?;
+    let info = client.rename(id, title).await?;
+    let Some(title) = info.title.filter(|_| info.id == id) else {
+        return Err(CliError::RenameSessionReceipt(id));
+    };
+    Ok(io::out(format!("{id}: {title}\n").as_bytes()).await?)
 }
 
 /// `vessel session move-profile`: the node moves the session; print where
@@ -271,8 +333,11 @@ async fn node_start(
     config.vessel_mcp = std::env::current_exe().ok().map(VesselMcp::vessel);
     // Pull requests (ADR 0029): this environment's tokens and the
     // machine's `gh`, found here (the library reads no environment).
-    config.forge =
-        vessel_node::ForgeSetup::found(|name| std::env::var_os(name), &config.harness_lookup);
+    config.forge = vessel_node::ForgeSetup::found(
+        |name| std::env::var_os(name),
+        &config.harness_lookup,
+        &config.data_dir,
+    );
     // Before the node says it listens, so a stop sent then stops it
     // cleanly (`vessel_node::StopSignals`).
     let stop = vessel_node::StopSignals::listen();
@@ -298,6 +363,9 @@ async fn run_session(target: &Target, run: Run) -> Result<(), CliError> {
     // runs as a conversation without `--structured`, and its arguments are
     // its definition's.
     let added = run.harness.added().is_some();
+    if run.prompt.is_some() && !run.structured && !added {
+        return Err(CliError::Usage("--prompt requires a structured session"));
+    }
     if added && !run.args.is_empty() {
         return Err(CliError::Usage(
             "an added agent runs only as a conversation; its arguments are in its definition \
@@ -339,6 +407,9 @@ async fn run_session(target: &Target, run: Run) -> Result<(), CliError> {
     .await?
     .map(Box::new);
     let info = connected.client.create_session(spec).await?;
+    if let Some(prompt) = run.prompt {
+        conversation::initial_prompt(&connected.client, info.id, prompt).await?;
+    }
     if run.detach {
         return Ok(io::out(format!("{}\n", info.id).as_bytes()).await?);
     }

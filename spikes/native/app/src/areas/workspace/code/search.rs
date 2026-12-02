@@ -19,8 +19,8 @@
 use vessel_app_kit::assets::Glyph;
 use vessel_app_kit::segmented::{SegmentSize, segment, segmented};
 use vessel_app_kit::ui::{
-    AnyElement, Context, Div, ParentElement as _, StatefulInteractiveElement as _, Styled as _,
-    Window, div, px,
+    AnyElement, Context, Div, FluentBuilder as _, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use vessel_app_kit::{Reveal, TextField, Tokens, VirtualList, glyph};
 use vessel_app_link::workspace::{Ask, FileAsk};
@@ -172,12 +172,12 @@ impl Shell {
 
     /// The field's placeholder for its search, in the person's language.
     pub(crate) fn search_words(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let labels = self.words().labels();
+        let labels = self.words.file_browser();
         let search = &self.areas.workspace.code.files.search;
         search.field.set_placeholder(
             match search.mode {
-                Mode::Name => labels.go_to_file,
-                Mode::Content => labels.search_in_files,
+                Mode::Name => labels.find_name(),
+                Mode::Content => labels.find_content(),
             },
             window,
             cx,
@@ -339,12 +339,13 @@ pub(super) fn bar(
     cx: &mut Context<'_, Shell>,
 ) -> Div {
     let search = &shell.areas.workspace.code.files.search;
-    let labels = shell.words().labels();
+    let labels = shell.words.file_browser();
     let neutral = tokens.neutral;
     let size = SegmentSize::Small;
+    let direction = shell.reading_direction();
     div()
         .flex()
-        .flex_row()
+        .map(|bar| direction.row(bar))
         .items_center()
         .gap(px(8.0))
         .px(px(8.0))
@@ -367,11 +368,12 @@ pub(super) fn bar(
                 .child(search.field.input(tokens, cx)),
         )
         .child(
-            segmented(size)
+            direction
+                .row(segmented(size))
                 .child(
                     segment(
                         "code-search-name",
-                        labels.by_name,
+                        labels.name(),
                         search.mode == Mode::Name,
                         true,
                         size,
@@ -384,7 +386,7 @@ pub(super) fn bar(
                 .child(
                     segment(
                         "code-search-content",
-                        labels.by_content,
+                        labels.content(),
                         search.mode == Mode::Content,
                         true,
                         size,

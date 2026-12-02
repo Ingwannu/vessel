@@ -174,7 +174,7 @@ impl Root {
     /// Refuse `resolved` (what `path` led to) outside the root, or under any
     /// `.git` below it (the repository's own, or a nested repository's
     /// reached through a link).
-    fn inside(&self, path: &RelPath, resolved: &Path) -> Result<(), PathError> {
+    pub(crate) fn inside(&self, path: &RelPath, resolved: &Path) -> Result<(), PathError> {
         let Ok(below) = resolved.strip_prefix(&self.resolved) else {
             return Err(PathError::Outside(path.clone()));
         };

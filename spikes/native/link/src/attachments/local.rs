@@ -15,7 +15,9 @@ use vessel_app_view::composer::local::{LocalFile, LocalKey, LocalProblem, LocalR
 use vessel_proto::{AttachmentName, conversation::MimeType};
 
 mod manifest;
+mod pending;
 pub use manifest::{KeptFile, Manifest};
+pub use pending::{KeptPrompt, PendingPrompt};
 
 /// A cache failure never silently discards a selected attachment.
 #[derive(Debug, thiserror::Error)]
@@ -230,6 +232,7 @@ impl Store {
             .map(|file| file.record.key.clone())
             .collect();
         protected.extend(persisted.files().iter().map(|file| file.record.key.clone()));
+        protected.extend(pending::protected(&inner.root)?);
         inner.leases.retain(|key, weak| {
             let alive = weak.strong_count() > 0;
             if alive {

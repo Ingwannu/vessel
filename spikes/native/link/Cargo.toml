@@ -15,6 +15,17 @@ workspace = true
 # Existing queue-only tests plus the explicit framed Scenario facade.
 # App selects this feature only as a dev-dependency, never for its binary.
 testing = ["dep:vessel-rpc"]
+# Keep the new desktop transport and its log policy out of the Rust-node app.
+paseo-desktop = [
+    "dep:base64",
+    "dep:futures-util",
+    "dep:log",
+    "dep:rustls",
+    "dep:rustls-native-certs",
+    "dep:tokio-tungstenite",
+    "dep:url",
+    "dep:uuid",
+]
 
 [dependencies]
 vessel-app-view.workspace = true
@@ -37,6 +48,15 @@ hostname.workspace = true
 iana-time-zone = "0.1.65"
 sha2.workspace = true
 tokio.workspace = true
+base64 = { workspace = true, optional = true }
+futures-util = { workspace = true, optional = true }
+# Tungstenite's debug and trace logs can contain complete peer frames.
+log = { workspace = true, features = ["max_level_info"], optional = true }
+rustls = { workspace = true, optional = true }
+rustls-native-certs = { workspace = true, optional = true }
+tokio-tungstenite = { workspace = true, optional = true }
+url = { workspace = true, optional = true }
+uuid = { workspace = true, features = ["v4"], optional = true }
 
 # In a browser (docs/plans/backend-m12-browser.md): the same channels, a
 # demo fleet of wire records behind them until a websocket transport exists.

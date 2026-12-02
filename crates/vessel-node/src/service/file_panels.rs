@@ -49,7 +49,8 @@ impl FilePanelSlots {
 }
 
 impl NodeService {
-    async fn run_file_work<T: Send + 'static>(
+    /// Reserve a tracked worker until its disk work exits, including timeout.
+    pub(super) async fn run_file_work<T: Send + 'static>(
         &self,
         work: impl Future<Output = Result<T, crate::workspace::WorkspaceError>> + Send + 'static,
     ) -> Result<T, WireError> {
@@ -154,11 +155,13 @@ impl NodeService {
             request.after = None;
         }
         let workspaces = Arc::clone(&self.workspaces);
+        let cancel = connection.outbound.closing_token().child_token();
+        let _cancel_on_drop = cancel.clone().drop_guard();
         let task = self
             .workspaces
             .spawn_file_work(owned_work(permit, async move {
                 let _wait = waiting_slot;
-                workspaces.observe_file(request).await
+                workspaces.observe_file(request, &cancel).await
             }));
         tokio::time::timeout(FILE_OPERATION_DEADLINE, task)
             .await

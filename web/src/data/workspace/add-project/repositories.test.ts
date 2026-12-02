@@ -50,6 +50,7 @@ function rowsFor(query: string, answer: Outcome<RepositoryList>) {
       node: LAPTOP,
       query,
       activeIndex: 0,
+      isSubmitting: false,
       error: null,
     },
     machines: [],
@@ -88,16 +89,19 @@ describe("the Clone from GitHub page's search (forge.repos)", () => {
     ]);
   });
 
-  it("counts an answer only for its machine and the text as it is", () => {
+  it("keeps ranked repository rows while the same machine searches new text", () => {
     const answer = repositoryAnswer(LAPTOP, "ves", FOUND);
     expect(machineRepositories(answer, DESKTOP, "ves", true)).toEqual({
       choices: [],
       loading: true,
       error: null,
     });
-    expect(machineRepositories(answer, LAPTOP, "vess", true).loading).toBe(
-      true,
-    );
+    const retained = machineRepositories(answer, LAPTOP, "vess", true);
+    expect(retained.loading).toBe(true);
+    expect(retained.choices.map((choice) => choice.nameWithOwner)).toEqual([
+      "owner/vessel",
+      "owner/tools",
+    ]);
     expect(machineRepositories(answer, LAPTOP, "ves", false)).toEqual({
       choices: [],
       loading: false,
@@ -137,5 +141,6 @@ describe("the Clone from GitHub page's search (forge.repos)", () => {
     expect(machineRepositories(failed, LAPTOP, "x", true).error).toBe(
       "Unable to search GitHub repositories",
     );
+    expect(machineRepositories(failed, LAPTOP, "new", true).error).toBeNull();
   });
 });

@@ -19,6 +19,19 @@ pub(crate) fn call(method: Method) -> Result<Call, serde_json::Error> {
     let definition =
         json!({"cadence":cadence,"target":{"kind":"session","session":id},"prompt":"sample"});
     let params = match method {
+        Method::SubmitPrompt | Method::ObservePromptReceipt => {
+            let prompt = json!({
+                "session": id,
+                "message": "fixture-prompt",
+                "content": [{"type": "text", "text": "synthetic prompt"}],
+                "delivery": "start",
+            });
+            if method == Method::ObservePromptReceipt {
+                json!({"request": prompt})
+            } else {
+                prompt
+            }
+        }
         Method::ListWorkspaceScripts => {
             json!({"workspace":crate::WorkspaceId::random(),"query":{"kind":"initial"}})
         }
@@ -57,6 +70,7 @@ pub(crate) fn call(method: Method) -> Result<Call, serde_json::Error> {
         | Method::DeleteSession
         | Method::GetPullRequest
         | Method::GetPullTimeline
+        | Method::ListBackgroundWork
         | Method::ParkSession
         | Method::WakeSession
         | Method::ReloadSession
@@ -191,6 +205,14 @@ pub(crate) fn call(method: Method) -> Result<Call, serde_json::Error> {
         Method::ReleaseWorkspaceAutomation => {
             json!({"workspace":id,"expected":0,"source":{"kind":"change_request","number":1,"head_repository":{"kind":"github","host":"github.com","path":"sample/project"}}})
         }
+        Method::OpenProjectWorkspace => json!({"node":crate::NodeId::random(),"path":"/fixture"}),
+        Method::CreateWorkspaceSession => {
+            json!({"node":crate::NodeId::random(),"workspace":id,"expected":2,
+                "root":{"kind":"project","project":id},"spec":{"harness":"codex","mode":"structured"}})
+        }
+        Method::RestoreWorkspace => {
+            json!({"node":crate::NodeId::random(),"workspace":id,"expected":2})
+        }
         Method::PinWorkspace => json!({"workspace":id,"pin":"unpinned"}),
         Method::GetProject
         | Method::RemoveProject
@@ -244,6 +266,10 @@ pub(crate) fn call(method: Method) -> Result<Call, serde_json::Error> {
         Method::CreateProjectDirectory => json!({"parent":"/fixture","name":"sample"}),
         Method::SearchRepositories => json!({"query":"vessel","limit":30}),
         Method::GetCheckDetails => json!({"session": id, "run": 42}),
+        Method::StartChangeWatch | Method::StopOwnChangeWatch => {
+            json!({"url":"https://github.com/owner/repo/pull/1"})
+        }
+        Method::StopBackgroundWork => json!({"session": id, "watch": id}),
         Method::SuggestEntries => {
             json!({"root":root,"directory":"","query":"","kinds":"both","matching":"fuzzy","limit":null})
         }

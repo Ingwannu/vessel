@@ -7,6 +7,7 @@ use vessel_proto::{
 };
 
 use crate::board::Tone;
+use crate::localization::{ENGLISH, Translator};
 use crate::{Attention, Card, Fleet, Lane, Lang, Machine, Phrase, Reach};
 
 fn at(text: &str) -> DateTime<Utc> {
@@ -73,7 +74,8 @@ fn keeps_the_place_a_status_implies_for_a_node_that_sends_none() {
 #[test]
 fn names_the_lanes_and_the_phrases_as_the_reference_does() {
     let t = Lang::En.text();
-    let lanes: Vec<&str> = Lane::ALL.iter().map(|lane| t.lane(*lane)).collect();
+    let catalog = Translator::get(ENGLISH).unwrap();
+    let lanes = Lane::ALL.map(|lane| catalog.board().lane(lane));
     assert_eq!(lanes, ["Building", "Validating", "In review", "Ready"]);
     assert_eq!(t.display_status(DisplayStatus::AwaitingPr), "Awaiting PR");
     assert_eq!(

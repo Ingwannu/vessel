@@ -7,8 +7,12 @@
 // the person's choices, kept by the bridge (ADR 0107).
 import type { ReactNode } from "react";
 
+import { orderedUsageCards } from "../../data/account-usage/card-layout";
+import type { UsageReports } from "../../wire/proto";
+
 import type { QuotaDisplay } from "../../data/account-usage/values";
 import {
+  Button,
   type Choice,
   IconButton,
   Popover,
@@ -48,11 +52,17 @@ function OptionRow({
 
 export function UsageOptions({
   lookup,
+  reports,
 }: {
+  reports: UsageReports | null;
   /** The machine's switch; absent until its reports are read. */
   lookup: { on: boolean; set: (on: boolean) => void } | null;
 }) {
   const { usage, inSidebar, change } = useUsagePrefs();
+  const cards =
+    reports === null || reports.policy === "off"
+      ? []
+      : orderedUsageCards(reports, usage, navigator.language);
   return (
     <Popover
       title="Usage options"
@@ -98,6 +108,40 @@ export function UsageOptions({
             }}
           />
         </OptionRow>
+        {cards.map((card, rank) => {
+          const label =
+            card.account_label === null
+              ? card.source_label
+              : `${card.source_label} · ${card.account_label}`;
+          const visible = usage.card_visibility[card.id] !== false;
+          return (
+            <OptionRow key={card.id} label={label}>
+              <div className="quota-card-options">
+                <Switch
+                  label={`Show ${label}`}
+                  checked={visible}
+                  onChange={(next) => {
+                    change({
+                      set: "usage_card_visibility",
+                      value: { id: card.id, visible: next },
+                    });
+                  }}
+                />
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  aria-label={`Move ${label} to first`}
+                  disabled={rank === 0}
+                  onClick={() => {
+                    change({ set: "usage_card_first", value: card.id });
+                  }}
+                >
+                  Move to first
+                </Button>
+              </div>
+            </OptionRow>
+          );
+        })}
       </div>
     </Popover>
   );

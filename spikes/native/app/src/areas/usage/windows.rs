@@ -1,8 +1,7 @@
 //! Every independent allowance gets one shared kit meter and its actual reset.
 use crate::shell::Shell;
 use vessel_app_kit::ui::{
-    AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _,
+    AnyElement, Context, IntoElement as _, ParentElement as _, StatefulInteractiveElement as _,
 };
 use vessel_app_kit::{
     Tokens,
@@ -42,7 +41,7 @@ pub(super) fn draw(
         .inventory
         .phase()
         .observation()
-        .map(|inventory| default_pins(&super::sidebar::candidates(inventory, shell.words)))
+        .map(|inventory| default_pins(&super::sidebar::candidates(inventory, shell)))
         .unwrap_or_default();
     let selected = shell.prefs.settings.usage.pins.contains(&pin, &defaults);
     let body = meter(shell, window, Some(selected), tokens);
@@ -58,21 +57,7 @@ pub(super) fn draw(
         vessel_app_view::agent_name(account.harness()),
         window_label(window, shell.words)
     );
-    let description = if selected {
-        shell.words.usage().unpin()
-    } else {
-        shell.words.usage().pin()
-    };
-    body.id(id)
-        .role(gpui::Role::CheckBox)
-        .aria_toggled(if selected {
-            gpui::Toggled::True
-        } else {
-            gpui::Toggled::False
-        })
-        .aria_label(label)
-        .aria_description(description)
-        .cursor_pointer()
+    super::pins::control(shell, body, id, label, selected, tokens)
         .on_click(cx.listener(move |shell, _, window, cx| {
             if let Some(receipt) = &receipt
                 && super::read_states::current(shell, receipt)

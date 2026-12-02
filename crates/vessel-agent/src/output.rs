@@ -1,7 +1,9 @@
 //! [`AgentOutput`] and [`AgentOutputs`]: what an agent session produces.
 
 use tokio::sync::mpsc;
-use vessel_proto::{AgentCommand, AgentEvent, ContextUsage, SessionOption};
+use vessel_proto::{
+    AgentCommand, AgentEvent, ContentBlock, ContextUsage, SessionOption, timeline::ClientMessageId,
+};
 
 use crate::error::Disconnect;
 use crate::introduction::Introduction;
@@ -9,6 +11,14 @@ use crate::introduction::Introduction;
 /// One output of an agent session.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AgentOutput {
+    /// Exact start emitted by the driver for a locally keyed input. This
+    /// private transport fact becomes the ordinary public turn-start record.
+    InputEcho {
+        /// The admitted client message the driver actually dispatched.
+        message: ClientMessageId,
+        /// The same visible content as an ordinary start.
+        content: Vec<ContentBlock>,
+    },
     /// A timeline event. `AgentEvent::Ready` marks the end of the
     /// handshake; prompts are accepted from then on.
     Event(AgentEvent),
@@ -32,6 +42,15 @@ pub enum AgentOutput {
     /// The ACP connection ended; the driver sends nothing after this.
     /// Harness log lines may still follow until the process's stderr ends.
     Disconnected(Disconnect),
+}
+
+impl AgentOutput {
+    pub(crate) fn started(content: Vec<ContentBlock>, message: Option<ClientMessageId>) -> Self {
+        match message {
+            Some(message) => Self::InputEcho { message, content },
+            None => Self::Event(AgentEvent::TurnStarted { content }),
+        }
+    }
 }
 
 /// The outputs of an agent session, in order.

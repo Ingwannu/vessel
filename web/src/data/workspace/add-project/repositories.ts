@@ -89,8 +89,15 @@ export function machineRepositories(
   query: string,
   searches: boolean,
 ): MachineRepositories {
-  if (!searches || answer?.node !== node || answer.query !== query) {
+  if (!searches || answer?.node !== node) {
     return { choices: [], loading: searches, error: null };
+  }
+  if (answer.query !== query) {
+    return {
+      choices: answer.failed || answer.error !== null ? [] : answer.choices,
+      loading: true,
+      error: null,
+    };
   }
   return {
     choices: answer.choices,

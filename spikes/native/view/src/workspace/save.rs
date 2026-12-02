@@ -9,9 +9,8 @@
 //!   from disk or overwrite).
 //! - Constraint: `file.write` (protocol 11) is guarded by the SHA-256 of
 //!   the content the edit started from, which the node compares on its side
-//!   and refuses with `conflict`, writing nothing. A file over 8 MiB carries
-//!   no hash; the editor edits at most 1 MiB, so an editable file always
-//!   has one.
+//!   and refuses with `conflict`, writing nothing. Guarded writes rehash
+//!   at most 8 MiB, and the editor opens edits at most 1 MiB.
 //! - Alternatives: a check of the disk before an unguarded write (a change
 //!   landing between the two is lost); an unguarded write when the version
 //!   has no hash (a write a person did not ask for); a retry of a conflict
@@ -52,7 +51,7 @@ pub enum Saved {
 /// Why a save wrote nothing, other than a conflict.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SaveFailure {
-    /// The read carried no hash to guard by (the file was over 8 MiB).
+    /// The read carried no hash to guard by.
     NoGuard,
     /// The node, or the way to it, refused.
     Call(Problem),

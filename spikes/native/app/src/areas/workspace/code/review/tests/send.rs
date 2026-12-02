@@ -9,6 +9,7 @@
 //! node call only between commands, and a prompt command waits on its
 //! call. The link's own tests cover the call (`attachments/submit.rs`).
 use super::super::super::Tab;
+use super::super::super::source_tests::{answer as source_answer, summary};
 use super::*;
 use gpui::{Entity, Modifiers, VisualTestContext, px, size};
 use vessel_app_link::attachments::{Answer, Files, SubmitFailure, WithFiles};
@@ -19,7 +20,11 @@ use vessel_app_view::composer::drafts::DraftKey;
 use vessel_app_view::toasts::ToastTone;
 use vessel_app_view::{Attention, Card, Lane, Phrase};
 use vessel_proto::{
-    ContentBlock, Delivered, Delivery, HarnessKind, HarnessRef, ProjectId, SessionId,
+    Call, ContentBlock, Delivered, Delivery, HarnessKind, HarnessRef, Outcome, ProjectId, Reply,
+    SessionId,
+    workspace::{
+        ChangeStatus, DiffContent, DiffLine, DiffScope, DirListing, FileDiff, Hunk, RelPath,
+    },
 };
 
 /// The open session as a live card of the diff's project.
@@ -193,4 +198,88 @@ fn the_review_pill_is_named_as_paseos_and_opens_the_changes(cx: &mut TestAppCont
         assert!(matches!(code.tab, Tab::Changes));
     });
     shell.update(cx, |shell, _| scene.close(shell.fixture_link()).unwrap());
+}
+
+fn reopened_hunk(path: RelPath) -> FileDiff {
+    FileDiff {
+        path,
+        old_path: None,
+        status: ChangeStatus::Modified,
+        mode: None,
+        content: DiffContent::Hunks {
+            hunks: vec![Hunk {
+                old_start: 1,
+                old_lines: 1,
+                new_start: 1,
+                new_lines: 2,
+                section: None,
+                lines: vec![
+                    DiffLine {
+                        kind: LineKind::Context,
+                        text: "let a = 1;".to_owned(),
+                        cut: false,
+                    },
+                    DiffLine {
+                        kind: LineKind::Added,
+                        text: "let b = 2;".to_owned(),
+                        cut: false,
+                    },
+                ],
+            }],
+        },
+        more_from: None,
+    }
+}
+
+#[gpui::test]
+fn returning_to_changes_restores_saved_feedback_for_its_own_comparison(cx: &mut TestAppContext) {
+    let (shell, cx, mut scene) = setup(cx);
+    // Keep the scenario in one update. Painting a visible file would
+    // request its diff anyway and hide the regression for offscreen rows.
+    shell.update_in(cx, |shell, window, cx| {
+        let (session, project) = prepare(shell, &scene.context());
+        let checkout = WorkspaceRoot::Project { project };
+        root(&mut scene, shell, session, project);
+        ready(&mut scene, shell);
+        live_card(shell, session, project);
+        read_rows(shell);
+        let (key, id) = saved(shell, window, cx);
+        assert!(pill_offered(shell, session));
+
+        shell.code_tab(Tab::Files, cx);
+        assert!(matches!(scene.request(shell.fixture_link()).unwrap(),
+            Call::ListDir(ask) if ask.root == checkout && ask.dir.is_root()
+        ));
+        scene.reply(shell.fixture_link(), Outcome::Ok(Reply::ListDir(DirListing {
+            entries: Vec::new(), more: false,
+        }))).unwrap();
+        shell.code_tab(Tab::Changes, cx);
+        assert!(matches!(scene.request(shell.fixture_link()).unwrap(),
+            Call::GitChanges(ask) if ask.root == checkout && ask.scope == DiffScope::Uncommitted
+        ));
+        ready(&mut scene, shell);
+        let path = target().path;
+        assert!(matches!(scene.request(shell.fixture_link()).unwrap(),
+            Call::GitDiff(ask) if ask.root == checkout && ask.scope == DiffScope::Uncommitted
+                && ask.path == path && ask.from_hunk.is_none()
+        ));
+        scene.reply(shell.fixture_link(), Outcome::Ok(Reply::GitDiff(reopened_hunk(path)))).unwrap();
+        shell.workspace_source_answer(source_answer(&mut scene, shell), cx);
+        let offer = shell.review_offer().expect("saved feedback after returning");
+        assert_eq!(offer.key, key);
+        assert!(matches!(offer.snapshot.sent.as_slice(), [comment] if comment.id == id && comment.body == "Cap this."));
+        assert!(pill_offered(shell, session));
+
+        shell.choose_scope(DiffScope::Staged, cx);
+        assert!(matches!(scene.request(shell.fixture_link()).unwrap(),
+            Call::GitChanges(ask) if ask.root == checkout && ask.scope == DiffScope::Staged
+        ));
+        scene.reply(shell.fixture_link(), Outcome::Ok(Reply::GitChanges(summary()))).unwrap();
+        shell.workspace_source_answer(source_answer(&mut scene, shell), cx);
+        assert!(shell.areas.workspace.code.changes.states.is_empty());
+        assert!(shell.review_offer().is_none());
+        assert!(!pill_offered(shell, session));
+        assert!(matches!(kept(shell, &key).as_slice(), [comment] if comment.id == id));
+        scene.close(shell.fixture_link()).unwrap();
+    });
 }

@@ -1,6 +1,6 @@
 //! The conversation's commands (protocol 10, milestone 11's Track A):
 //! `vessel send` with a delivery and files, and `vessel session queue`,
-//! `answer`, `resume`, `pin`, `unpin`, `archive`, `unarchive`, `read`,
+//! `answer`, `resume`, `reload`, `pin`, `unpin`, `archive`, `unarchive`, `read`,
 //! `unread` and `delete`. Each resolves the session, makes its calls and
 //! prints what the node answered (formatting is `render`'s); a refusal is
 //! the node's typed error, printed as every command prints one.
@@ -10,15 +10,17 @@ pub(crate) mod comparison;
 mod file_input;
 mod queue;
 mod send;
+pub(crate) mod wait;
 
 use std::io::IsTerminal as _;
 
 use vessel_client::NodeClient;
 use vessel_proto::forking::{ForkSession, RewindSession};
 use vessel_proto::parking::{ParkSession, WakeSession};
+use vessel_proto::reload::ReloadSession;
 use vessel_proto::{Mark, SessionInfo};
 
-pub(crate) use send::send;
+pub(crate) use send::{initial_prompt, send};
 
 use crate::args::{ConversationCommand, Target};
 use crate::connect::connect;
@@ -60,6 +62,22 @@ pub(crate) async fn command(target: &Target, command: ConversationCommand) -> Re
         ConversationCommand::Resume { session } => {
             let id = session.resolve(&client).await?.id;
             show(&client.resume_session(id).await?).await
+        }
+        ConversationCommand::Reload { session } => {
+            let id = session.resolve(&client).await?.id;
+            let info = client.call(ReloadSession { session: id }).await?;
+            io::out(
+                format!(
+                    "reloaded {} (next log sequence {})\n",
+                    info.id, info.next_seq
+                )
+                .as_bytes(),
+            )
+            .await?;
+            Ok(())
+        }
+        ConversationCommand::Wait { session, timeout } => {
+            wait::print(&client, &session, timeout).await
         }
         ConversationCommand::Park { session } => {
             let id = session.resolve(&client).await?.id;

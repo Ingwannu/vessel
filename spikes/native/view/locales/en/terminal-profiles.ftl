@@ -94,3 +94,15 @@ terminal-profiles-character = This profile holds a character that is not allowed
 
 # Why a draft cannot be kept: the machine already keeps the most profiles it may.
 terminal-profiles-too-many = This machine already keeps the most profiles it may.
+
+# Title and assistive label of the selected machine's hook policy switch.
+terminal-profiles-hooks-title = Enable terminal agent hooks
+
+# Explains the notifications and that enabling the switch edits agent config files.
+terminal-profiles-hooks-hint = Get status and notifications from terminal agents. This installs hooks in your agent configuration files.
+
+# Failure shown after the machine cannot read or save the hook policy.
+terminal-profiles-hooks-refused = Unable to read or change terminal agent hooks.
+
+# Retry button after the hook policy could not be read.
+terminal-profiles-hooks-retry = Retry

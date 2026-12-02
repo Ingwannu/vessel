@@ -34,7 +34,7 @@ fn defaults_match_both_reference_bands() {
     assert!(header.iter().all(|item| item.visible == Visibility::Shown));
     assert_eq!(
         blank.resolve(Section::Footer, &[]),
-        vec![item("usage", false)]
+        vec![item("usage", true)]
     );
 }
 
@@ -234,19 +234,49 @@ fn usage_fetch_policy_reads_the_same_opt_in_choice_as_the_footer() {
     let prefs = Preferences::default();
     assert_eq!(
         prefs.sidebar_navigation.visibility(Builtin::Usage),
+        Visibility::Shown
+    );
+
+    // Fetch policy and rendering both honor the first saved choice.
+    for shown in [true, false] {
+        let next = prefs
+            .changed(&PreferenceChange::SidebarNavigation {
+                section: Section::Footer,
+                entries: entries(vec![item("usage", shown), item("usage", !shown)]),
+            })
+            .unwrap();
+        let navigation = &next.sidebar_navigation;
+        assert_eq!(
+            navigation.visibility(Builtin::Usage),
+            Visibility::from(shown)
+        );
+        assert_eq!(
+            navigation
+                .entries(Section::Footer)
+                .resolve(Section::Footer, &[]),
+            [item("usage", shown)]
+        );
+        assert_eq!(navigation.visibility(Builtin::Search), Visibility::Shown);
+    }
+}
+
+#[test]
+fn saved_usage_opt_out_overrides_the_new_default_after_reopen() {
+    let old = Preferences::default();
+    assert_eq!(
+        old.sidebar_navigation.visibility(Builtin::Usage),
+        Visibility::Shown
+    );
+    let opted_out = old
+        .changed(&PreferenceChange::SidebarNavigation {
+            section: Section::Footer,
+            entries: entries(vec![item("usage", false)]),
+        })
+        .unwrap();
+    let json = serde_json::to_string(&opted_out).unwrap();
+    let reopened = serde_json::from_str::<Preferences>(&json).unwrap();
+    assert_eq!(
+        reopened.sidebar_navigation.visibility(Builtin::Usage),
         Visibility::Hidden
-    );
-    let change = PreferenceChange::SidebarNavigation {
-        section: Section::Footer,
-        entries: entries(vec![item("usage", true), item("usage", false)]),
-    };
-    let next = prefs.changed(&change).unwrap();
-    assert_eq!(
-        next.sidebar_navigation.visibility(Builtin::Usage),
-        Visibility::Shown
-    );
-    assert_eq!(
-        next.sidebar_navigation.visibility(Builtin::Search),
-        Visibility::Shown
     );
 }

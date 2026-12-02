@@ -23,10 +23,9 @@ use std::path::PathBuf;
 
 use gpui::PathPromptOptions;
 use vessel_app_kit::ui::Context;
-use vessel_app_link::workspace::{Ask, ProjectAsk};
+use vessel_app_view::connection::ConnectionContext;
 use vessel_app_view::workspace::add_flow::model::PageId;
 use vessel_proto::NodeId;
-use vessel_proto::workspace::AddProject;
 
 use crate::shell::Shell;
 
@@ -62,7 +61,7 @@ impl Shell {
             return;
         }
         self.areas.workspace.add_flow.this_computer = nodes;
-        self.add_flow_fleet();
+        self.add_flow_fleet(cx);
         cx.notify();
     }
 
@@ -72,7 +71,13 @@ impl Shell {
     }
 
     /// Browse chosen on `machine`'s methods: the chooser, once at a time.
-    pub(super) fn add_flow_browse(&mut self, machine: String, cx: &mut Context<'_, Self>) {
+    pub(super) fn add_flow_browse(&mut self, machine: &str, cx: &mut Context<'_, Self>) {
+        let Some(host) = self.add_flow_connection(machine) else {
+            return;
+        };
+        if !self.on_this_computer(Some(host.node())) {
+            return;
+        }
         let sheet = &mut self.areas.workspace.add_flow;
         if sheet.browsing {
             return;
@@ -89,14 +94,22 @@ impl Shell {
                 Ok(Ok(paths)) => Picked::of(paths),
                 Ok(Err(_)) | Err(_) => Picked::Failed,
             };
-            let _closed = this.update(cx, |shell, cx| shell.add_flow_browsed(&machine, picked, cx));
+            let _closed = this.update(cx, |shell, cx| shell.add_flow_browsed(&host, picked, cx));
         })
         .detach();
     }
 
     /// The chooser answered: add the folder from the method page, if the
     /// sheet is still there.
-    fn add_flow_browsed(&mut self, machine: &str, picked: Picked, cx: &mut Context<'_, Self>) {
+    fn add_flow_browsed(
+        &mut self,
+        host: &ConnectionContext,
+        picked: Picked,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let machine = host.machine().as_str();
+        let admitted = self.add_flow_connection(machine).as_ref() == Some(host)
+            && self.on_this_computer(Some(host.node()));
         let words = self.t.lang.add_flow();
         let sheet = &mut self.areas.workspace.add_flow;
         sheet.browsing = false;
@@ -104,23 +117,19 @@ impl Shell {
             return;
         };
         let page = open.flow.page();
-        if page.kind.id() != PageId::Method || page.kind.machine() != Some(machine) {
+        let id = page.kind.id();
+        if !admitted
+            || open.host.as_ref() != Some(host)
+            || !matches!(id, PageId::DirectorySearch | PageId::Method)
+            || page.kind.machine() != Some(machine)
+        {
             return;
         }
         match picked {
             Picked::Cancelled => return,
-            Picked::Failed => open
-                .flow
-                .fail(PageId::Method, words.cannot_browse.to_owned()),
+            Picked::Failed => open.flow.fail(id, words.cannot_browse.to_owned()),
             Picked::Folder(path) => {
-                open.flow.begin(PageId::Method);
-                self.ask(
-                    machine,
-                    Ask::Project(ProjectAsk::Add(AddProject {
-                        path: path.into(),
-                        name: None,
-                    })),
-                );
+                self.add_flow_register_directory(id, path.into(), cx);
             }
         }
         cx.notify();

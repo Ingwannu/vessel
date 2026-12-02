@@ -45,7 +45,8 @@ use vessel_proto::automation::{
     Cadence, EndReason, RunArchive, RunNumber, RunOutcome, ScheduleDefinition, ScheduleInfo,
     ScheduleRun,
 };
-use vessel_proto::{Creator, ScheduleId, SessionId};
+use vessel_proto::{Creator, EventSeq, ScheduleId, SessionId};
+use vessel_store::CapturedRunReply;
 
 use crate::automation::error::AutomationError;
 use rules::Asker;
@@ -91,18 +92,35 @@ pub(crate) struct Job {
 }
 
 /// What making a run came to.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub(crate) struct Made {
     pub(crate) outcome: RunOutcome,
     /// The schedule ends with it: its definer or its target is gone.
     pub(crate) end: Option<EndReason>,
+    /// Receipt for the exact prompt that started or queued this run.
+    pub(crate) turn: Option<RunTurn>,
 }
 
 impl Made {
     pub(crate) const fn outcome(outcome: RunOutcome) -> Self {
-        Self { outcome, end: None }
+        Self {
+            outcome,
+            end: None,
+            turn: None,
+        }
+    }
+
+    pub(crate) fn started(session: SessionId, turn: Option<RunTurn>) -> Self {
+        Self {
+            outcome: RunOutcome::Started { session },
+            end: None,
+            turn,
+        }
     }
 }
+
+/// The exact `turn_started` sequence assigned by the session actor.
+pub(crate) type RunTurn = oneshot::Receiver<EventSeq>;
 
 /// A later outcome of a run already made (`started` became `waiting` or
 /// `finished`), sent by a runner following its session: the run as it is
@@ -111,6 +129,8 @@ impl Made {
 pub(crate) struct Followed {
     pub(crate) schedule: ScheduleId,
     pub(crate) run: ScheduleRun,
+    /// Private provenance for a completed reply, outside `ScheduleRun`'s wire shape.
+    pub(crate) reply: Option<CapturedRunReply>,
     /// Isolated cleanup releases its pin only after the disposition commits.
     pub(crate) committed: Option<oneshot::Sender<bool>>,
 }
@@ -129,6 +149,7 @@ pub(crate) trait Runner: Send + Sync + 'static {
         &self,
         job: Job,
         session: SessionId,
+        turn: Option<RunTurn>,
         follow: FollowSender,
     ) -> impl Future<Output = ()> + Send;
 

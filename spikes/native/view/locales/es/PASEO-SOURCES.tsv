@@ -1,0 +1,437 @@
+fluent_id	disposition	es_ts_resource_keys
+chat-description	adapted	settings.general.chatDisplay.description
+chat-detail-level	retained	settings.appearance.detailLevel.title
+chat-display	retained	settings.general.chatDisplay.label
+chat-display-collapse-tools	retained	settings.general.chatDisplay.options.collapseToolCalls
+chat-display-collapse-turns	retained	settings.general.chatDisplay.options.collapseTurns
+chat-display-full	retained	settings.appearance.layout.contentWidthFull, settings.general.chatDisplay.options.full
+chat-expand-reasoning	adapted	settings.general.autoExpandReasoning.label
+chat-outline	retained	settings.appearance.chatOutline.title
+composer-attach	retained	composer.input.addAttachment
+composer-attach-image	retained	composer.attachments.addImage
+composer-commands-empty	retained	agentAutocomplete.noCommands
+composer-file	retained	message.attachments.file
+composer-files-loading	retained	workspace.fileExplorer.states.loading
+composer-image-close	retained	message.attachments.closeImage
+composer-image-zoom-in	retained	message.diagram.zoomIn
+composer-image-zoom-out	retained	message.diagram.zoomOut
+composer-open-browser-element	adapted	composer.attachments.openBrowserElement
+composer-open-review	adapted	composer.attachments.openReview
+composer-paste-image	retained	composer.attachments.pasteImage
+composer-sent-review	retained	message.attachments.review
+composer-sent-text	retained	message.attachments.text
+composer-shell-chat-input	adapted	composer.input.accessibilityLabel
+composer-shell-choose-model	retained	agentAutocomplete.chooseModelForCommands
+composer-shell-choose-project	retained	agentAutocomplete.chooseProjectForCommands
+composer-shell-client-clear	adapted	composer.clientCommands.freshDraft
+composer-shell-client-exit	retained	composer.clientCommands.archiveAgent
+composer-shell-commands-loading	adapted	agentAutocomplete.loadingCommands
+composer-shell-exit-fullscreen	retained	composer.input.exitFullscreen
+composer-shell-fullscreen	retained	composer.input.fullscreen, message.diagram.fullscreen
+creation-create-workspace	retained	workspaceSetup.title
+diagnostics-agent-none	retained	settings.providers.diagnostic.none
+diagnostics-copy	retained	common.actions.copy, pairing.device.copy
+diagnostics-copy-label	retained	settings.providers.diagnostic.copyAccessibility
+diagnostics-log-copied	retained	desktop.daemon.logs.copied
+diagnostics-log-copy-path	retained	desktop.daemon.logs.copyPath, sidebar.workspace.actions.copyPath, workspace.fileActions.copyPath, workspace.hoverCard.copyPath
+diagnostics-log-empty	adapted	desktop.daemon.logs.empty
+diagnostics-log-open	retained	desktop.daemon.logs.open
+diagnostics-log-title	retained	desktop.daemon.logs.title
+diagnostics-log-unavailable	retained	desktop.daemon.logs.unavailable
+diagnostics-refresh-label	retained	settings.providers.diagnostic.refreshAccessibility
+diagnostics-refreshing-label	adapted	settings.providers.diagnostic.refreshingAccessibility
+diagnostics-run	adapted	workspace.scripts.actions.run
+diagnostics-running	adapted	settings.providers.diagnostic.running
+diagnostics-title	retained	settings.diagnostics.title, settings.sections.diagnostics
+fork-remove	retained	settings.host.agentProfiles.remove, settings.host.connections.removeAction, settings.host.skills.actions.remove, settings.project.scripts.actions.remove, sidebar.project.confirmations.removeConfirm
+fork-tooltip	adapted	message.actions.forkMenu
+general-default-send	retained	settings.general.defaultSend.label
+general-interrupt	retained	composer.cancel.interrupt, settings.general.defaultSend.options.interrupt
+general-queue	adapted	composer.input.queue, settings.general.defaultSend.options.queue
+general-restore-cancel	retained	common.actions.cancel, pairing.direct.actions.cancel, pairing.link.actions.cancel, pairing.remoteSsh.actions.cancel, providerCatalog.actions.cancel, review.comment.cancel, settings.host.skills.actions.cancel, settings.project.actions.cancel, settings.shortcuts.actions.cancel, settings.voice.cancel, sidebar.project.confirmations.cancel, sidebar.workspace.confirmations.cancel, workspace.browser.annotate.cancel, workspace.fileActions.confirmDelete.cancel, workspace.fileActions.confirmRevert.cancel, workspace.git.actions.archiveWarning.cancel, workspace.tabs.confirmations.cancel
+general-send-shortcut	retained	settings.general.sendShortcut.label
+general-setup-appearance	retained	onboarding.setup.steps.appearance.label, settings.host.appearance.title, settings.sections.appearance
+general-setup-back	retained	common.actions.back, common.back, settings.backToWorkspace, workspace.browser.controls.back, workspace.fileExplorer.actions.back
+general-setup-continue	retained	onboarding.setup.continue
+general-setup-finish	retained	onboarding.setup.finish
+general-setup-hint	adapted	settings.general.setup.description
+general-setup-projects	retained	onboarding.setup.steps.projects.label, settings.hostSections.projects, settings.projects
+general-setup-providers	retained	modelSelector.providers, onboarding.setup.steps.providers.label, settings.hostSections.providers, settings.providers.title
+general-setup-reopen	adapted	settings.general.setup.action
+general-setup-skip	retained	onboarding.setup.skip
+general-setup-title	retained	settings.general.setup.label
+general-setup-tools	retained	onboarding.setup.steps.orchestration.label, settings.host.orchestration.title
+general-steer	retained	settings.general.defaultSend.options.steer
+history-connect-host	adapted	importSession.status.connectHost
+history-empty-imported	retained	importSession.empty.alreadyImported
+history-empty-matches	retained	importSession.empty.noMatches
+history-empty-recent	retained	importSession.empty.noRecent
+history-failed-import	retained	importSession.status.failedImport
+history-filter-all	retained	importSession.filters.all, shell.commandCenter.tabs.all
+history-importing	adapted	importSession.row.importing
+history-loading	retained	importSession.status.loading
+history-more	retained	importSession.actions.loadMore, sessions.actions.loadMore
+history-no-prompt	adapted	importSession.preview.noPrompt
+history-no-providers	retained	importSession.status.noProviders
+history-refresh	retained	importSession.actions.refresh
+history-scope-workspace	retained	importSession.scope.workspace
+history-search	retained	importSession.searchPlaceholder
+history-search-hosts	adapted	sidebar.host.searchPlaceholder
+history-show-all	retained	importSession.actions.showAll
+history-title	retained	importSession.title, openProject.tiles.importSession.title, workspace.header.actions.importSession
+history-unsupported	adapted	importSession.status.updateHost
+history-untitled	retained	importSession.preview.untitledSession
+host-agents-prompt-dialog	adapted	settings.host.orchestration.systemPrompt.accessibilityLabel, settings.host.orchestration.systemPrompt.sheetTitle
+host-agents-prompt-edit	retained	modelSelector.editProfiles, settings.host.agents.resumeOnStartup.edit, settings.host.orchestration.systemPrompt.edit, settings.project.scripts.actions.edit
+host-agents-prompt-placeholder	adapted	settings.host.orchestration.systemPrompt.placeholder
+host-agents-prompt-reset	retained	settings.host.orchestration.systemPrompt.reset
+host-agents-prompt-save	retained	common.actions.save, settings.host.agentProfiles.save, settings.host.orchestration.systemPrompt.save, settings.host.skills.actions.save, settings.project.actions.save, settings.voice.save, workspaceLabels.manage.save
+host-agents-prompt-saving	adapted	panels.file.editor.saving, renameModal.saving, settings.host.agentProfiles.saving, settings.host.orchestration.systemPrompt.saving, settings.host.skills.actions.saving, settings.project.actions.saving
+host-agents-prompt-title	adapted	settings.host.agentProfiles.systemPromptLabel, settings.host.orchestration.systemPrompt.title
+host-agents-tools-hint	adapted	settings.host.orchestration.enableTools.hint
+labels-back	retained	common.actions.back, common.back, settings.backToWorkspace, workspace.browser.controls.back, workspace.fileExplorer.actions.back
+labels-cancel	retained	common.actions.cancel, pairing.direct.actions.cancel, pairing.link.actions.cancel, pairing.remoteSsh.actions.cancel, providerCatalog.actions.cancel, review.comment.cancel, settings.host.skills.actions.cancel, settings.project.actions.cancel, settings.shortcuts.actions.cancel, settings.voice.cancel, sidebar.project.confirmations.cancel, sidebar.workspace.confirmations.cancel, workspace.browser.annotate.cancel, workspace.fileActions.confirmDelete.cancel, workspace.fileActions.confirmRevert.cancel, workspace.git.actions.archiveWarning.cancel, workspace.tabs.confirmations.cancel
+labels-color-amber	retained	settings.host.appearance.color.options.amber, workspaceLabels.colors.amber
+labels-color-blue	retained	settings.host.appearance.color.options.blue, workspaceLabels.colors.blue
+labels-color-emerald	retained	settings.host.appearance.color.options.emerald, workspaceLabels.colors.emerald
+labels-color-indigo	retained	settings.host.appearance.color.options.indigo, workspaceLabels.colors.indigo
+labels-color-orange	retained	settings.host.appearance.color.options.orange, workspaceLabels.colors.orange
+labels-color-pink	retained	settings.host.appearance.color.options.pink, workspaceLabels.colors.pink
+labels-color-red	retained	settings.host.appearance.color.options.red, workspaceLabels.colors.red
+labels-color-teal	retained	settings.host.appearance.color.options.teal, workspaceLabels.colors.teal
+labels-color-violet	retained	settings.host.appearance.color.options.violet, workspaceLabels.colors.violet
+labels-create	retained	workspaceLabels.create
+labels-create-confirm	retained	newWorkspace.create, workspaceLabels.createConfirm
+labels-delete	retained	settings.voice.models.delete, workspace.fileActions.confirmDelete.confirm, workspace.fileActions.delete, workspaceLabels.manage.delete
+labels-edit	retained	settings.host.daemon.rename.editLabel, workspaceLabels.manage.edit
+labels-empty	adapted	workspaceLabels.manage.empty
+labels-field-name	retained	settings.host.agentProfiles.nameLabel, settings.host.appearance.badge.options.name, settings.host.appearance.name.label, settings.project.edit.name, settings.project.scripts.name, workspace.fileExplorer.sort.name, workspaceLabels.manage.name
+labels-name	retained	workspaceLabels.name
+labels-offline	adapted	workspaceLabels.manage.offline
+labels-save	retained	common.actions.save, settings.host.agentProfiles.save, settings.host.orchestration.systemPrompt.save, settings.host.skills.actions.save, settings.project.actions.save, settings.voice.save, workspaceLabels.manage.save
+labels-search	retained	workspaceLabels.manage.search
+labels-title	retained	sidebar.display.grouping.labels, sidebar.display.show.labels, workspaceLabels.title
+labels-unsupported	adapted	workspaceLabels.manage.updateHost
+layout-cancel	retained	common.actions.cancel, pairing.direct.actions.cancel, pairing.link.actions.cancel, pairing.remoteSsh.actions.cancel, providerCatalog.actions.cancel, review.comment.cancel, settings.host.skills.actions.cancel, settings.project.actions.cancel, settings.shortcuts.actions.cancel, settings.voice.cancel, sidebar.project.confirmations.cancel, sidebar.workspace.confirmations.cancel, workspace.browser.annotate.cancel, workspace.fileActions.confirmDelete.cancel, workspace.fileActions.confirmRevert.cancel, workspace.git.actions.archiveWarning.cancel, workspace.tabs.confirmations.cancel
+layout-changes	retained	panels.diff.changesLabel, workspace.tabs.actions.changes, workspace.tabs.explorerSidebar.changes
+layout-close	retained	common.actions.close, workspace.tabs.confirmations.close, workspace.tabs.menu.close
+layout-close-above	retained	workspace.tabs.menu.closeAbove
+layout-close-below	adapted	workspace.tabs.menu.closeBelow
+layout-close-left	retained	workspace.tabs.menu.closeLeft
+layout-close-others	retained	workspace.tabs.menu.closeOthers
+layout-close-pane	retained	settings.shortcuts.help.closePane, workspace.tabs.actions.closePane
+layout-close-right	retained	workspace.tabs.menu.closeRight
+layout-copied-agent-id	adapted	workspace.tabs.toasts.agentIdCopiedLabel
+layout-copied-resume-command	adapted	workspace.tabs.toasts.resumeCommandCopiedLabel
+layout-copied-terminal-id	retained	workspace.tabs.toasts.terminalIdCopiedLabel
+layout-copied-workspace-path	adapted	workspace.header.toasts.workspacePathCopiedLabel
+layout-copy-agent-id	retained	workspace.tabs.menu.copyAgentId
+layout-copy-path	retained	desktop.daemon.logs.copyPath, sidebar.workspace.actions.copyPath, workspace.fileActions.copyPath, workspace.hoverCard.copyPath
+layout-copy-resume-command	retained	workspace.tabs.menu.copyResumeCommand
+layout-copy-terminal-id	retained	workspace.tabs.menu.copyTerminalId
+layout-copy-workspace-path	retained	workspace.header.actions.copyPath
+layout-explorer-close	adapted	workspace.tabs.explorerSidebar.close
+layout-explorer-open	adapted	workspace.tabs.explorerSidebar.open
+layout-failed-to-reload-agent	retained	workspace.tabs.toasts.failedToReloadAgent
+layout-files	retained	panels.files.label, settings.files.title, settings.sections.files, shell.commandCenter.files, shell.commandCenter.tabs.files, workspace.tabs.actions.files, workspace.tabs.explorerSidebar.files
+layout-host-disconnected	adapted	newWorkspace.errors.hostDisconnected, providerSelection.readiness.hostDisconnected, sidebar.project.toasts.hostDisconnected, sidebar.workspace.toasts.hostDisconnected, workspace.terminal.hostDisconnected, workspaceSetup.errors.hostDisconnected
+layout-launch-browser	retained	settings.sections.browser, workspace.tabs.fallback.browser
+layout-launch-diff	adapted	panels.diff.diffLabel
+layout-launch-pull-request	adapted	panels.pullRequest.label, workspace.tabs.actions.pullRequest
+layout-maximize	retained	workspace.tabs.actions.maximizePane
+layout-more-actions	retained	sidebar.actions.moreActions, workspace.fileActions.moreActions, workspace.git.actions.moreActions
+layout-name-required	retained	common.errors.nameRequired, settings.project.scripts.nameRequired
+layout-new-agent	retained	panels.draft.newAgent, shell.commandCenter.newAgent, workspace.header.actions.newAgent, workspace.tabs.actions.newAgent, workspace.tabs.fallback.newAgent
+layout-new-tab	retained	settings.shortcuts.help.newTab, workspace.tabs.actions.newTab
+layout-new-terminal	retained	settings.shortcuts.help.newTerminal, workspace.header.actions.newTerminal, workspace.tabs.actions.newTerminal
+layout-promote	retained	workspace.sheet.openAsTab
+layout-reload	retained	workspace.tabs.menu.reloadAgent
+layout-reload-agent	retained	workspace.tabs.menu.reloadAgent
+layout-reload-agent-tooltip	adapted	workspace.tabs.menu.reloadAgentTooltip
+layout-reloaded-agent	retained	workspace.tabs.toasts.reloadedAgent
+layout-reloading-agent	adapted	workspace.tabs.toasts.reloadingAgent
+layout-rename-agent	retained	workspace.tabs.menu.renameAgent
+layout-rename-field	retained	sidebar.display.titleSource.label, sidebar.display.titleSource.title
+layout-rename-saving	adapted	panels.file.editor.saving, renameModal.saving, settings.host.agentProfiles.saving, settings.host.orchestration.systemPrompt.saving, settings.host.skills.actions.saving, settings.project.actions.saving
+layout-rename-workspace	retained	sidebar.workspace.actions.rename, sidebar.workspace.rename.title
+layout-reset-workspace-name	retained	settings.shortcuts.actions.reset
+layout-restore	retained	workspace.tabs.actions.restorePane
+layout-resume-command-unavailable	retained	workspace.tabs.toasts.resumeCommandUnavailable
+layout-resume-id-unavailable	adapted	workspace.tabs.toasts.resumeIdUnavailable
+layout-split-down	retained	settings.shortcuts.help.splitPaneDown, workspace.tabs.actions.splitDown
+layout-split-right	adapted	settings.shortcuts.help.splitPaneRight, workspace.tabs.actions.splitRight
+layout-unable-to-save	retained	common.errors.unableToSave
+layout-workspace-actions	adapted	sidebar.workspace.actions.menu, workspace.header.actions.workspaceActions
+layout-workspace-tabs	adapted	workspace.tabs.switcher.title
+meta-language	retained	settings.general.language.label, settings.voice.language
+meta-language-note	retained	settings.general.language.description
+meta-system	retained	settings.appearance.theme.options.auto, settings.general.language.options.system, settings.notifications.desktop.title
+notifications-test	retained	settings.notifications.test
+notifications-test-failed	retained	settings.notifications.sendFailedTitle
+notifications-test-hint	retained	settings.notifications.testHint
+notifications-test-send	retained	composer.input.send, settings.notifications.send
+notifications-test-sent	retained	settings.notifications.sentTitle
+notifications-untitled	retained	importSession.preview.untitledSession
+pairing-busy	adapted	pairing.link.actions.pairing, pairing.scan.pairing
+pairing-cancel	retained	common.actions.cancel, pairing.direct.actions.cancel, pairing.link.actions.cancel, pairing.remoteSsh.actions.cancel, providerCatalog.actions.cancel, review.comment.cancel, settings.host.skills.actions.cancel, settings.project.actions.cancel, settings.shortcuts.actions.cancel, settings.voice.cancel, sidebar.project.confirmations.cancel, sidebar.workspace.confirmations.cancel, workspace.browser.annotate.cancel, workspace.fileActions.confirmDelete.cancel, workspace.fileActions.confirmRevert.cancel, workspace.git.actions.archiveWarning.cancel, workspace.tabs.confirmations.cancel
+pairing-connect	retained	pairing.direct.actions.connect, pairing.hostConfirmation.connect, pairing.remoteSsh.actions.connect
+pairing-fingerprint	retained	pairing.hostConfirmation.fingerprintLabel
+pairing-label	retained	pairing.link.label
+pairing-pair	adapted	pairing.link.actions.pair
+pairing-relay	adapted	devices.relay.title, settings.host.badges.relay, settings.host.connectionKinds.relay
+pairing-title	retained	pairing.connectionMethods.pasteLink.title, pairing.link.title
+plugins-cancel	retained	common.actions.cancel, pairing.direct.actions.cancel, pairing.link.actions.cancel, pairing.remoteSsh.actions.cancel, providerCatalog.actions.cancel, review.comment.cancel, settings.host.skills.actions.cancel, settings.project.actions.cancel, settings.shortcuts.actions.cancel, settings.voice.cancel, sidebar.project.confirmations.cancel, sidebar.workspace.confirmations.cancel, workspace.browser.annotate.cancel, workspace.fileActions.confirmDelete.cancel, workspace.fileActions.confirmRevert.cancel, workspace.git.actions.archiveWarning.cancel, workspace.tabs.confirmations.cancel
+plugins-document-loading	retained	settings.loading
+plugins-installing	retained	desktop.updates.callout.installingAction, settings.about.updates.installing
+plugins-remove	retained	settings.host.agentProfiles.remove, settings.host.connections.removeAction, settings.host.skills.actions.remove, settings.project.scripts.actions.remove, sidebar.project.confirmations.removeConfirm
+plugins-removing	retained	sidebar.project.actions.removing
+plugins-screen-close-tip	retained	common.actions.close, workspace.tabs.confirmations.close, workspace.tabs.menu.close
+plugins-status-disabled	retained	settings.providers.statuses.disabled
+pulls-activity	retained	workspace.git.pr.sections.activity
+pulls-add-all-to-chat	retained	workspace.git.pr.actions.addAllToChat
+pulls-add-to-chat	retained	workspace.fileActions.addToChat, workspace.git.pr.actions.addToChat
+pulls-approved	retained	workspace.git.pr.activity.approved
+pulls-cancel	retained	common.actions.cancel, pairing.direct.actions.cancel, pairing.link.actions.cancel, pairing.remoteSsh.actions.cancel, providerCatalog.actions.cancel, review.comment.cancel, settings.host.skills.actions.cancel, settings.project.actions.cancel, settings.shortcuts.actions.cancel, settings.voice.cancel, sidebar.project.confirmations.cancel, sidebar.workspace.confirmations.cancel, workspace.browser.annotate.cancel, workspace.fileActions.confirmDelete.cancel, workspace.fileActions.confirmRevert.cancel, workspace.git.actions.archiveWarning.cancel, workspace.tabs.confirmations.cancel
+pulls-checks-failure	retained	workspace.git.pr.checksOverview.headline.failure
+pulls-checks-none	retained	workspace.git.pr.checksOverview.headline.none
+pulls-checks-pending	retained	workspace.git.pr.checksOverview.headline.pending
+pulls-checks-success	retained	workspace.git.pr.checksOverview.headline.success
+pulls-comment-actions	retained	workspace.git.pr.accessibility.commentActions
+pulls-copy	retained	common.actions.copy, pairing.device.copy
+pulls-create	adapted	workspace.git.actions.createPr.label
+pulls-created	adapted	workspace.git.actions.createPr.success
+pulls-creating	adapted	workspace.git.actions.createPr.pending
+pulls-empty-description	adapted	panels.pullRequest.emptyDescription
+pulls-empty-title	adapted	panels.pullRequest.emptyTitle
+pulls-failed	adapted	workspace.git.actions.toasts.failedCreatePr
+pulls-field-title	retained	sidebar.display.titleSource.label, sidebar.display.titleSource.title
+pulls-label	adapted	panels.pullRequest.label, workspace.tabs.actions.pullRequest
+pulls-merge-already	adapted	workspace.git.actions.unavailable.mergePrMerged
+pulls-merge-closed	adapted	workspace.git.actions.unavailable.mergePrClosed
+pulls-merge-draft	adapted	workspace.git.actions.unavailable.mergePrDraft
+pulls-merge-failed	adapted	workspace.git.actions.toasts.failedMergePr
+pulls-merge-merge	retained	workspace.git.actions.mergePr.merge
+pulls-merge-missing	adapted	workspace.git.actions.unavailable.mergePrMissing
+pulls-merge-no-github	adapted	workspace.git.actions.unavailable.mergePrNoGithub
+pulls-merge-queue	adapted	workspace.git.actions.unavailable.mergePrQueue
+pulls-merge-rebase	retained	workspace.git.actions.mergePr.rebase
+pulls-merge-squash	retained	workspace.git.actions.mergePr.squash
+pulls-merged	adapted	workspace.git.actions.mergePr.success
+pulls-merging	adapted	workspace.git.actions.mergePr.pending
+pulls-no-activity	retained	workspace.git.pr.empty.noActivity
+pulls-no-commits	adapted	workspace.git.actions.unavailable.createPrNoCommits
+pulls-pane-failed	retained	workspace.git.diff.failedRefresh
+pulls-state-closed	retained	agentList.status.closed, workspace.git.pr.states.closed
+pulls-state-draft	retained	workspace.git.pr.states.draft
+pulls-state-merged	retained	workspace.git.actions.mergeBranch.success, workspace.git.pr.states.merged
+pulls-state-open	retained	workspace.git.openInEditor.open, workspace.git.pr.states.open
+pulls-state-unknown	retained	agentControls.thinking.unknown, workspace.git.diff.branchUnknown
+pulls-thread-actions	retained	workspace.git.pr.accessibility.threadActions
+pulls-thread-discussion	retained	workspace.git.pr.thread.discussion
+pulls-thread-outdated	retained	workspace.git.pr.thread.outdated
+pulls-thread-resolved	retained	workspace.git.pr.thread.resolved
+pulls-unknown-author	retained	agentControls.thinking.unknown, workspace.git.diff.branchUnknown
+pulls-verb-approved	retained	workspace.git.pr.activity.approved
+pulls-verb-changes-requested	retained	workspace.git.pr.activity.requestedChanges
+pulls-verb-commented	retained	workspace.git.pr.activity.commented
+pulls-verb-reviewed	retained	workspace.git.pr.activity.reviewed
+pulls-view	adapted	workspace.git.actions.viewPr
+restart-recovery-cancel	retained	common.actions.cancel, pairing.direct.actions.cancel, pairing.link.actions.cancel, pairing.remoteSsh.actions.cancel, providerCatalog.actions.cancel, review.comment.cancel, settings.host.skills.actions.cancel, settings.project.actions.cancel, settings.shortcuts.actions.cancel, settings.voice.cancel, sidebar.project.confirmations.cancel, sidebar.workspace.confirmations.cancel, workspace.browser.annotate.cancel, workspace.fileActions.confirmDelete.cancel, workspace.fileActions.confirmRevert.cancel, workspace.git.actions.archiveWarning.cancel, workspace.tabs.confirmations.cancel
+restart-recovery-edit	retained	modelSelector.editProfiles, settings.host.agents.resumeOnStartup.edit, settings.host.orchestration.systemPrompt.edit, settings.project.scripts.actions.edit
+restart-recovery-hint	retained	settings.host.agents.resumeOnStartup.hint
+restart-recovery-prompt	retained	settings.host.agents.resumeOnStartup.prompt
+restart-recovery-title	retained	settings.host.agents.resumeOnStartup.title
+review-add	retained	review.comment.add
+review-cancel	retained	common.actions.cancel, pairing.direct.actions.cancel, pairing.link.actions.cancel, pairing.remoteSsh.actions.cancel, providerCatalog.actions.cancel, review.comment.cancel, settings.host.skills.actions.cancel, settings.project.actions.cancel, settings.shortcuts.actions.cancel, settings.voice.cancel, sidebar.project.confirmations.cancel, sidebar.workspace.confirmations.cancel, workspace.browser.annotate.cancel, workspace.fileActions.confirmDelete.cancel, workspace.fileActions.confirmRevert.cancel, workspace.git.actions.archiveWarning.cancel, workspace.tabs.confirmations.cancel
+review-cancel-accessibility	retained	review.comment.cancelAccessibility
+review-delete	retained	review.comment.delete
+review-edit	retained	review.comment.edit
+review-feedback-choose	retained	review.feedback.chooseAgent
+review-feedback-disconnected	adapted	review.feedback.disconnected
+review-feedback-failed	retained	review.feedback.failed
+review-feedback-no-agents	retained	review.feedback.no-agents
+review-feedback-no-context	adapted	review.feedback.no-context
+review-feedback-prompt	adapted	review.feedback.prompt
+review-label	retained	review.comment.label
+review-placeholder	retained	review.comment.placeholder
+review-save	retained	review.comment.save
+review-save-accessibility	retained	review.comment.saveAccessibility
+review-sheet-save	retained	common.actions.save, settings.host.agentProfiles.save, settings.host.orchestration.systemPrompt.save, settings.host.skills.actions.save, settings.project.actions.save, settings.voice.save, workspaceLabels.manage.save
+rewind-conversation	adapted	rewind.actions.conversation
+rewind-copy-message	retained	message.actions.copyMessage
+rewind-tooltip	adapted	rewind.tooltip
+rewind-warning	retained	rewind.warning
+schedules-active	retained	settings.clientHosts.activeRoute
+schedules-cancel	retained	common.actions.cancel, pairing.direct.actions.cancel, pairing.link.actions.cancel, pairing.remoteSsh.actions.cancel, providerCatalog.actions.cancel, review.comment.cancel, settings.host.skills.actions.cancel, settings.project.actions.cancel, settings.shortcuts.actions.cancel, settings.voice.cancel, sidebar.project.confirmations.cancel, sidebar.workspace.confirmations.cancel, workspace.browser.annotate.cancel, workspace.fileActions.confirmDelete.cancel, workspace.fileActions.confirmRevert.cancel, workspace.git.actions.archiveWarning.cancel, workspace.tabs.confirmations.cancel
+schedules-delete-confirm-action	retained	settings.voice.models.delete, workspace.fileActions.confirmDelete.confirm, workspace.fileActions.delete, workspaceLabels.manage.delete
+schedules-form-mode	retained	agentControls.mode.title, settings.host.agentProfiles.modeLabel, shell.commandCenter.modeGroupLabel
+schedules-form-model	retained	modelSelector.model, settings.host.agentProfiles.modelLabel, settings.metadataGeneration.model, settings.voice.model, shell.commandCenter.modelGroupLabel
+schedules-form-model-no-matches	retained	modelSelector.noMatches, settings.providers.models.noSearchMatches
+schedules-form-model-placeholder	retained	modelSelector.selectModel, providerSelection.selectModel
+schedules-form-name	retained	settings.host.agentProfiles.nameLabel, settings.host.appearance.badge.options.name, settings.host.appearance.name.label, settings.project.edit.name, settings.project.scripts.name, workspace.fileExplorer.sort.name, workspaceLabels.manage.name
+schedules-form-optional	retained	pairing.direct.fields.optional, pairing.remoteSsh.fields.optional
+schedules-form-project	retained	newWorkspace.fields.project, sidebar.display.grouping.project, sidebar.display.projectFilter.label, sidebar.display.show.project
+schedules-form-save	retained	settings.project.edit.save
+schedules-form-saving	retained	panels.file.editor.saving, renameModal.saving, settings.host.agentProfiles.saving, settings.host.orchestration.systemPrompt.saving, settings.host.skills.actions.saving, settings.project.actions.saving
+schedules-form-search-modes	adapted	agentControls.mode.searchPlaceholder
+schedules-heartbeat-close	retained	common.actions.close, workspace.tabs.confirmations.close, workspace.tabs.menu.close
+schedules-heartbeat-title	adapted	message.backgroundWork.heartbeat
+schedules-history-cancelled	adapted	workspace.git.pr.accessibility.checkStatus.cancelled
+schedules-history-close	retained	common.actions.close, workspace.tabs.confirmations.close, workspace.tabs.menu.close
+schedules-history-limited	retained	providerUsage.timing.limitReached
+schedules-history-skipped	adapted	workspace.git.pr.accessibility.checkStatus.skipped
+schedules-unknown	retained	agentControls.thinking.unknown, workspace.git.diff.branchUnknown
+sessions-all-hosts	adapted	sidebar.display.hostFilter.all
+sessions-archive	adapted	agentList.archiveSheet.archive, sidebar.workspace.actions.archive, workspace.git.actions.archiveWarning.confirm, workspace.tabs.confirmations.archive
+sessions-archived	retained	agentList.badges.archived, workspace.git.actions.archive.success
+sessions-load-more	retained	importSession.actions.loadMore, sessions.actions.loadMore
+sessions-no-matches	retained	importSession.empty.noMatches
+sessions-older	adapted	agentList.dateSections.older
+sessions-search	retained	importSession.searchPlaceholder
+sessions-this-month	adapted	agentList.dateSections.thisMonth
+sessions-this-week	retained	agentList.dateSections.thisWeek
+sessions-today	retained	agentList.dateSections.today
+sessions-unarchive	retained	agentPanel.archived.unarchive, workspace.route.recovery.unarchiveAction
+sessions-yesterday	retained	agentList.dateSections.yesterday
+shortcuts-back	retained	common.actions.back, common.back, settings.backToWorkspace, workspace.browser.controls.back, workspace.fileExplorer.actions.back
+shortcuts-bind	retained	settings.shortcuts.actions.bind
+shortcuts-cancel	retained	common.actions.cancel, pairing.direct.actions.cancel, pairing.link.actions.cancel, pairing.remoteSsh.actions.cancel, providerCatalog.actions.cancel, review.comment.cancel, settings.host.skills.actions.cancel, settings.project.actions.cancel, settings.shortcuts.actions.cancel, settings.voice.cancel, sidebar.project.confirmations.cancel, sidebar.workspace.confirmations.cancel, workspace.browser.annotate.cancel, workspace.fileActions.confirmDelete.cancel, workspace.fileActions.confirmRevert.cancel, workspace.git.actions.archiveWarning.cancel, workspace.tabs.confirmations.cancel
+shortcuts-capture	adapted	settings.shortcuts.capturePrompt
+shortcuts-clear	retained	settings.shortcuts.actions.clear
+shortcuts-dialog-title	retained	sidebar.help.shortcuts
+shortcuts-group-navigation	retained	settings.shortcuts.sections.workspaces
+shortcuts-group-panels	retained	settings.appearance.layout.title, settings.shortcuts.sections.layout
+shortcuts-group-session	adapted	settings.shortcuts.sections.agentInput
+shortcuts-group-tabs-panes	retained	settings.shortcuts.sections.tabsPanes
+shortcuts-label-archive-workspace	retained	settings.shortcuts.help.archiveWorkspace, sidebar.workspace.actions.archiveWorkspace, workspace.git.actions.archive.label
+shortcuts-label-close-pane	retained	settings.shortcuts.help.closePane, workspace.tabs.actions.closePane
+shortcuts-label-close-tab	retained	settings.shortcuts.help.closeCurrentTab
+shortcuts-label-close-window	retained	desktop.windowControls.close
+shortcuts-label-cycle-mode	retained	settings.shortcuts.help.cycleAgentMode
+shortcuts-label-cycle-theme	adapted	settings.shortcuts.help.cycleTheme
+shortcuts-label-focus-composer	adapted	settings.shortcuts.help.focusMessageInput
+shortcuts-label-focus-down	adapted	settings.shortcuts.help.focusPaneDown
+shortcuts-label-focus-left	adapted	settings.shortcuts.help.focusPaneLeft
+shortcuts-label-focus-right	adapted	settings.shortcuts.help.focusPaneRight
+shortcuts-label-focus-up	adapted	settings.shortcuts.help.focusPaneUp
+shortcuts-label-help	retained	settings.shortcuts.help.showKeyboardShortcuts
+shortcuts-label-interrupt	adapted	composer.input.interruptAgent, settings.shortcuts.help.interruptAgent
+shortcuts-label-jump-session	retained	settings.shortcuts.help.jumpToWorkspace
+shortcuts-label-jump-tab	retained	settings.shortcuts.help.jumpToTab
+shortcuts-label-move-tab-down	retained	settings.shortcuts.help.moveTabDown
+shortcuts-label-move-tab-left	retained	settings.shortcuts.help.moveTabLeft
+shortcuts-label-move-tab-right	retained	settings.shortcuts.help.moveTabRight
+shortcuts-label-move-tab-up	retained	settings.shortcuts.help.moveTabUp
+shortcuts-label-mute-voice	adapted	settings.shortcuts.help.muteUnmuteVoiceMode
+shortcuts-label-new-session	retained	newWorkspace.title, settings.shortcuts.help.newWorkspace, sidebar.actions.newWorkspace, sidebar.workspace.actions.newWorkspace
+shortcuts-label-new-tab	retained	settings.shortcuts.help.newTab, workspace.tabs.actions.newTab
+shortcuts-label-new-terminal	retained	settings.shortcuts.help.newTerminal, workspace.header.actions.newTerminal, workspace.tabs.actions.newTerminal
+shortcuts-label-next-session	retained	settings.shortcuts.help.nextWorkspace
+shortcuts-label-next-tab	retained	settings.shortcuts.help.nextTab
+shortcuts-label-open-project	retained	settings.shortcuts.help.openProject
+shortcuts-label-palette	adapted	settings.shortcuts.help.toggleCommandCenter
+shortcuts-label-previous-session	retained	settings.shortcuts.help.previousWorkspace
+shortcuts-label-previous-tab	retained	settings.shortcuts.help.previousTab
+shortcuts-label-settings	retained	settings.shortcuts.help.toggleSettings
+shortcuts-label-split-down	retained	settings.shortcuts.help.splitPaneDown, workspace.tabs.actions.splitDown
+shortcuts-label-split-right	adapted	settings.shortcuts.help.splitPaneRight, workspace.tabs.actions.splitRight
+shortcuts-label-tab-agent	retained	panels.draft.newAgent, shell.commandCenter.newAgent, workspace.header.actions.newAgent, workspace.tabs.actions.newAgent, workspace.tabs.fallback.newAgent
+shortcuts-label-tab-browser	retained	workspace.tabs.actions.newBrowser
+shortcuts-label-tab-changes	retained	panels.diff.changesLabel, workspace.tabs.actions.changes, workspace.tabs.explorerSidebar.changes
+shortcuts-label-tab-files	retained	panels.files.label, settings.files.title, settings.sections.files, shell.commandCenter.files, shell.commandCenter.tabs.files, workspace.tabs.actions.files, workspace.tabs.explorerSidebar.files
+shortcuts-label-toggle-dictation	adapted	settings.shortcuts.help.startStopDictation
+shortcuts-label-toggle-focus	retained	settings.shortcuts.help.toggleFocusMode
+shortcuts-label-toggle-inspector	retained	settings.shortcuts.help.toggleRightSidebar, workspace.tabs.explorerSidebar.toggle
+shortcuts-label-toggle-sidebar	retained	settings.shortcuts.help.toggleLeftSidebar
+shortcuts-label-toggle-sidebars	retained	settings.shortcuts.help.toggleBothSidebars
+shortcuts-label-toggle-voice	retained	settings.shortcuts.help.toggleVoiceMode
+shortcuts-label-zoom-in	retained	message.diagram.zoomIn
+shortcuts-label-zoom-out	retained	message.diagram.zoomOut
+shortcuts-note-help	retained	settings.shortcuts.helpNotes.showKeyboardShortcuts
+shortcuts-rebind	adapted	settings.shortcuts.actions.rebind
+shortcuts-reset	retained	settings.shortcuts.actions.reset
+shortcuts-reset-all	retained	settings.shortcuts.actions.resetAll
+shortcuts-search	retained	settings.shortcuts.searchPlaceholder
+sidebar-clear-filters	retained	sidebar.filterEmpty.clear
+sidebar-footer-description	retained	settings.appearance.sidebar.footer.description
+sidebar-footer-title	retained	settings.appearance.sidebar.footer.title
+sidebar-header-description	retained	settings.appearance.sidebar.header.description
+sidebar-header-title	retained	settings.appearance.sidebar.header.title
+sidebar-move-down	retained	settings.appearance.sidebar.moveDown, settings.host.agentProfiles.moveDown
+sidebar-move-up	retained	settings.appearance.sidebar.moveUp, settings.host.agentProfiles.moveUp
+sidebar-new-workspace	retained	newWorkspace.title, settings.shortcuts.help.newWorkspace, sidebar.actions.newWorkspace, sidebar.workspace.actions.newWorkspace
+sidebar-no-projects	retained	sidebar.project.empty.title
+sidebar-pinned	adapted	sidebar.pinned.title
+sidebar-schedules	adapted	sidebar.sections.schedules
+sidebar-show-less	retained	sidebar.workspace.actions.showLess, turnSummary.showLess
+sidebar-show-more	retained	changelog.showMore, sidebar.workspace.actions.showMore, turnSummary.showMore
+sidebar-usage	retained	settings.hostSections.usage, sidebar.footer.usage
+sidebar-workspaces	retained	shell.commandCenter.tabs.workspaces, shell.commandCenter.workspaces
+terminal-profiles-cancel	retained	common.actions.cancel, pairing.direct.actions.cancel, pairing.link.actions.cancel, pairing.remoteSsh.actions.cancel, providerCatalog.actions.cancel, review.comment.cancel, settings.host.skills.actions.cancel, settings.project.actions.cancel, settings.shortcuts.actions.cancel, settings.voice.cancel, sidebar.project.confirmations.cancel, sidebar.workspace.confirmations.cancel, workspace.browser.annotate.cancel, workspace.fileActions.confirmDelete.cancel, workspace.fileActions.confirmRevert.cancel, workspace.git.actions.archiveWarning.cancel, workspace.tabs.confirmations.cancel
+terminal-profiles-command-label	adapted	settings.project.scripts.command
+terminal-profiles-command-placeholder	adapted	settings.appearance.theme.options.claude
+terminal-profiles-command-required	retained	settings.project.scripts.commandRequired
+terminal-profiles-edit	retained	settings.host.agentProfiles.editProfile
+terminal-profiles-move-down	retained	settings.appearance.sidebar.moveDown, settings.host.agentProfiles.moveDown
+terminal-profiles-move-up	retained	settings.appearance.sidebar.moveUp, settings.host.agentProfiles.moveUp
+terminal-profiles-name-label	retained	settings.host.agentProfiles.nameLabel, settings.host.appearance.badge.options.name, settings.host.appearance.name.label, settings.project.edit.name, settings.project.scripts.name, workspace.fileExplorer.sort.name, workspaceLabels.manage.name
+terminal-profiles-name-required	retained	common.errors.nameRequired, settings.project.scripts.nameRequired
+terminal-profiles-remove	retained	settings.host.agentProfiles.remove, settings.host.connections.removeAction, settings.host.skills.actions.remove, settings.project.scripts.actions.remove, sidebar.project.confirmations.removeConfirm
+terminal-profiles-remove-title	retained	settings.host.agentProfiles.removeConfirmTitle
+terminal-profiles-save	retained	common.actions.save, settings.host.agentProfiles.save, settings.host.orchestration.systemPrompt.save, settings.host.skills.actions.save, settings.project.actions.save, settings.voice.save, workspaceLabels.manage.save
+terminal-profiles-saving	adapted	panels.file.editor.saving, renameModal.saving, settings.host.agentProfiles.saving, settings.host.orchestration.systemPrompt.saving, settings.host.skills.actions.saving, settings.project.actions.saving
+terminal-profiles-unable-to-save	retained	common.errors.unableToSave
+terminal-tabs-cancel	retained	common.actions.cancel, pairing.direct.actions.cancel, pairing.link.actions.cancel, pairing.remoteSsh.actions.cancel, providerCatalog.actions.cancel, review.comment.cancel, settings.host.skills.actions.cancel, settings.project.actions.cancel, settings.shortcuts.actions.cancel, settings.voice.cancel, sidebar.project.confirmations.cancel, sidebar.workspace.confirmations.cancel, workspace.browser.annotate.cancel, workspace.fileActions.confirmDelete.cancel, workspace.fileActions.confirmRevert.cancel, workspace.git.actions.archiveWarning.cancel, workspace.tabs.confirmations.cancel
+terminal-tabs-close	retained	common.actions.close, workspace.tabs.confirmations.close, workspace.tabs.menu.close
+terminal-tabs-close-message	retained	workspace.tabs.confirmations.closeTerminalMessage
+terminal-tabs-close-title	retained	workspace.tabs.confirmations.closeTerminalTitle
+terminal-tabs-find-close	retained	paneFind.close
+terminal-tabs-find-matches	retained	paneFind.matches
+terminal-tabs-find-next	retained	paneFind.next
+terminal-tabs-find-placeholder	retained	paneFind.placeholder
+terminal-tabs-find-previous	retained	paneFind.previous
+terminal-tabs-host-disconnected	adapted	newWorkspace.errors.hostDisconnected, providerSelection.readiness.hostDisconnected, sidebar.project.toasts.hostDisconnected, sidebar.workspace.toasts.hostDisconnected, workspace.terminal.hostDisconnected, workspaceSetup.errors.hostDisconnected
+terminal-tabs-scrollback	retained	settings.general.terminalScrollback.label
+terminal-tabs-scrollback-label	retained	settings.general.terminalScrollback.accessibilityLabel
+terminal-tabs-unable-to-subscribe	adapted	workspace.terminal.unableToSubscribe
+timeline-tool-agent-errored	retained	settings.notifications.events.agentError.label
+timeline-tool-agent-finished	retained	settings.notifications.events.agentFinished.label
+timeline-tool-agent-permission	retained	settings.notifications.events.agentPermission.label
+timeline-tool-edit	retained	modelSelector.editProfiles, settings.host.agents.resumeOnStartup.edit, settings.host.orchestration.systemPrompt.edit, settings.project.scripts.actions.edit
+timeline-tool-empty	retained	toolCallDetails.empty
+timeline-tool-shell	retained	message.backgroundWork.shell
+update-about	retained	settings.about.title, settings.sections.about
+update-app-updates	adapted	settings.about.updates.label
+update-app-version	retained	settings.about.appVersion
+update-cancel	retained	common.actions.cancel, pairing.direct.actions.cancel, pairing.link.actions.cancel, pairing.remoteSsh.actions.cancel, providerCatalog.actions.cancel, review.comment.cancel, settings.host.skills.actions.cancel, settings.project.actions.cancel, settings.shortcuts.actions.cancel, settings.voice.cancel, sidebar.project.confirmations.cancel, sidebar.workspace.confirmations.cancel, workspace.browser.annotate.cancel, workspace.fileActions.confirmDelete.cancel, workspace.fileActions.confirmRevert.cancel, workspace.git.actions.archiveWarning.cancel, workspace.tabs.confirmations.cancel
+update-check	adapted	settings.about.updates.check
+update-copy-path	retained	desktop.daemon.logs.copyPath, sidebar.workspace.actions.copyPath, workspace.fileActions.copyPath, workspace.hoverCard.copyPath
+update-install-confirm	retained	settings.about.updates.installConfirm
+update-install-title	retained	settings.about.updates.installTitle
+update-log-file	retained	desktop.daemon.logs.title
+update-log-path-copied	retained	desktop.daemon.logs.copied
+update-log-unavailable	retained	desktop.daemon.logs.unavailable
+update-open-logs	retained	desktop.daemon.logs.open
+update-status-checking	adapted	desktop.updates.status.checking
+update-status-failed	retained	desktop.updates.status.failed
+update-status-idle	retained	desktop.updates.status.idle
+update-status-up-to-date	retained	desktop.updates.status.upToDate
+update-update	retained	settings.about.updates.update, settings.host.skills.actions.update, settings.providers.installation.update
+usage-code-review	retained	providerUsage.labels.codeReview
+usage-disabled	retained	settings.providers.statuses.disabled
+usage-enabled	retained	settings.providers.detail.enabled
+usage-never-updated	adapted	providerUsage.timing.noSuccessfulUpdate
+usage-no-hosts	adapted	providerUsage.noHosts
+usage-plan-empty	retained	providerUsage.empty
+usage-plan-usage	retained	providerUsage.title
+usage-remaining	retained	providerUsage.displayRemaining
+usage-reset-past	retained	providerUsage.timing.resetTimePassed
+usage-title	retained	settings.hostSections.usage, sidebar.footer.usage
+usage-turn-on	retained	providerUsage.turnOn
+usage-used	retained	providerUsage.displayUsed
+host-agents-idle-title	retained	settings.host.agents.idleRuntimeCleanup.title
+host-agents-idle-info	retained	settings.host.agents.idleRuntimeCleanup.info
+host-agents-idle-default-hint	retained	settings.host.agents.idleRuntimeCleanup.hint
+file-browser-sort-name	retained	workspace.fileExplorer.sort.name
+file-browser-sort-modified	retained	workspace.fileExplorer.sort.modified
+file-browser-sort-size	retained	workspace.fileExplorer.sort.size

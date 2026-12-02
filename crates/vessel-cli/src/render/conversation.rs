@@ -7,14 +7,47 @@ use std::fmt::Write as _;
 
 use vessel_proto::conversation::{AnswerValue, FieldKind};
 use vessel_proto::{
-    AgentCommand, ContentBlock, ContextUsage, Creator, Delivered, PromptQueue, Question,
-    QuestionOutcome, QueueHold, QueuedPrompt, SessionMarks,
+    AgentCommand, ContentBlock, ContextUsage, Creator, Delivered, OptionCategory, OptionKind,
+    PromptQueue, Question, QuestionOutcome, QueueHold, QueuedPrompt, SessionId, SessionMarks,
+    SessionOption,
 };
 
 /// How many commands a line names before it counts the rest.
 const COMMANDS_SHOWN: usize = 12;
 /// How many characters of a waiting prompt's first line are shown.
 const PROMPT_SHOWN: usize = 60;
+
+pub(crate) fn session_modes(session: SessionId, options: &[SessionOption]) -> String {
+    let mut text = String::new();
+    for option in options
+        .iter()
+        .filter(|option| option.category == OptionCategory::Mode)
+    {
+        let OptionKind::Select { current, values } = &option.kind else {
+            continue;
+        };
+        if values.is_empty() {
+            continue;
+        }
+        let _infallible = writeln!(text, "{} ({})", option.name, option.id);
+        for value in values {
+            let marker = if &value.id == current {
+                " (current)"
+            } else {
+                ""
+            };
+            let _infallible = write!(text, "  {}  {}{marker}", value.id, value.name);
+            if let Some(description) = &value.description {
+                let _infallible = write!(text, " — {description}");
+            }
+            text.push('\n');
+        }
+    }
+    if text.is_empty() {
+        return format!("{session}: no selectable modes reported\n");
+    }
+    format!("{session}\n{text}")
+}
 
 /// The queue in a line: how many wait, and why it is held if it is.
 pub(crate) fn queue(queue: &PromptQueue) -> String {

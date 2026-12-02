@@ -8,18 +8,38 @@ use vessel_app_kit::ui::{
     AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _, Window, div, px,
 };
 use vessel_app_kit::{Tokens, VirtualList};
-use vessel_app_view::workspace::editor::Step;
+use vessel_app_view::workspace::file_scope::FileScope;
+use vessel_app_view::workspace::file_ticket::FileTicket;
 use vessel_app_view::workspace::file_tree::Listing;
 use vessel_app_view::workspace::problem::Problem;
 use vessel_app_view::workspace::syntax::{language_of, line_states};
-use vessel_app_view::workspace::watch::Watch;
+use vessel_app_view::workspace::watch::{ReadAnchor, Watch};
+use vessel_proto::ErrorCode;
 use vessel_proto::workspace::{
     DirListing, FileContent, FileRead, ListDir, ReadFile, RelPath, WorkspaceRoot,
 };
 
-use super::{Shown, Viewer};
+use super::{CodePanel, Shown, Tab, Viewer, document::Document};
 use crate::shell::Shell;
-use vessel_app_link::workspace::{Ask, FileAsk};
+use vessel_app_link::{
+    Command,
+    workspace::{Ask, FileAsk, code_source::Request},
+};
+
+mod refresh;
+
+impl CodePanel {
+    pub(super) fn scoped_root_origin(&self) -> Option<(FileScope, FileTicket)> {
+        let (_, root) = self.root()?;
+        let origin = self
+            .target
+            .as_ref()?
+            .receipt
+            .as_ref()
+            .filter(|origin| origin.current())?;
+        Some((FileScope::new(origin.context.clone(), *root), origin.ticket))
+    }
+}
 
 impl Shell {
     /// List `dir`, unless it is listed or being listed.
@@ -31,10 +51,12 @@ impl Shell {
         else {
             return;
         };
-        if matches!(
-            panel.files.listings.get(dir),
-            Some(Listing::Listed(_) | Listing::Loading)
-        ) {
+        if (dir.is_root() && panel.files.actions.root_retry.is_some())
+            || matches!(
+                panel.files.listings.get(dir),
+                Some(Listing::Listed(_) | Listing::Loading)
+            )
+        {
             return;
         }
         let _was = panel.files.listings.insert(dir.clone(), Listing::Loading);
@@ -49,91 +71,73 @@ impl Shell {
         );
     }
 
-    /// Ask again for every folder listed and the file shown, what is shown
-    /// kept until each answers (`code_git_changed`).
-    pub(super) fn reread_files(&mut self) {
-        let panel = &mut self.areas.workspace.code;
-        let Some((machine, root)) = panel
-            .root()
-            .map(|(machine, root)| (machine.to_owned(), *root))
-        else {
-            return;
-        };
-        let folders: Vec<RelPath> = panel.files.listings.keys().cloned().collect();
-        for dir in folders {
-            self.ask(
-                &machine,
-                Ask::File(FileAsk::List(ListDir {
-                    root,
-                    dir,
-                    ignored: true,
-                })),
-            );
-        }
-        self.reread_shown_file();
-    }
-
-    /// Ask again for the file shown (a git write, or its watch saw a
-    /// change): the editor meets the disk, a clean buffer following it and
-    /// a modified one showing the conflict (Paseo's `reconcile`); a file
-    /// shown read-only is read again.
-    pub(super) fn reread_shown_file(&mut self) {
-        let panel = &mut self.areas.workspace.code;
-        let Some((machine, root)) = panel
-            .root()
-            .map(|(machine, root)| (machine.to_owned(), *root))
-        else {
-            return;
-        };
-        let Some(viewer) = panel.files.viewer.as_mut() else {
-            return;
-        };
-        let path = viewer.path.clone();
-        if let Some(editing) = viewer.edit.as_mut() {
-            if let Step::Read { .. } = editing.model.reconcile() {
-                self.ask(
-                    &machine,
-                    Ask::File(FileAsk::Read(super::editing::whole_read(root, path))),
-                );
-            }
-            return;
-        }
-        self.ask(
-            &machine,
-            Ask::File(FileAsk::Read(ReadFile {
-                root,
-                path,
-                offset: 0,
-                limit: None,
-            })),
-        );
-    }
-
-    /// A folder's entries arrived.
-    pub(in crate::areas::workspace) fn folder_read(
+    pub(super) fn retry_root_folder(
         &mut self,
-        ask: &ListDir,
+        scope: &FileScope,
+        root_ticket: FileTicket,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let panel = &mut self.areas.workspace.code;
+        let dir = RelPath::root();
+        let Some((current_scope, current_ticket)) = panel.scoped_root_origin() else {
+            return;
+        };
+        if !panel.open
+            || panel.tab != Tab::Files
+            || panel.files.viewer.is_some()
+            || !matches!(panel.files.listings.get(&dir), Some(Listing::Failed(_)))
+            || scope != &current_scope
+            || root_ticket != current_ticket
+        {
+            return;
+        }
+        let Ok(ticket) = panel.tickets.issue() else {
+            return;
+        };
+        let request = Request::FolderRetry {
+            scope: current_scope,
+            root_ticket,
+            ticket,
+        };
+        panel.files.actions.root_retry = Some(request.clone());
+        let _before = panel.files.listings.insert(dir, Listing::Loading);
+        panel.files.relist();
+        self.command(Command::CodeSource(request));
+        cx.notify();
+    }
+
+    pub(super) fn folder_retry_answer(
+        &mut self,
+        request: &Request,
         result: Result<DirListing, Problem>,
     ) {
-        let words = self.words();
+        let Request::FolderRetry {
+            scope, root_ticket, ..
+        } = request
+        else {
+            return;
+        };
         let panel = &mut self.areas.workspace.code;
-        if panel.root().map(|(_, root)| root) != Some(&ask.root) {
+        if panel.files.actions.root_retry.as_ref() != Some(request) {
             return;
         }
-        let listing = match result {
-            Ok(listing) => Listing::Listed(listing),
-            // The sentence is the panel's (`labels.list_failed`); the
-            // node's reason is shown under it.
-            Err(problem) => Listing::Failed(words.problem(&problem)),
-        };
-        let listed = matches!(listing, Listing::Listed(_));
-        let _was = panel.files.listings.insert(ask.dir.clone(), listing);
-        panel.files.relist();
-        // A new look at the folder: its times and sizes again, when the
-        // order needs them, and those of folders refused before (`sort.rs`).
-        if listed {
-            self.inspect_folder(&ask.dir);
-            self.inspect_refused();
+        panel.files.actions.root_retry = None;
+        let same = panel
+            .target
+            .as_ref()
+            .and_then(|target| target.receipt.as_ref())
+            .is_some_and(|origin| {
+                origin.ticket == *root_ticket && &origin.context == scope.connection()
+            });
+        if same {
+            self.folder_read(
+                &ListDir {
+                    root: scope.root(),
+                    dir: RelPath::root(),
+                    ignored: true,
+                },
+                result,
+            );
         }
     }
 
@@ -155,6 +159,9 @@ impl Shell {
     /// notify: the answer's own handling repaints.
     pub(super) fn open_file_at_quietly(&mut self, path: RelPath) {
         let panel = &mut self.areas.workspace.code;
+        if panel.files.viewer.is_some() {
+            return;
+        }
         let Some((machine, root)) = panel
             .root()
             .map(|(machine, root)| (machine.to_owned(), *root))
@@ -178,35 +185,58 @@ impl Shell {
         else {
             return;
         };
-        if panel.files.viewer.is_some() {
-            self.leave_file(cx);
+        if let Some(viewer) = panel.files.viewer.as_mut() {
+            if viewer.path == path {
+                if let Some(line) = line {
+                    viewer.requested_line = Some(line);
+                    viewer.look.side = vessel_app_view::workspace::viewers::Side::opening(true);
+                    if viewer.edit.is_some() || matches!(viewer.text, Shown::Loading) {
+                        viewer.goto = Some(line);
+                    } else {
+                        super::search::reveal_line(&viewer.list, line);
+                    }
+                }
+                cx.notify();
+                return;
+            }
+            if !viewer.replaceable(cx) {
+                return;
+            }
         }
         self.show_file(&machine, root, path, line);
         cx.notify();
     }
 
-    /// Show `path`: edited in place at a desktop's width (read whole, in
-    /// one page of at most 1 MiB), read-only at a phone's (Paseo's rule).
+    /// Desktop Source reads up to 1 MiB in one page. Phones are read-only.
     fn show_file(&mut self, machine: &str, root: WorkspaceRoot, path: RelPath, line: Option<u32>) {
-        let protocol = self
+        let known = self
             .fleet
             .machines
             .iter()
-            .find(|known| known.name == machine)
-            .and_then(|known| known.protocol);
+            .find(|known| known.name == machine);
+        let protocol = known.and_then(|known| known.protocol);
+        let opened_on = known.and_then(vessel_app_view::Machine::connection_context);
         let look = super::panels::Look::of(
             &path,
             line.is_some(),
             vessel_app_view::workspace::file_panels::offered(protocol),
         );
-        let files = &mut self.areas.workspace.code.files;
+        let panel = &mut self.areas.workspace.code;
+        let scope = panel.file_scope(root);
+        let Ok(instance) = panel.tickets.issue() else {
+            return;
+        };
+        let files = &mut panel.files;
         // An image drawn by its panel is not edited; its first page tells
         // the watch its version.
-        let editable = !files.narrow.get() && look.image.is_none();
+        let editable = scope.is_some() && !files.narrow.get() && look.image.is_none();
         files.viewer = Some(Viewer {
             path: path.clone(),
+            document: Document::new(instance, scope),
             text: Shown::Loading,
             list: VirtualList::new(false),
+            requested_line: line,
+            opened_on,
             goto: line,
             chosen: None,
             edit: editable.then(super::editing::Editing::new),
@@ -223,11 +253,57 @@ impl Shell {
                 limit: None,
             }
         };
-        self.ask(machine, Ask::File(FileAsk::Read(read)));
+        self.send_document_read(machine, read);
+    }
+
+    pub(super) fn send_document_read(&mut self, machine: &str, ask: ReadFile) {
+        let Some(viewer) = self.areas.workspace.code.files.viewer.as_mut() else {
+            return;
+        };
+        // Every legacy reply identifies a path. Keep the opening in place
+        // until outstanding reads have drained, so reopen cannot take them.
+        viewer.document.reads = viewer.document.reads.saturating_add(1);
+        self.ask(machine, Ask::File(FileAsk::Read(ask)));
+    }
+
+    /// Install the read before updating the watch and image's revision.
+    /// Only an explicit missing reply can anchor a watch on absence.
+    pub(in crate::areas::workspace) fn file_read_answered(
+        &mut self,
+        ask: &ReadFile,
+        result: Result<FileRead, Problem>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let panel = &self.areas.workspace.code;
+        if panel.root().map(|(_, root)| root) != Some(&ask.root)
+            || !panel
+                .files
+                .viewer
+                .as_ref()
+                .is_some_and(|viewer| viewer.path == ask.path && viewer.document.reads != 0)
+            || self.ignore_retired_file_read()
+        {
+            return;
+        }
+        let version = result.as_ref().ok().map(|read| read.version.clone());
+        let seen = if result
+            .as_ref()
+            .is_err_and(|problem| problem.code() == Some(ErrorCode::NotFound))
+        {
+            ReadAnchor::Missing
+        } else {
+            version
+                .as_ref()
+                .and_then(|version| version.hash.clone())
+                .map_or(ReadAnchor::Unknown, ReadAnchor::Hashed)
+        };
+        self.file_read(ask, result, cx);
+        self.code_file_seen(ask, seen);
+        self.code_image_seen(ask, version);
     }
 
     /// A file's first page arrived.
-    pub(in crate::areas::workspace) fn file_read(
+    pub(super) fn file_read(
         &mut self,
         ask: &ReadFile,
         result: Result<FileRead, Problem>,
@@ -235,14 +311,11 @@ impl Shell {
     ) {
         let words = self.words();
         let panel = &mut self.areas.workspace.code;
-        if panel.root().map(|(_, root)| root) != Some(&ask.root) {
+        let Some(viewer) = panel.files.viewer.as_mut() else {
             return;
-        }
-        let edited = panel
-            .files
-            .viewer
-            .as_ref()
-            .is_some_and(|viewer| viewer.path == ask.path && viewer.edit.is_some());
+        };
+        viewer.document.reads = viewer.document.reads.saturating_sub(1);
+        let edited = viewer.edit.is_some();
         if edited {
             if self.editing_read(&result, cx) {
                 return;

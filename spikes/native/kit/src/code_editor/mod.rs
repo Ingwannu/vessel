@@ -75,7 +75,7 @@ impl CodeEditor {
     pub fn new<V: 'static, S: LineSyntax>(
         text: &str,
         syntax: S,
-        on_change: fn(&mut V, &mut Window, &mut Context<'_, V>),
+        on_change: impl Fn(&mut V, &mut Window, &mut Context<'_, V>) + 'static,
         window: &mut Window,
         cx: &mut Context<'_, V>,
     ) -> Self {

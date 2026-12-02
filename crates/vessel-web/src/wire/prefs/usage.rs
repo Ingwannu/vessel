@@ -13,8 +13,14 @@
 //! - Bounds: at most [`MAX_USAGE_PINS`] pins, more than the summary can
 //!   show; a longer list does not read and the page gets the default.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
-use vessel_proto::{NodeId, limits::LimitKey, usage_reports::UsageSourceId};
+use vessel_proto::{
+    NodeId,
+    limits::LimitKey,
+    usage_reports::{UsageReportId, UsageSourceId},
+};
 
 use super::Bounded;
 
@@ -58,6 +64,12 @@ pub struct UsagePreferences {
     /// None follows the sources' defaults; a list pins exactly those.
     #[cfg_attr(feature = "ts", ts(as = "Option<Vec<UsagePin>>"))]
     pub pins: Option<UsagePins>,
+    /// Explicitly arranged report cards, before the natural order.
+    #[serde(default)]
+    pub card_order: Vec<UsageReportId>,
+    /// Local visibility choices by exact report identity.
+    #[serde(default)]
+    pub card_visibility: BTreeMap<UsageReportId, bool>,
 }
 
 #[cfg(test)]
@@ -83,7 +95,7 @@ mod tests {
         assert_eq!(empty.pins.map(|pins| pins.items().len()), Some(0));
         assert_eq!(
             serde_json::to_value(UsagePreferences::default()).unwrap(),
-            serde_json::json!({ "display": "used", "host": null, "pins": null })
+            serde_json::json!({ "display": "used", "host": null, "pins": null, "card_order": [], "card_visibility": {} })
         );
     }
 

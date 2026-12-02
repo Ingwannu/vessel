@@ -8,7 +8,7 @@ mod catalog;
 pub use aliases::{forget_alias, rename_alias};
 mod descriptor;
 mod draft;
-pub use draft::DraftId;
+pub use draft::{DraftId, WorkspaceDraftRef};
 mod fraction;
 pub use descriptor::{PanelDescriptor, PanelStatus, TitleState};
 pub use fraction::SplitFraction;

@@ -30,6 +30,7 @@ use crate::shell::Shell;
 mod open;
 pub(crate) use open::{Open, follow_command};
 mod body;
+mod machine;
 
 /// A session asked for from the draft and not created yet.
 #[derive(Debug, Clone)]
@@ -44,59 +45,6 @@ pub(crate) use resource::SessionView;
 
 impl Shell {
     /// The draft was sent: show its prompt while the session starts.
-    /// The machine `from` is called `to` now (Settings › Machines, track
-    /// E2, after the book was written): the session open and a session
-    /// being started follow the new name.
-    #[expect(
-        dead_code,
-        reason = "track E2's Settings › Machines calls it after a book edit (remove on its merge)"
-    )]
-    pub(crate) fn session_machine_renamed(&mut self, from: &str, to: &str) {
-        let view = &mut self.areas.session;
-        if let Some(open) = &mut view.open
-            && open.machine == from
-        {
-            to.clone_into(&mut open.machine);
-            if let Some(binding) = &mut open.binding
-                && let Ok(host) = vessel_app_view::machine_book::Name::parse(to)
-            {
-                binding.host = host;
-            }
-        }
-        if let Some(pending) = &mut view.pending
-            && pending.machine == from
-        {
-            to.clone_into(&mut pending.machine);
-        }
-    }
-
-    /// The machine `name` is forgotten (track E2, after the book was
-    /// written): a session of it open or being started is let go, and the
-    /// session screen, if it showed one, goes back to the new chat.
-    #[expect(
-        dead_code,
-        reason = "track E2's Settings › Machines calls it after a book edit (remove on its merge)"
-    )]
-    pub(crate) fn session_machine_forgotten(&mut self, name: &str) {
-        let view = &mut self.areas.session;
-        if view
-            .pending
-            .as_ref()
-            .is_some_and(|pending| pending.machine == name)
-        {
-            view.pending = None;
-        }
-        if view.open.as_ref().is_some_and(|open| open.machine == name) {
-            view.open = None;
-            view.resuming = None;
-            view.resume_error = None;
-            *view.restore.borrow_mut() = None;
-            if self.route == Route::Session {
-                self.route_to(Route::Draft);
-            }
-        }
-    }
-
     pub(crate) fn begin_pending(
         &mut self,
         machine: String,
@@ -125,6 +73,9 @@ impl Shell {
         };
         if self.route == Route::Session {
             let mut open = Open::of(card);
+            if !self.bind_session_host(&mut open, cx) {
+                return;
+            }
             if open.title.is_empty() {
                 // The node titles a session from its first prompt when the
                 // turn starts (80 characters of its first line); until then
@@ -367,7 +318,6 @@ fn composer(
     let field = &shell.areas.session.composer;
     let restored = shell.areas.session.restore.borrow_mut().take();
     if let Some(text) = restored {
-        // A failed resume's text, back in the composer (once).
         field.set_text(&text, window, cx);
     }
     let typed = !field.text(cx).trim().is_empty() || shell.session_has_files();
@@ -435,14 +385,13 @@ fn first_line(prompt: &str) -> String {
         .collect()
 }
 
-/// Paseo's chat column (`agent-stream/view.tsx`, `composer/dock`): the
-/// conversation and the composer share one column, at most 820 wide in
-/// the middle, 16 from the window's edges, so the composer's card and the
-/// messages start at the same left edge (the owner, on 0.0.0.0.5: the card
-/// was narrower than the conversation and did not line up with it).
-const COLUMN_WIDTH: f32 = 820.0;
-
-/// The column's distance from the window's edges.
+/// The distance from the window's edges for the shared chat column.
+///
+/// Paseo (`agent-stream/view.tsx`, `composer/dock`) centers the composer
+/// and transcript rows in one column. Its default maximum is 820 points
+/// and Appearance can change it. The common inset keeps the left edges
+/// aligned even when the viewport is narrower than the configured
+/// maximum.
 const COLUMN_INSET: f32 = 16.0;
 
 thread_local! {
@@ -459,29 +408,25 @@ thread_local! {
     ///   to it: the conversation's rows are drawn by its list where the
     ///   settings are not at hand, and one value keeps the composer and
     ///   the messages on the same edges.
-    /// - Difference: "Comfortable" is Paseo's chat column, 820, where the
-    ///   page takes agent-orchestrator's 768 (the owner's rule: Paseo's
-    ///   app); "Wide" is GOAT's 1152 as the page's, "Full" the window's.
-    static CONTENT_WIDTH: Cell<Option<f32>> = const { Cell::new(Some(COLUMN_WIDTH)) };
+    static CONTENT_WIDTH: Cell<Option<u16>> =
+        const { Cell::new(ContentWidth::Comfortable.points()) };
 }
 
 /// The chat column grows to `width` (the next frame draws it).
 pub(crate) fn set_content_width(width: ContentWidth) {
-    // The native default follows Paseo's 820-point column. Every explicit
-    // width uses its validated points, including future custom widths.
-    let points = if width == ContentWidth::Comfortable {
-        Some(COLUMN_WIDTH)
-    } else {
-        width.points().map(f32::from)
-    };
-    CONTENT_WIDTH.set(points);
+    CONTENT_WIDTH.set(width.points());
+}
+
+#[cfg(test)]
+pub(crate) fn content_width_for_test() -> Option<u16> {
+    CONTENT_WIDTH.get()
 }
 
 /// `content` in the chat column.
 pub(crate) fn column(content: impl IntoElement) -> Div {
     let inner = div().w_full().child(content);
     let inner = match CONTENT_WIDTH.get() {
-        Some(width) => inner.max_w(px(width)),
+        Some(width) => inner.max_w(px(f32::from(width))),
         None => inner,
     };
     div()

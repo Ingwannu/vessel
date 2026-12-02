@@ -16,6 +16,7 @@
 //   `socket.ts`; a call's failure and its words are `failure.ts`.
 
 import { CallFailed } from "./failure";
+import { whileObserved } from "./observation";
 import { Followers, type FollowTarget, type StreamHandlers } from "./followers";
 import * as frames from "./frames";
 import { callIdOf, streamIdOf } from "./ids";
@@ -96,9 +97,12 @@ export class Bridge {
     node: NodeKey,
     method: M,
     params: frames.ParamsOf<M>,
+    observation?: AbortSignal,
   ): Promise<frames.ResultOf<M>> {
+    const signal = method === "file.observe" ? observation : undefined;
+    signal?.throwIfAborted();
     const id = callIdOf(this.#id());
-    const reply = await new Promise<Reply>((resolve, reject) => {
+    const pending = new Promise<Reply>((resolve, reject) => {
       this.#calls.set(id, { resolve, reject });
       const call = frames.callOf(method, params);
       if (!this.#socket.send({ type: "call", id, node, call })) {
@@ -109,6 +113,11 @@ export class Bridge {
             message: "Not connected to vessel ui.",
           }),
         );
+      }
+    });
+    const reply = await whileObserved(pending, signal, () => {
+      if (this.#calls.delete(id)) {
+        this.#socket.send({ type: "cancel_observation", id });
       }
     });
     if (!frames.answers(reply, method)) {

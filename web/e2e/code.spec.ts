@@ -12,6 +12,7 @@ import { join } from "node:path";
 
 import { expect, type Page, test } from "@playwright/test";
 
+import { delayProjectReplies } from "./add-project-replies";
 import { loadEnv } from "./fleet";
 import { choose, newSessionPage } from "./kit";
 import { openUi } from "./open";
@@ -423,7 +424,7 @@ test("lines selected in a diff go into the session's draft as a reference", asyn
   await expect(prompt).toHaveValue(/"src\/cart\.ts"#L\d+-L\d+ \(new side\)/);
 });
 
-test("projects are added from Paseo's sheet, and a failed clone says why", async ({
+test("Add Project submits typed folders and URLs while searching and keeps the original clone pending", async ({
   page,
 }) => {
   const env = loadEnv();
@@ -432,63 +433,84 @@ test("projects are added from Paseo's sheet, and a failed clone says why", async
   writeFileSync(join(folder, "README.md"), "# Added\n");
   const parent = join(env.root, "clones");
   mkdirSync(parent, { recursive: true });
+  const remote = "http://127.0.0.1:9/nothing.git";
+  const { calls, release } = await delayProjectReplies(page, folder, remote);
   const origin = await openUi(page);
   await page.goto(`${origin}/settings/projects?machine=laptop`);
   await expect(
     page.getByRole("heading", { name: "Projects on laptop" }),
   ).toBeVisible();
-  // A folder: Settings' Add project opens the sheet on this machine's
-  // methods; a typed path is the first row ("Open this path").
   await page.getByRole("button", { name: "Add project" }).last().click();
-  const sheet = page.getByRole("dialog", { name: /^Add project: / });
-  await expect(sheet).toHaveAccessibleName("Add project: method");
-  await sheet.getByRole("button", { name: /^Search for directory/ }).click();
-  await expect(sheet).toHaveAccessibleName("Add project: directory-search");
-  // The field, filled: keys typed before the page's field takes focus
-  // would go nowhere.
-  const field = sheet.getByRole("textbox");
-  await field.fill(folder);
+  const sheet = page.getByRole("dialog", { name: "Add project", exact: true });
+  await expect(
+    sheet.getByRole("radio", { name: "Existing", exact: true }),
+  ).toBeChecked();
+  const folderField = sheet.getByRole("textbox", {
+    name: /Search directories/,
+  });
+  await folderField.fill(folder);
+  await expect.poll(() => release.has("folder")).toBe(true);
+  await expect(sheet.getByText("Loading...", { exact: true })).toBeVisible();
   await expect(
     sheet.getByRole("button", { name: /Open this path/ }),
   ).toBeVisible();
-  await page.keyboard.press("Enter");
-  // Added: the sheet closes on a new session in the project.
+  await expect(
+    sheet.getByRole("button", { name: "Open project", exact: true }),
+  ).toBeEnabled();
+  await folderField.press("Enter");
   await expect(sheet).toBeHidden();
+  expect(calls.add).toBe(1);
+  release.get("folder")?.();
   await expect(page.getByRole("combobox", { name: "Project" })).toHaveText(
     /added/,
   );
-  // A clone of nothing, by its URL: the destination is typed, the folder
-  // the clone makes is the row; it starts, then fails, and Settings says
-  // why.
+
   await page.goto(`${origin}/settings/projects?machine=laptop`);
   await page.getByRole("button", { name: "Add project" }).last().click();
-  await sheet.getByRole("button", { name: /^Clone from GitHub/ }).click();
-  await expect(sheet).toHaveAccessibleName("Add project: github-search");
-  await field.fill("http://127.0.0.1:9/nothing.git");
-  await sheet
-    .getByRole("button", { name: /Clone this repository URL/ })
-    .click();
-  await expect(sheet).toHaveAccessibleName("Add project: github-location");
-  await field.fill(parent);
-  await sheet
-    .getByRole("button", { name: new RegExp(`Parent directory: ${parent}$`) })
-    .first()
-    .click();
+  await expect(folderField).toBeVisible();
+  await folderField.press("ControlOrMeta+2");
+  await expect(
+    sheet.getByRole("radio", { name: "Clone", exact: true }),
+  ).toBeChecked();
+  const repository = sheet.getByRole("textbox", {
+    name: /Search or enter a GitHub repository/,
+  });
+  await repository.fill(remote);
+  const destination = sheet.getByRole("textbox", {
+    name: "Destination directory",
+  });
+  await destination.fill(parent);
+  await expect.poll(() => release.has("repository")).toBe(true);
+  await expect(sheet.getByText("Loading...", { exact: true })).toBeVisible();
+  await expect(
+    sheet.getByRole("button", { name: "Clone project", exact: true }),
+  ).toBeEnabled();
+  await expect(destination).toBeFocused();
+  await destination.press("Enter");
+  await expect.poll(() => release.has("watch")).toBe(true);
+  await expect(destination).toBeDisabled();
+  await expect(
+    sheet.getByText("Cloning project...", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    sheet.getByRole("radio", { name: "Existing", exact: true }),
+  ).toBeDisabled();
+  await page.keyboard.press("Enter");
+  expect(calls.clone).toBe(1);
+  release.get("repository")?.();
+  release.get("watch")?.();
+  const cloneRefusal = sheet.locator(".add-project-error").filter({
+    hasText: /127\.0\.0\.1|Unable to clone/u,
+  });
+  await expect(cloneRefusal).toBeVisible();
+  await expect(repository).toBeEditable();
+  await expect(destination).toBeEditable();
+  await expect(destination).toHaveValue(parent);
+  await destination.press("Escape");
   await expect(sheet).toBeHidden();
   const rows = page.getByRole("list", { name: "Projects" });
   await expect(rows.getByText("Clone failed", { exact: true })).toBeVisible({
     timeout: 60_000,
   });
   await expect(page.getByText(/^nothing: /)).toBeVisible();
-  // The sidebar's "+" on a project starts the next session there, also
-  // when the new-session page is already open.
-  // (It opens in the project laptop's latest session ran in, shop.)
-  await page.goto(`${origin}/new`);
-  await expect(page.getByRole("combobox", { name: "Project" })).toHaveText(
-    /shop/,
-  );
-  await page.getByRole("button", { name: "New session in notes" }).click();
-  await expect(page.getByRole("combobox", { name: "Project" })).toHaveText(
-    /notes/,
-  );
 });

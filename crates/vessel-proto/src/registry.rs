@@ -1,7 +1,8 @@
 //! Independent project/workspace registry contracts (ADR 0082).
 //! No IO or inferred cwd identity. The six metadata calls are protocol 25;
 //! `project.create_directory` is protocol 34 (ADR 0113); the
-//! other values here have no method row and remain unavailable.
+//! retained restore has its own pending protocol. Other values without a
+//! method row remain unavailable.
 //! `workspace.list` and `workspace.get` also carry a served diff stat
 //! (ADR 0120) once that protocol is assigned; until then the fields are absent.
 
@@ -23,10 +24,11 @@ pub use project::{
     ReadProjectMetadata, RenameProject,
 };
 pub use workspace::{
-    ArchiveWorkspace, ArchiveWorkspaces, CreateWorkspace, DiffStatRevision, GetWorkspace,
-    ListWorkspaces, PinWorkspace, RegistryRevision, RenameWorkspace, RestoreWorkspace,
-    WorkspaceBacking, WorkspaceDescriptor, WorkspaceIsolation, WorkspaceLifecycle, WorkspaceList,
-    WorkspacePin, WorkspaceVisibility, WorkspaceVisibilityFilter,
+    ArchiveWorkspace, ArchiveWorkspaces, CreateWorkspace, CreateWorkspaceSession, DiffStatRevision,
+    GetWorkspace, ListWorkspaces, OpenProjectWorkspace, PinWorkspace, RegistryRevision,
+    RenameWorkspace, RestoreWorkspace, WorkspaceBacking, WorkspaceDescriptor, WorkspaceIsolation,
+    WorkspaceLifecycle, WorkspaceList, WorkspacePin, WorkspaceVisibility,
+    WorkspaceVisibilityFilter,
 };
 
 pub use snapshot::{GetRegistry, RegistrySnapshot, WorkspaceMembership, WorkspaceResource};
@@ -41,10 +43,19 @@ use crate::ProtocolVersion;
 /// receipt and UI/CLI effect validated before any call ships, is superseded
 /// for these six alone. Filesystem provisioning, generation, resource start
 /// and exit, archive, restore and deletion, config IO, editor launch and D2
-/// effects stay out: `CreateWorkspace`, `ArchiveWorkspace`, `RestoreWorkspace`
-/// and the config and directory values have no row and stay unavailable.
+/// effects are outside protocol 25.
 /// Assigned in merge order at the node line; it was None while reviewed.
 pub const PROJECT_WORKSPACE_REGISTRY: Option<ProtocolVersion> = Some(ProtocolVersion::new(25));
+
+/// `workspace.open_project` opens a person's directory by exact workspace identity.
+/// Activation follows the producer and both user entry points.
+pub const OPEN_PROJECT_WORKSPACE_PROTOCOL: Option<ProtocolVersion> = Some(ProtocolVersion::new(54));
+
+/// Exact registry-backed chat creation. Activated in protocol order by the merge owner.
+pub const WORKSPACE_SESSION_PROTOCOL: Option<ProtocolVersion> = Some(ProtocolVersion::new(55));
+
+/// `workspace.restore` reactivates an exact archived managed checkout in place.
+pub const WORKSPACE_RESTORE_PROTOCOL: Option<ProtocolVersion> = Some(ProtocolVersion::new(51));
 
 /// `project.create_directory` (ADR 0113): one new empty folder made a
 /// project, as Paseo's New directory; from the same protocol the node
@@ -57,6 +68,27 @@ pub const PROJECT_DIRECTORY_PROTOCOL: Option<ProtocolVersion> = Some(ProtocolVer
 mod tests {
     use super::*;
     use crate::{Method, Request as _, WorkspaceId};
+
+    #[test]
+    fn exact_directory_registration_requires_the_open_project_protocol() {
+        let mut request = crate::workspace::AddProject {
+            path: "/fixture/child".into(),
+            name: None,
+            exact_node: None,
+        };
+        let ordinary = request.clone().into_call();
+        assert_eq!(ordinary.required_protocol(), Method::AddProject.since());
+        request.exact_node = Some(crate::NodeId::random());
+        assert_eq!(
+            request.into_call().required_protocol(),
+            OPEN_PROJECT_WORKSPACE_PROTOCOL
+        );
+    }
+
+    #[test]
+    fn workspace_restore_keeps_its_assigned_protocol() {
+        assert_eq!(WORKSPACE_RESTORE_PROTOCOL, Some(ProtocolVersion::new(51)));
+    }
     #[test]
     fn registry_methods_share_one_feature_gate_and_preserve_typed_response_targets() {
         let requests = [

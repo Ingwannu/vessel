@@ -1,8 +1,9 @@
-//! Staged private stream guard for W12's resident follow wiring (A10 analogy).
-//! The consumer removes the parent's literal cfg(test), retaining this one
-//! original-client guard. No legacy follow UI or raw-client escape is added.
+//! The selected session stream keeps its original client through subscription
+//! and catch-up, so a reconnect cannot receive the previous admission's intent.
 use super::{RequestFailure, SelectedConnection, Validity};
-use vessel_app_view::connection::{ConnectionContext, Refusal};
+#[cfg(test)]
+use vessel_app_view::connection::ConnectionContext;
+use vessel_app_view::connection::Refusal;
 use vessel_client::{SessionStream, StreamError};
 use vessel_proto::{EventRecord, EventSeq, SessionId, SessionInfo};
 
@@ -40,6 +41,7 @@ impl SelectedConnection {
     }
 }
 impl SelectedFollow {
+    #[cfg(test)]
     pub(crate) fn context(&self) -> &ConnectionContext {
         &self.selected.lease.context
     }
@@ -60,4 +62,5 @@ impl SelectedFollow {
     }
 }
 
+#[cfg(test)]
 mod tests;

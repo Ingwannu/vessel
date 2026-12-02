@@ -1,10 +1,11 @@
 //! Usage choices reuse field-wise fallback; sidebar visibility has one separate owner.
 use crate::usage::{DisplayAs, Pin, PinSelection};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use vessel_proto::{
     NodeId,
     limits::LimitKey,
-    usage_reports::{SavedUsageSource, UsageSourceId},
+    usage_reports::{MAX_USAGE_REPORTS, SavedUsageSource, UsageReportId, UsageSourceId},
 };
 /// A host is persisted by handshake identity, never by a mutable human label.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -16,9 +17,30 @@ pub struct UsagePreferences {
     pub host: Option<NodeId>,
     /// None follows source defaults; an explicit empty list pins nothing.
     pub pins: PinSelection<UsageSourceId, LimitKey>,
+    /// Explicitly arranged cards precede the remaining host reports.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub card_order: Vec<UsageReportId>,
+    /// Local visibility choices cannot override node-side availability.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub card_visibility: BTreeMap<UsageReportId, bool>,
 }
 
-#[derive(Debug, Default, Deserialize)]
+impl UsagePreferences {
+    pub(super) fn set_card_visibility(&mut self, id: &UsageReportId, visible: bool) {
+        if self.card_visibility.len() < MAX_USAGE_REPORTS || self.card_visibility.contains_key(id) {
+            let _previous = self.card_visibility.insert(id.clone(), visible);
+        }
+    }
+
+    pub(super) fn move_card_first(&mut self, id: &UsageReportId) {
+        if self.card_order.len() < MAX_USAGE_REPORTS || self.card_order.contains(id) {
+            self.card_order.retain(|old| old != id);
+            self.card_order.insert(0, id.clone());
+        }
+    }
+}
+
+#[derive(Default, Deserialize)]
 #[serde(default)]
 struct RawUsagePreferences {
     #[serde(alias = "displayAs", deserialize_with = "super::lenient")]
@@ -28,6 +50,24 @@ struct RawUsagePreferences {
     pins: StoredPins,
     #[serde(deserialize_with = "super::lenient")]
     pinned: Vec<Pin<UsageSourceId, LimitKey>>,
+    #[serde(alias = "cardOrder", deserialize_with = "super::lenient")]
+    card_order: Vec<super::Maybe<UsageReportId>>,
+    #[serde(alias = "cardVisibility", deserialize_with = "read_card_visibility")]
+    card_visibility: Option<BTreeMap<UsageReportId, bool>>,
+    #[serde(alias = "cardsOff", deserialize_with = "super::lenient")]
+    cards_off: Vec<super::Maybe<UsageReportId>>,
+}
+fn read_card_visibility<'de, D: serde::Deserializer<'de>>(
+    decoder: D,
+) -> Result<Option<BTreeMap<UsageReportId, bool>>, D::Error> {
+    let entries: Option<BTreeMap<String, super::Maybe<bool>>> = super::lenient(decoder)?;
+    Ok(entries.map(|entries| {
+        entries
+            .into_iter()
+            .filter_map(|(id, show)| Some((id.parse().ok()?, show.known()?)))
+            .take(MAX_USAGE_REPORTS)
+            .collect()
+    }))
 }
 #[derive(Debug, Default)]
 enum StoredPins {
@@ -56,10 +96,29 @@ impl From<RawUsagePreferences> for UsagePreferences {
             };
             saved.and_then(|saved| saved.id().ok()).unwrap_or(source)
         });
+        let card_order = raw
+            .card_order
+            .into_iter()
+            .filter_map(super::Maybe::known)
+            .take(MAX_USAGE_REPORTS)
+            .collect();
+        let card_visibility = raw.card_visibility.unwrap_or_else(|| {
+            raw.cards_off
+                .into_iter()
+                .filter_map(super::Maybe::known)
+                .take(MAX_USAGE_REPORTS)
+                .map(|id| (id, false))
+                .collect()
+        });
         Self {
             display: raw.display,
             host: raw.host,
             pins,
+            card_order,
+            card_visibility: card_visibility
+                .into_iter()
+                .take(MAX_USAGE_REPORTS)
+                .collect(),
         }
     }
 }
@@ -67,6 +126,18 @@ impl From<RawUsagePreferences> for UsagePreferences {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn card_visibility_overrides_legacy_keys_without_losing_valid_siblings() {
+        let prefs: UsagePreferences = serde_json::from_value(serde_json::json!({
+            "cardVisibility": {"alpha:fixture": true, "invalid key": false, "beta:fixture": "future"},
+            "cardsOff": ["alpha:fixture", "gamma:fixture"]
+        })).unwrap();
+        assert_eq!(
+            prefs.card_visibility,
+            BTreeMap::from([("alpha:fixture".parse().unwrap(), true)])
+        );
+    }
+
     #[test]
     fn malformed_fields_fall_back_independently_and_host_survives_round_trip() {
         let host = NodeId::random();

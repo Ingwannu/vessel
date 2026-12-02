@@ -3,6 +3,8 @@ import "./schedules.css";
 import { useEffect, useMemo, useState } from "react";
 
 import { useCrumbs, useFleet, useFleetState } from "../../context";
+import { useNow } from "../../data/clock";
+import { sessionDirectory } from "../../data/fleet-sessions";
 import { machineState } from "../../data/machines";
 import { machineMeant, nodeLabel } from "../../data/nodes";
 import { aggregate, visibleRows } from "../../data/schedules/aggregate";
@@ -28,7 +30,6 @@ import {
   Segmented,
   Spinner,
 } from "../../ui/kit";
-import { toast } from "../../ui/toasts";
 import type { NodeKey } from "../../wire/bridge";
 import { DeleteSchedule } from "./delete-schedule";
 import { ScheduleDetail } from "./schedule-detail";
@@ -50,8 +51,9 @@ export function Schedules() {
   const fleet = useFleet();
   const [schedules] = useState(() => new MachineSchedules(fleet.bridge));
   const reads = useStore(schedules.store, (state) => state);
-  const connections = useFleetState((state) => state.statuses);
-  const selected = useFleetState((state) => state.selected);
+  const fleetState = useFleetState((state) => state);
+  const { statuses: connections, selected } = fleetState;
+  const now = useNow();
   const [sheet, setSheet] = useState<OpenSheet | null>(null);
   const [status, setStatus] = useState<ScheduleBucket>("active");
   const [chosenHost, setHost] = useState<NodeKey | null>(null);
@@ -82,12 +84,8 @@ export function Schedules() {
   const view = useMemo(() => aggregate(reads), [reads]);
 
   const run = (row: ScheduleRow, action: ScheduleAction) => {
-    void schedules
-      .act(row.node, row.info.id, action)
-      .catch((error: unknown) => {
-        const detail = error instanceof Error ? error.message : String(error);
-        toast(`Could not ${action} schedule: ${detail}`, "error");
-      });
+    // The controller drops this row's optimistic state and rereads the host.
+    void schedules.act(row, action).catch(() => undefined);
   };
   const onAction = (row: ScheduleRow, action: ScheduleAction) => {
     if (action === "delete") {
@@ -130,6 +128,7 @@ export function Schedules() {
           <ScheduleForm
             initialNode={sheet.row.node}
             edit={sheet.row.info}
+            canSave={() => schedules.rowAvailable(sheet.row)}
             close={closeSheet}
             saved={saved}
           />
@@ -176,7 +175,11 @@ export function Schedules() {
     );
   }
 
-  const rows = visibleRows(view.rows, host, status);
+  const rows = visibleRows(view.rows, host, status, now, (node) =>
+    reads.machines.get(node)?.connection === connections[node]
+      ? sessionDirectory(fleetState, node)
+      : undefined,
+  );
   const activeEmpty = view.rows.length === 0 || status === "active";
   const createNode = machineMeant(book, [host, selected], (node) =>
     supportsSchedules(connections[node]),
@@ -267,10 +270,14 @@ export function Schedules() {
             </EmptyState>
           ) : (
             <RowList label="Schedules">
-              {rows.map((row) => (
+              {rows.map(({ row, state, sessions }) => (
                 <ScheduleListRow
                   key={rowKey(row)}
                   row={row}
+                  schedules={schedules}
+                  state={state}
+                  sessions={sessions}
+                  now={now}
                   machine={book.length > 1 ? machineName(row.node) : null}
                   act={(action) => {
                     onAction(row, action);

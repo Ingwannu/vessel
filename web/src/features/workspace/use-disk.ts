@@ -11,8 +11,8 @@
 // - Constraint: the node's observation is a finite call that answers when
 //   the file differs from `after`, at its 30 s heartbeat, or at once (a
 //   forwarded call); the page must not ask back to back, and its own save
-//   comes back as an answer too. The bridge has no cancel: a call the page
-//   no longer wants runs on at the node until it answers.
+//   comes back as an answer too. The bridge cancels an unwanted observation
+//   by its exact socket call id.
 // - Choice: the rule is `data/workspace/watch.ts` (the native panel's).
 //   The watch starts once the file's first read has landed, so the first
 //   answer is always judged against what is shown (an answer before it
@@ -21,16 +21,15 @@
 //   before an answer is judged, so the page's own write is never a change
 //   (Paseo reports nothing while it writes). The node's `unavailable` (its
 //   observers all busy) is asked again after the quiet time; any other
-//   failure (an older node, a refusal, the socket gone) ends the watch and
-//   the page behaves as it did before.
+//   failure ends the current watch. A reconnect starts with a fresh
+//   snapshot, compared with the version the pane still shows.
 // - Cost: one node observer and one wait share of the page's origin per
-//   shown file. Leaving the file ignores its call, which holds both until
-//   the node's heartbeat; flipping through many files within 30 s turns the
-//   origin's other waiting reads into paced polls for that while.
+//   shown file. Hiding the pane drops the pending wait; revealing it
+//   starts with a fresh snapshot compared to the retained document.
 
 import { useCallback, useEffect, useState } from "react";
 
-import { useFleet } from "../../context";
+import { useFleet, useFleetState } from "../../context";
 import { observeFile } from "../../data/workspace/files";
 import { halted, quiet } from "../../data/workspace/pace";
 import { nodeError } from "../../data/workspace/root";
@@ -67,7 +66,7 @@ export interface DiskWatch {
 
 /** Follow `path` on disk while it is shown, from the moment `read` (the
  * file's first read landed) holds. `shown` gives the hash of what the
- * page shows (null: a file over 8 MiB); `writing` the page's save in
+ * page shows (null when an older node omitted it); `writing` the page's save in
  * flight. Both must keep one identity. */
 export function useDisk(
   node: NodeKey,
@@ -79,6 +78,10 @@ export function useDisk(
   writing: () => Promise<unknown> | null,
 ): DiskWatch {
   const fleet = useFleet();
+  const connected = useFleetState(
+    (state) =>
+      state.link.kind === "open" && state.statuses[node]?.state === "connected",
+  );
   const [disk, setDisk] = useState<Disk>("same");
   // Kept by the first read: a later reload or a failed read does not stop
   // the watch (a deleted file must be seen coming back).
@@ -90,7 +93,7 @@ export function useDisk(
   }, [read, firstRead]);
 
   useEffect(() => {
-    if (!active) {
+    if (!active || !connected) {
       return undefined;
     }
     const controller = new AbortController();
@@ -99,7 +102,14 @@ export function useDisk(
       let after: ObservedFile | null = null;
       while (!halted(signal)) {
         const asked = performance.now();
-        const observed = await observeFile(fleet, node, root, path, after);
+        const observed = await observeFile(
+          fleet,
+          node,
+          root,
+          path,
+          after,
+          signal,
+        );
         if (halted(signal)) {
           return;
         }
@@ -131,7 +141,7 @@ export function useDisk(
     return () => {
       controller.abort();
     };
-  }, [active, fleet, node, root, path, firstRead, shown, writing]);
+  }, [active, connected, fleet, node, root, path, firstRead, shown, writing]);
 
   const settled = useCallback(() => {
     setDisk("same");

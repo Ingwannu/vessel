@@ -26,6 +26,13 @@ pub enum FileManager {
 pub struct AddFlowWords {
     pub choose_machine: &'static str,
     pub add_project: &'static str,
+    /// Tabs for an existing directory, repository clone and new folder.
+    pub existing_tab: &'static str,
+    pub clone_tab: &'static str,
+    pub new_folder_tab: &'static str,
+    /// Primary actions of the Existing and Clone tabs.
+    pub open_project: &'static str,
+    pub clone_project: &'static str,
     pub search_for_directory: &'static str,
     pub browse: &'static str,
     pub clone_from_github: &'static str,
@@ -91,6 +98,11 @@ pub struct AddFlowWords {
 pub const EN: AddFlowWords = AddFlowWords {
     choose_machine: "Choose machine",
     add_project: "Add project",
+    existing_tab: "Existing",
+    clone_tab: "Clone",
+    new_folder_tab: "New folder",
+    open_project: "Open project",
+    clone_project: "Clone project",
     search_for_directory: "Search for directory",
     browse: "Browse",
     clone_from_github: "Clone from GitHub",
@@ -149,6 +161,11 @@ pub const EN: AddFlowWords = AddFlowWords {
 pub const KO: AddFlowWords = AddFlowWords {
     choose_machine: "머신 선택",
     add_project: "프로젝트 추가",
+    existing_tab: "기존",
+    clone_tab: "복제",
+    new_folder_tab: "새 폴더",
+    open_project: "프로젝트 열기",
+    clone_project: "프로젝트 복제",
     search_for_directory: "디렉터리 검색",
     browse: "찾아보기",
     clone_from_github: "GitHub에서 복제",
@@ -341,12 +358,11 @@ impl AddFlowWords {
     #[must_use]
     pub const fn progress(&self, page: PageId) -> &'static str {
         match page {
-            PageId::GithubLocation => self.cloning,
+            PageId::GithubLocation | PageId::GithubSearch => self.cloning,
             PageId::NewDirectoryName => self.creating,
             PageId::Host
             | PageId::Method
             | PageId::DirectorySearch
-            | PageId::GithubSearch
             | PageId::NewDirectoryParent => self.adding,
         }
     }

@@ -1,4 +1,4 @@
-//! Standalone canonical display and private correlation values; no event/RPC attachment.
+//! Canonical display and private correlation values and direct-start receipts.
 //! Provider parsing, execution, authority and session ownership stay outside proto.
 pub mod admission;
 mod detail;
@@ -18,8 +18,12 @@ pub use identity::*;
 pub use measure::{DetailCount, DetailIndex, DetailOffset, ToolByteCount, ToolExitCode};
 pub use notice::{NoticeCheckpoint, NoticeKey, NoticeRequest};
 
-/// The single timeline feature remains unassigned; these values activate no peer behavior.
+/// The wider timeline values remain unassigned.
 pub const TIMELINE_PARITY: Option<crate::ProtocolVersion> = None;
+
+/// Keyed direct prompt submission and its exact read-only receipt observation.
+pub const PROMPT_RECEIPT_PROTOCOL: Option<crate::ProtocolVersion> =
+    Some(crate::ProtocolVersion::new(56));
 
 // Standalone values only: no request-field, event or method attachment.
 pub use permission::{

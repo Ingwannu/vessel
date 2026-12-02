@@ -3,7 +3,8 @@
 
 use vessel_app_kit::assets::Glyph;
 use vessel_app_kit::ui::SharedString;
-use vessel_app_view::palette::{PaletteGroup, PaletteTarget};
+use vessel_app_view::localization::{Palette, Translator};
+use vessel_app_view::palette::{PaletteGroup, PaletteTarget, WorkspaceAction};
 use vessel_app_view::prefs::Theme;
 use vessel_app_view::settings::Section;
 use vessel_app_view::shortcuts::Action;
@@ -11,6 +12,43 @@ use vessel_app_view::shortcuts::Action;
 use super::{Entry, Target};
 use crate::areas::settings;
 use crate::shell::Shell;
+
+/// Localized target captions remain stable while the list ranks a query.
+#[derive(Default)]
+pub(super) struct Captions {
+    pub(super) sections: Vec<(Section, String)>,
+    pub(super) themes: Vec<(Theme, String)>,
+}
+
+impl Captions {
+    pub(super) fn new(catalog: &'static Translator) -> Self {
+        let words = catalog.palette();
+        let sections = Section::ALL
+            .into_iter()
+            .filter(|section| settings::drawn(*section))
+            .map(|section| {
+                let name = section.title(catalog);
+                (
+                    section,
+                    words
+                        .settings_target(name)
+                        .unwrap_or_else(|_| name.to_owned()),
+                )
+            })
+            .collect();
+        let themes = Theme::ALL
+            .into_iter()
+            .map(|theme| {
+                let name = theme.label(catalog);
+                (
+                    theme,
+                    words.theme_target(name).unwrap_or_else(|_| name.to_owned()),
+                )
+            })
+            .collect();
+        Self { sections, themes }
+    }
+}
 
 /// The listed entries' ids, top to bottom.
 pub(super) fn ids<'a>(groups: &[(PaletteGroup, Vec<&'a Entry>)]) -> Vec<&'a str> {
@@ -46,6 +84,9 @@ pub(super) const fn glyph_of(target: &Target) -> Glyph {
     match target {
         PaletteTarget::NewSession(_) => Glyph::CommandPlus,
         PaletteTarget::AddMachine | PaletteTarget::Machine(_) => Glyph::Machine,
+        PaletteTarget::WorkspaceActions(_) => Glyph::More,
+        PaletteTarget::WorkspaceAction(_, WorkspaceAction::CopyPath) => Glyph::Copy,
+        PaletteTarget::WorkspaceAction(_, WorkspaceAction::Scripts) => Glyph::Play,
         PaletteTarget::Board => Glyph::Board,
         PaletteTarget::Schedules => Glyph::CommandSchedules,
         PaletteTarget::Settings(Section::General) => Glyph::CommandSettings,
@@ -75,11 +116,7 @@ pub(super) const fn glyph_of(target: &Target) -> Glyph {
 /// A group's heading: the palette's word for it, or for a plugin's
 /// section the plugin's id (Paseo's `sectionTitle: plugin.id`), read from
 /// its entries.
-pub(super) fn heading(
-    group: PaletteGroup,
-    entries: &[&Entry],
-    words: &vessel_app_view::PaletteWords,
-) -> SharedString {
+pub(super) fn heading(group: PaletteGroup, entries: &[&Entry], words: Palette<'_>) -> SharedString {
     match group {
         PaletteGroup::Plugin(_) => entries
             .first()
@@ -95,7 +132,7 @@ pub(super) fn heading(
         | PaletteGroup::GoTo
         | PaletteGroup::Machines
         | PaletteGroup::Sessions
-        | PaletteGroup::Theme => SharedString::from(words.group(group)),
+        | PaletteGroup::Theme => SharedString::from(words.group_label(group).unwrap_or_default()),
     }
 }
 
@@ -138,6 +175,8 @@ const fn action_of(target: &Target) -> Option<Action> {
         PaletteTarget::AddMachine
         | PaletteTarget::Schedules
         | PaletteTarget::Machine(_)
+        | PaletteTarget::WorkspaceActions(_)
+        | PaletteTarget::WorkspaceAction(_, _)
         | PaletteTarget::Session { .. }
         | PaletteTarget::Theme(_)
         | PaletteTarget::Plugin { .. } => None,

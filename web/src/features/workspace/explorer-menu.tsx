@@ -77,7 +77,11 @@ export function EntryMenu({
   );
 }
 
-const ROOT: ExplorerTarget = { path: "", name: "", kind: "dir" };
+export const EXPLORER_ROOT: ExplorerTarget = {
+  path: "",
+  name: "",
+  kind: "dir",
+};
 
 /** The tree's empty space below its rows: New file and New folder at the
  * root. */
@@ -87,7 +91,7 @@ export function SpaceMenu({ actions }: { actions: ExplorerActions }) {
   if (rows.length === 0) return space;
   return (
     <ContextMenu trigger={space}>
-      <Rows rows={rows} target={ROOT} actions={actions} />
+      <Rows rows={rows} target={EXPLORER_ROOT} actions={actions} />
     </ContextMenu>
   );
 }

@@ -40,6 +40,7 @@ mod render;
 mod search;
 mod secret;
 mod selector;
+mod session_modes;
 mod terminals;
 mod transfer;
 mod ui;
@@ -125,7 +126,7 @@ async fn cli() -> ExitCode {
         | Command::Agents { .. }
         | Command::Fleet { .. }
         | Command::Models
-        | Command::Sessions
+        | Command::Sessions { .. }
         | Command::Run(_)
         | Command::Attach { .. }
         | Command::Send(_)
@@ -135,6 +136,7 @@ async fn cli() -> ExitCode {
         | Command::Kill { .. }
         | Command::Session { .. }
         | Command::Project { .. }
+        | Command::Workspace { .. }
         | Command::Worktree { .. }
         | Command::Pr { .. }
         | Command::Shell(_)

@@ -4,12 +4,16 @@
 //! `adding`'s, a new empty one `directory`'s (ADR 0113); what a project's
 //! file would run, and its approval, is `commands`'.
 
-mod adding;
+pub(super) mod adding;
 pub(super) mod admission;
 mod commands;
 mod directory;
+mod reconcile;
+
+pub(super) use directory::expand_home;
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::watch;
@@ -70,7 +74,7 @@ impl Workspaces {
     }
 
     /// Every project (oldest first), and the git the node found.
-    pub(crate) async fn list_projects(&self) -> ProjectList {
+    pub(crate) async fn list_projects(self: &Arc<Self>) -> ProjectList {
         let mut projects: Vec<ProjectInfo> = self
             .state()
             .projects
@@ -80,7 +84,16 @@ impl Workspaces {
         projects.sort_by(|a, b| (a.created_at, a.id).cmp(&(b.created_at, b.id)));
         let more = projects.len() > MAX_PROJECTS;
         projects.truncate(MAX_PROJECTS);
-        let projects = mark_missing(projects).await;
+        let mut projects = mark_missing(projects).await;
+        for project in &mut projects {
+            match self.reconcile_project_git(project).await {
+                Ok(Some(current)) => *project = current,
+                Ok(None) => {}
+                Err(error) => {
+                    tracing::debug!(%error, project = %project.id, "could not refresh project Git classification");
+                }
+            }
+        }
         ProjectList {
             git: self.support,
             projects,
@@ -142,7 +155,21 @@ impl Workspaces {
         self.state()
             .projects
             .values()
-            .find(|entry| entry.info.root == root)
+            .find(|entry| entry.info.root == root && entry.info.directory_identity.is_none())
+            .map(|entry| entry.info.clone())
+    }
+
+    pub(super) fn project_at_alias(&self, directory: &Path) -> Option<ProjectInfo> {
+        self.state()
+            .projects
+            .values()
+            .find(|entry| {
+                entry
+                    .info
+                    .directory_identity
+                    .as_deref()
+                    .is_some_and(|alias| super::open_project::same_spelling(directory, alias))
+            })
             .map(|entry| entry.info.clone())
     }
 

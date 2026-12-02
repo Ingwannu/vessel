@@ -90,6 +90,18 @@ impl SessionSelector {
         if let Ok(id) = self.0.parse::<SessionId>() {
             return Ok(client.session(id).await?);
         }
+        self.resolve_prefix(client).await
+    }
+
+    /// Use a typed full ID directly when the caller only needs the identity.
+    pub(crate) async fn resolve_id(&self, client: &NodeClient) -> Result<SessionId, CliError> {
+        if let Ok(id) = self.0.parse::<SessionId>() {
+            return Ok(id);
+        }
+        Ok(self.resolve_prefix(client).await?.id)
+    }
+
+    async fn resolve_prefix(&self, client: &NodeClient) -> Result<SessionInfo, CliError> {
         let mut matching = client
             .sessions()
             .await?

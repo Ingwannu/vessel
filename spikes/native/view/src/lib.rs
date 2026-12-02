@@ -34,6 +34,7 @@ pub mod extras;
 pub mod files;
 pub mod fork;
 pub mod history;
+pub mod host_prompt;
 pub mod hosts;
 pub mod idle_release;
 pub mod labels;
@@ -45,6 +46,7 @@ pub mod matcher;
 pub mod models;
 pub mod notices;
 pub mod offers;
+pub mod onboarding;
 pub mod open_targets;
 mod options;
 pub mod overview;
@@ -55,6 +57,7 @@ pub mod plugins;
 pub mod prefs;
 pub mod presence;
 pub mod requests;
+pub mod restart_recovery;
 pub mod rewind;
 pub mod schedules;
 pub mod search;
@@ -93,9 +96,9 @@ pub use options::{
 pub use text::localization;
 pub use text::{
     BoardWords, ConversationWords, GitFailureText, GitHashText, GitHeaderText, GitLabels,
-    GitStashText, GitSuccessCommits, GitSuccessText, Lang, MachinesText, MarkText, NoticeWords,
-    OpenTargetWords, OptionsText, OverviewText, PaletteWords, SettingsText, ShortcutWords,
-    SidebarWords, Text, ViewerWords, grouped, meter_tokens, short_tokens,
+    GitStashText, GitSuccessCommits, GitSuccessText, Lang, MachinesText, MarkText, OpenTargetWords,
+    OptionsText, OverviewText, ShortcutWords, SidebarWords, Text, ViewerWords, grouped,
+    meter_tokens, short_tokens,
 };
 
 pub mod layout;

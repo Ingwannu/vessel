@@ -42,6 +42,10 @@
   object-fit: cover;
 }
 
+.attachment-preview > .btn {
+  padding: 0;
+}
+
 .attachment-icon {
   display: grid;
   flex: none;

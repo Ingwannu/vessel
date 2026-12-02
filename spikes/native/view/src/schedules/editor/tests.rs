@@ -139,6 +139,14 @@ fn an_older_elapsed_forecast_cannot_settle_a_new_cron_rule() {
     };
     assert_eq!(save.definition.cadence, new_rule);
     assert!(matches!(save.definition.cadence, Cadence::Cron { .. }));
+
+    // A previously accepted forecast cannot authorize an invalid edit.
+    form.draft.cadence.set_expression("0 25 * * *".to_owned());
+    assert!(form.draft.cadence.checked().is_err());
+    assert!(!form.can_save());
+    assert!(form.save_request().is_none());
+    form.invalidate_preview();
+    assert!(form.preview().is_none());
 }
 
 #[test]

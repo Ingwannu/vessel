@@ -3,8 +3,9 @@
 
 use vessel_app_view::workspace::file_panels::DownloadFailure;
 use vessel_app_view::workspace::problem::Problem;
-use vessel_app_view::workspace::save::{SaveFailure, Saved};
+use vessel_app_view::workspace::save::Saved;
 use vessel_proto::forge::RepositoryList;
+use vessel_proto::scripts::{ScriptList, ScriptRunOutcome};
 use vessel_proto::workspace::directory_metadata::{InspectDirectory, InspectedDirectory};
 use vessel_proto::workspace::host_folders::{FolderSuggestions, IconImage};
 use vessel_proto::workspace::panel_files::{
@@ -21,9 +22,12 @@ use vessel_proto::workspace::{
 use vessel_proto::{ProjectId, SessionId, SessionInfo, WorktreeId};
 
 use super::{
-    Ask, Download, FileAsk, GitAsk, GitWrite, ImageBytes, PathChange, ProjectAsk, ReadImage,
-    StartEnded, StartKey, WorktreeAsk,
+    Ask, GitAsk, GitWrite, ImageBytes, PathChange, ProjectAsk, ProjectFlowTicket, ReadImage,
+    ScriptChange, ScriptRead, StartEnded, StartKey,
 };
+
+mod file;
+mod worktrees;
 
 /// What a git write answered.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,14 +53,50 @@ pub enum GitWritten {
 /// What the node answered a workspace ask, with what was asked.
 #[derive(Debug)]
 pub enum Answer {
+    /// Registry navigation or a positively acknowledged lifecycle operation.
+    Directory(super::directory::Answer),
+    /// The shown chat's Background work list or refusal.
+    Background(super::background::Answer),
     /// Correlated backing-entity action result.
     Layout(super::layout::Answer),
     /// The machine's projects.
     Projects(Result<ProjectList, Problem>),
+    /// The result of an exact empty-directory submission.
+    DirectoryCreated {
+        /// Original selected connection.
+        context: vessel_app_view::connection::ConnectionContext,
+        /// The Add project submission that sent it.
+        ticket: vessel_app_view::workspace::file_ticket::FileTicket,
+        /// The registered project or the original refusal.
+        result: Result<ProjectInfo, Problem>,
+    },
+    /// The selected checkout's scripts and runs, or why the list failed.
+    Scripts {
+        /// Correlates this reply with the panel's outstanding read.
+        ask: ScriptRead,
+        /// The node's approved configuration projection and run observations.
+        result: Result<Box<ScriptList>, Problem>,
+    },
+    /// The person-selected operation's node acknowledgement or failure.
+    ScriptChanged {
+        /// Exact mutation that settled.
+        ask: ScriptChange,
+        /// What the node admitted or refused.
+        result: Result<ScriptChangeReceipt, Problem>,
+    },
     /// A project as it is now (a clone's progress, or its end).
     Project(ProjectInfo),
+    /// A clone's progress could no longer be read from its original node.
+    CloneWatchFailed {
+        /// The clone that was being observed.
+        project: ProjectId,
+        /// Why its watcher stopped.
+        problem: Problem,
+    },
     /// Add project's folders for what was typed (ADR 0112).
     Folders {
+        /// The page request that owns these results.
+        ticket: ProjectFlowTicket,
         /// The query asked.
         query: String,
         /// The folders, or why not.
@@ -64,6 +104,8 @@ pub enum Answer {
     },
     /// Add project's GitHub repositories for what was typed (ADR 0088).
     Repositories {
+        /// The page request that owns these results.
+        ticket: ProjectFlowTicket,
         /// The query asked.
         query: String,
         /// The repositories, or why not.
@@ -78,6 +120,8 @@ pub enum Answer {
     },
     /// A project added, cloned or started (or why not).
     Took {
+        /// The Add Project submission, if the call was made from the sheet.
+        ticket: Option<ProjectFlowTicket>,
         /// Which form asked.
         form: Form,
         /// The project.
@@ -248,13 +292,6 @@ pub enum Answer {
         /// The facts, or why not.
         result: Result<InspectedDirectory, Problem>,
     },
-    /// A download ended.
-    Downloaded {
-        /// What was asked.
-        download: Download,
-        /// Kept at its path, or why not.
-        result: Result<(), DownloadFailure>,
-    },
     /// An image's bytes arrived.
     ImageRead {
         /// What was asked.
@@ -289,6 +326,15 @@ pub enum Answer {
     Workspaces(Result<Vec<vessel_proto::registry::ServedWorkspace>, Problem>),
 }
 
+/// The acknowledged result of a script action.
+#[derive(Debug)]
+pub enum ScriptChangeReceipt {
+    /// The node admitted or refused a run.
+    Run(Box<ScriptRunOutcome>),
+    /// The node requested shutdown. A subsequent read observes exit.
+    Stopping,
+}
+
 /// Which form added a project.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Form {
@@ -316,6 +362,8 @@ impl Ask {
 /// The answer an ask gets when it could not be sent at all.
 pub(super) fn refused(ask: Ask, problem: &Problem) -> Answer {
     match ask {
+        Ask::Directory(ask) => Answer::Directory(ask.refused(problem.clone())),
+        Ask::Background(ask) => Answer::Background(ask.refused(problem)),
         Ask::Layout(ask) => Answer::Layout(ask.refused(match problem {
             Problem::Unsent => vessel_app_view::layout::RenameProblem::Busy,
             Problem::Node { code, .. } => vessel_app_view::layout::RenameProblem::Node(*code),
@@ -324,10 +372,18 @@ pub(super) fn refused(ask: Ask, problem: &Problem) -> Answer {
             }
             Problem::Gone(_) => vessel_app_view::layout::RenameProblem::Offline,
         })),
-        Ask::Project(ask) => project_refused(ask, problem),
-        Ask::Worktree(ask) => worktree_refused(ask, problem),
+        Ask::Project(ask) | Ask::ProjectFlow { ask, .. } => project_refused(ask, problem),
+        Ask::Scripts(ask) => Answer::Scripts {
+            ask,
+            result: no(problem),
+        },
+        Ask::ChangeScript(ask) => Answer::ScriptChanged {
+            ask,
+            result: no(problem),
+        },
+        Ask::Worktree(ask) => worktrees::refused(ask, problem),
         Ask::Git(ask) => git_refused(ask, problem),
-        Ask::File(ask) => file_refused(ask, problem),
+        Ask::File(ask) => file::file_refused(ask, problem),
         Ask::Start(start) => Answer::StartEnded {
             key: start.key,
             ended: StartEnded::Failed(problem.clone()),
@@ -344,9 +400,9 @@ pub(super) fn refused(ask: Ask, problem: &Problem) -> Answer {
 fn project_refused(ask: ProjectAsk, problem: &Problem) -> Answer {
     match ask {
         ProjectAsk::List => Answer::Projects(no(problem)),
-        ProjectAsk::Add(_) => took_failed(Form::Folder, problem),
-        ProjectAsk::Clone(_) => took_failed(Form::Clone, problem),
-        ProjectAsk::Init(_) => took_failed(Form::New, problem),
+        ProjectAsk::Add(_, ticket) => took_failed(Form::Folder, Some(ticket), problem),
+        ProjectAsk::Clone(_, ticket) => took_failed(Form::Clone, Some(ticket), problem),
+        ProjectAsk::Init(_) => took_failed(Form::New, None, problem),
         ProjectAsk::Remove(project) => Answer::Forgot {
             project,
             result: no(problem),
@@ -361,11 +417,13 @@ fn project_refused(ask: ProjectAsk, problem: &Problem) -> Answer {
             approved: Some((ask.digest, ask.approved)),
             result: no(problem),
         },
-        ProjectAsk::SuggestFolders(ask) => Answer::Folders {
+        ProjectAsk::SuggestFolders(ask, ticket) => Answer::Folders {
+            ticket,
             query: ask.query.as_str().to_owned(),
             result: no(problem),
         },
-        ProjectAsk::SearchRepositories(ask) => Answer::Repositories {
+        ProjectAsk::SearchRepositories(ask, ticket) => Answer::Repositories {
+            ticket,
             query: ask.query.as_str().to_owned(),
             result: no(problem),
         },
@@ -373,30 +431,11 @@ fn project_refused(ask: ProjectAsk, problem: &Problem) -> Answer {
             project,
             result: no(problem),
         },
-        ProjectAsk::CreateDirectory(_) => took_failed(Form::Directory, problem),
-    }
-}
-
-fn worktree_refused(ask: WorktreeAsk, problem: &Problem) -> Answer {
-    match ask {
-        WorktreeAsk::List(ask) => Answer::Worktrees {
-            project: ask.project,
-            result: no(problem),
-        },
-        WorktreeAsk::Snapshots(project) => Answer::Snapshots {
-            project,
-            result: no(problem),
-        },
-        WorktreeAsk::DropSnapshot(ask) => Answer::Dropped {
-            ask,
-            result: no(problem),
-        },
-        WorktreeAsk::RunSetup(worktree) => Answer::SetupStarted {
-            worktree,
-            result: no(problem),
-        },
-        WorktreeAsk::Remove(ask) => Answer::Removed {
-            ask,
+        ProjectAsk::CreateDirectory {
+            context, ticket, ..
+        } => Answer::DirectoryCreated {
+            context,
+            ticket,
             result: no(problem),
         },
     }
@@ -435,63 +474,14 @@ fn git_refused(ask: GitAsk, problem: &Problem) -> Answer {
     }
 }
 
-fn file_refused(ask: FileAsk, problem: &Problem) -> Answer {
-    match ask {
-        FileAsk::List(ask) => Answer::Listed {
-            ask,
-            result: no(problem),
-        },
-        FileAsk::Read(ask) => Answer::Read {
-            ask,
-            result: no(problem),
-        },
-        FileAsk::Save(save) => Answer::Saved {
-            root: save.root,
-            path: save.path,
-            saved: Saved::Failed(SaveFailure::Call(problem.clone())),
-        },
-        FileAsk::Find(ask) => Answer::Found {
-            ask,
-            result: no(problem),
-        },
-        FileAsk::Grep(ask) => Answer::Grepped {
-            ask,
-            result: no(problem),
-        },
-        FileAsk::Path(change) => Answer::PathChanged {
-            change,
-            result: no(problem),
-        },
-        FileAsk::Observe(ask) => Answer::Observed {
-            ask,
-            result: no(problem),
-        },
-        FileAsk::Duplicate(ask) => Answer::Duplicated {
-            ask,
-            result: no(problem),
-        },
-        FileAsk::Inspect(ask) => Answer::Inspected {
-            ask,
-            result: no(problem),
-        },
-        FileAsk::Download(download) => Answer::Downloaded {
-            download,
-            result: Err(DownloadFailure::Call(problem.clone())),
-        },
-        FileAsk::Image(ask) => Answer::ImageRead {
-            ask,
-            result: Err(DownloadFailure::Call(problem.clone())),
-        },
-    }
-}
-
 /// An error result of any type, for [`refused`].
 pub(super) fn no<T>(problem: &Problem) -> Result<T, Problem> {
     Err(problem.clone())
 }
 
-fn took_failed(form: Form, problem: &Problem) -> Answer {
+fn took_failed(form: Form, ticket: Option<ProjectFlowTicket>, problem: &Problem) -> Answer {
     Answer::Took {
+        ticket,
         form,
         result: no(problem),
     }

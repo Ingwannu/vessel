@@ -1,17 +1,17 @@
 //! Correlation metadata alongside the ONE Changes summary and diff controller.
 //! A stamp is source evidence only; action admission remains with its consumer.
-#[cfg(test)]
-use super::Tab;
-use super::{CodePanel, Summary};
-#[cfg(test)]
+use super::{CodePanel, Summary, Tab};
 use crate::shell::Shell;
 use std::collections::HashMap;
 use vessel_app_link::{DeliveryGuard, workspace::code_source::Request};
 use vessel_app_view::{
     connection::ConnectionContext,
-    workspace::{changes::ScopeKind, file_scope::FileScope, file_ticket::FileTicket},
+    workspace::{file_scope::FileScope, file_ticket::FileTicket},
 };
-use vessel_proto::{SessionId, workspace::RelPath};
+use vessel_proto::{
+    SessionId,
+    workspace::{DiffScope, RelPath},
+};
 
 #[derive(Debug, Clone)]
 pub(super) struct RootReceipt {
@@ -33,7 +33,7 @@ pub(crate) struct ShownChangesContext {
     pub(super) root: RootReceipt,
     pub(super) scope: FileScope,
     pub(super) ticket: FileTicket,
-    pub(super) comparison: ScopeKind,
+    pub(super) comparison: DiffScope,
     pub(super) guard: DeliveryGuard,
 }
 impl ShownChangesContext {
@@ -47,8 +47,8 @@ impl ShownChangesContext {
         self.scope.root()
     }
     #[cfg(test)]
-    pub(crate) const fn comparison(&self) -> ScopeKind {
-        self.comparison
+    pub(crate) const fn comparison(&self) -> &DiffScope {
+        &self.comparison
     }
     fn live(&self) -> bool {
         self.root.current() && self.guard.validate(self.scope.connection()).is_ok()
@@ -120,13 +120,11 @@ impl CodePanel {
         .then_some(diff)
     }
 }
-#[cfg(test)]
 impl Shell {
     /// Original drawn source, available only from the actual legacy Changes host.
     /// A typed Explorer caller must also validate its real `PanelContext`. Logical
     /// Workspace roots remain unavailable until their canonical runtime producer.
-    #[cfg(test)]
-    pub(crate) fn shown_changes_context(&self) -> Option<ShownChangesContext> {
+    pub(super) fn shown_changes_context(&self) -> Option<ShownChangesContext> {
         let panel = &self.areas.workspace.code;
         let shown = panel.source()?;
         let open = self.areas.session.open.as_ref()?;
@@ -190,8 +188,7 @@ impl Shell {
         }
     }
     /// Validate immediately at every callback lookup; counts are never identity.
-    #[cfg(test)]
-    pub(crate) fn shown_changes_is_current(&self, shown: &ShownChangesContext) -> bool {
+    pub(super) fn shown_changes_is_current(&self, shown: &ShownChangesContext) -> bool {
         self.shown_changes_context().is_some_and(|current| {
             current.ticket == shown.ticket
                 && current.scope == shown.scope

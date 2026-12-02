@@ -33,6 +33,7 @@ use crate::waits::{Share, WaitSlot, Waits};
 use crate::workspace::{Occupant, Workspaces};
 
 // The calls of protocols 2 to 8, by area.
+mod change_watches;
 mod connection;
 pub(crate) use connection::Connection;
 mod discovery;
@@ -78,7 +79,9 @@ mod limits;
 mod node_log;
 mod notices;
 mod notifications;
+mod prompt_receipts;
 mod prompts;
+mod provider_history;
 mod push;
 mod schedule_preview;
 mod scheduled;

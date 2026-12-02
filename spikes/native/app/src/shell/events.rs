@@ -13,9 +13,27 @@
 use super::{Context, Event, Fleet, Route, Shell};
 
 impl Shell {
+    /// Apply one actor refresh through the same lifecycle as the full fleet.
+    pub(crate) fn machine_retry_snapshot(
+        &mut self,
+        machine: vessel_app_view::Machine,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let mut fleet = self.fleet.clone();
+        if let Some(slot) = fleet
+            .machines
+            .iter_mut()
+            .find(|known| known.name == machine.name)
+        {
+            *slot = machine;
+            let _changed = self.fleet_read(fleet, cx);
+        }
+    }
+
     pub(super) fn on_event(&mut self, event: Event, cx: &mut Context<'_, Self>) {
         match event {
-            Event::CodeSource(answer) => self.code_source_answer(*answer),
+            Event::PreferenceStore(answer) => self.app_settings_answer(answer),
+            Event::CodeSource(answer) => self.workspace_source_answer(*answer, cx),
             Event::Usage(answer) => self.usage_answer(answer, cx),
             Event::Schedules(answer) => return self.schedules_answer(answer, cx),
             Event::ScheduleForm(answer) => return self.schedule_form_answer(answer, cx),
@@ -24,6 +42,7 @@ impl Shell {
             Event::Creation(answer) => self.creation_answer(answer, cx),
             Event::History(reply) => self.history_answer(reply, cx),
             Event::Labels(answer) => self.labels_answer(answer, cx),
+            Event::WorkspaceTitle(answer) => return self.workspace_title_answer(&answer, cx),
             Event::Devices(answer) => self.devices_answer(answer, cx),
             Event::DeviceRetired(context) => {
                 self.history_retired(&context, cx);
@@ -39,7 +58,7 @@ impl Shell {
                 self.terminal_notices_found(machine, notices, cx);
             }
             Event::TerminalClaims(answer) => self.terminal_notices_claimed(answer, cx),
-            Event::NodeSettings(answer) => self.node_settings_answer(answer),
+            Event::NodeSettings(answer) => self.node_settings_answer(answer, cx),
             Event::TerminalProfiles(answer) => self.terminal_profiles_answer(answer, cx),
             Event::Diagnostics(answer) => self.diagnostics_answer(answer),
             Event::Plugins(answer) => return self.plugins_answer(answer, cx),
@@ -126,7 +145,7 @@ impl Shell {
         crate::areas::shortcuts::book_changed(self);
         self.settle_draft();
         self.retitle();
-        self.workspace_fleet();
+        self.workspace_fleet(cx);
         self.sessions_fleet_changed();
         self.labels_fleet(cx);
         self.refresh_fork_headers();
@@ -136,6 +155,8 @@ impl Shell {
             self.agent_load(false, cx);
         }
         self.session_header_follows_link(cx);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.observe_prompt_on_admission(cx);
         true
     }
 

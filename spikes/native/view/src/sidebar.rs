@@ -6,8 +6,7 @@
 //! [Decision Log] The sidebar's view, as the page has it (milestone 11,
 //! track W; ported in milestone 12, track S)
 //! - Grouping by project (the native default since TRACKER 682, Paseo's;
-//!   `tree`), by machine or by status (Paseo's buckets in the board's
-//!   words: Needs you, Working, Idle, Ended); sorting by
+//!   `tree`), by machine or by the five status buckets; sorting by
 //!   creation (the default) or by last activity; ended sessions listed
 //!   unless the person hides them (Paseo's; the page hid them by default,
 //!   see `prefs::SidebarView::default`). An archived session is never
@@ -24,6 +23,7 @@
 use serde::{Deserialize, Serialize};
 use vessel_proto::SessionId;
 
+use crate::attention::Bucket;
 use crate::board::{Card, Fleet, Machine, Reach};
 use crate::prefs::{Grouping, SessionSort, SidebarView};
 
@@ -40,8 +40,7 @@ pub const SIDEBAR_SESSIONS: usize = 5;
 /// How many of a status group's (agent-orchestrator's section limit).
 pub const SIDEBAR_STATUS_SESSIONS: usize = 10;
 
-/// The mark a session's row leads with, in the order the status groups
-/// are listed.
+/// The legacy process mark used for compatibility with the machine list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SessionMark {
     /// It waits on its owner: a filled dot in the needs-you colour.
@@ -52,11 +51,6 @@ pub enum SessionMark {
     Idle,
     /// It has ended: a faint dash.
     Ended,
-}
-
-impl SessionMark {
-    /// Every mark, in the status groups' order.
-    pub const ALL: [Self; 4] = [Self::NeedsYou, Self::Working, Self::Idle, Self::Ended];
 }
 
 impl Card {
@@ -95,7 +89,7 @@ pub struct SidebarMachine<'a> {
 #[derive(Debug, Clone)]
 pub struct SidebarStatus<'a> {
     /// What they are doing.
-    pub mark: SessionMark,
+    pub bucket: Bucket,
     /// The first of them, each naming its machine.
     pub sessions: Vec<&'a Card>,
     /// How many more there are.
@@ -153,16 +147,19 @@ impl Fleet {
             self.machines.iter().flat_map(|machine| &machine.sessions),
             view,
         );
-        SessionMark::ALL
+        let shown: Vec<_> = shown
             .into_iter()
-            .filter_map(|mark| {
+            .map(|card| (card.bucket(), card))
+            .collect();
+        status::GROUP_ORDER
+            .into_iter()
+            .filter_map(|bucket| {
                 let rows: Vec<&Card> = shown
                     .iter()
-                    .copied()
-                    .filter(|card| card.session_mark() == mark)
+                    .filter_map(|(state, card)| (*state == bucket).then_some(*card))
                     .collect();
                 (!rows.is_empty()).then(|| SidebarStatus {
-                    mark,
+                    bucket,
                     more: rows.len().saturating_sub(limit),
                     sessions: rows.into_iter().take(limit).collect(),
                 })

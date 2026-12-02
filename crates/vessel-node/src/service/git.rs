@@ -31,7 +31,9 @@ impl NodeService {
     /// step B), when it carries one.
     fn known_origin(&self, mut status: GitStatus) -> GitStatus {
         if let Some(origin) = &mut status.origin {
-            origin.kind = self.forges.kind_of(&origin.host);
+            origin.kind = self
+                .forges
+                .kind_of(origin.web_host.as_ref().unwrap_or(&origin.host));
         }
         status
     }

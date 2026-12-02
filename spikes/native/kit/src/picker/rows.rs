@@ -224,9 +224,10 @@ pub(super) fn title_row<V: 'static>(
 
 /// A row's words: its label, its detail on the same line, its note under
 /// them.
-fn row_words(row: &ComboRow, tokens: &Tokens) -> Div {
+fn row_words(index: usize, row: &ComboRow, tokens: &Tokens) -> Div {
     let neutral = tokens.neutral;
     let label = div()
+        .debug_selector(move || format!("combobox-option-label-{index}"))
         .flex_shrink_0()
         .max_w_full()
         .truncate()
@@ -237,7 +238,7 @@ fn row_words(row: &ComboRow, tokens: &Tokens) -> Div {
         .min_w_0()
         .overflow_hidden()
         .flex()
-        .flex_row()
+        .map(|words| row.direction.row(words))
         .items_baseline()
         .gap(px(8.0))
         .child(label);
@@ -254,6 +255,7 @@ fn row_words(row: &ComboRow, tokens: &Tokens) -> Div {
                     .type_(Type::Meta)
                     .text_color(neutral.foreground_muted)
                     .whitespace_normal()
+                    .map(|note| row.direction.align(note))
                     .child(note.clone()),
             );
     }
@@ -374,7 +376,7 @@ pub(super) fn combo_row<V: 'static>(
     // Disabled text follows Paseo's opacity, but official artwork must
     // retain its owner's approved colours instead of being faded with it.
     let fade_text = row.disabled && matches!(row.leading, Some(Leading::AgentMark(Some(_))));
-    let words = row_words(row, tokens).when(fade_text, |words| words.opacity(0.55));
+    let words = row_words(index, row, tokens).when(fade_text, |words| words.opacity(0.55));
     let mut element = div()
         .id(ElementId::NamedInteger(
             "combobox-row".into(),
@@ -383,7 +385,7 @@ pub(super) fn combo_row<V: 'static>(
         .debug_selector(move || format!("combobox-row-{index}"))
         .map(|element| named(element, row))
         .flex()
-        .flex_row()
+        .map(|element| row.direction.row(element))
         .items_center()
         .gap(px(8.0))
         .flex_shrink_0()

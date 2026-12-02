@@ -21,6 +21,8 @@ pub(crate) enum Route {
     Archive,
     /// One session's conversation.
     Session,
+    /// Independently registered workspace, including one without sessions.
+    Workspace,
     /// Adding a machine by pairing.
     Pair,
     /// Scheduled work across the connected fleet.
@@ -45,15 +47,15 @@ impl Route {
         words: &'static vessel_app_view::localization::Translator,
     ) -> &'static str {
         match self {
-            Self::Draft => t.new_session,
-            Self::Board => t.board,
-            Self::Sessions => t.lang.sidebar().sessions,
-            Self::Archive => t.archive,
+            Self::Draft => words.shell_nav().new_session(),
+            Self::Board => words.shell_nav().board(),
+            Self::Sessions => words.sidebar().history(),
+            Self::Archive => words.shell_nav().archive(),
             // A plugin screen names itself in its own header.
-            Self::Session | Self::Plugin => t.app,
-            Self::Pair => t.add_machine,
+            Self::Session | Self::Workspace | Self::Plugin => t.app,
+            Self::Pair => words.settings_frame().add_machine(),
             Self::Schedules => words.sidebar().schedules(),
-            Self::Settings => t.lang.settings().settings,
+            Self::Settings => words.settings_frame().title(),
         }
     }
 }
@@ -71,6 +73,7 @@ pub(crate) fn render(
         // The archive is a dialog over the board.
         Route::Board | Route::Archive => areas::board::render(shell, tokens, window, cx),
         Route::Sessions => areas::sessions::render(shell, tokens, window, cx),
+        Route::Workspace => areas::workspace::render_directory_entry(shell, tokens, cx),
         Route::Session => areas::session::render(shell, tokens, window, cx).into_any_element(),
         Route::Pair => areas::pair::render(shell, tokens, window, cx).into_any_element(),
         Route::Schedules => areas::schedules::render(shell, tokens, window, cx),
@@ -108,6 +111,7 @@ pub(crate) fn sidebar_inner(
         | Route::Archive
         | Route::Session
         | Route::Pair
+        | Route::Workspace
         | Route::Plugin => {
             areas::sidebar::render(shell, tokens, false, window, cx).into_any_element()
         }
@@ -129,6 +133,30 @@ pub(crate) fn arrive(
         Route::Archive => areas::archive::arrive(shell, window, cx),
         Route::Sessions => areas::sessions::arrive(shell, window, cx),
         Route::Schedules => areas::schedules::arrive(shell, cx),
-        Route::Board | Route::Session | Route::Settings | Route::Plugin => {}
+        Route::Board | Route::Session | Route::Settings | Route::Workspace | Route::Plugin => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Route;
+    use vessel_app_view::Lang;
+    use vessel_app_view::localization::{Locale, Translator};
+
+    #[test]
+    fn shell_navigation_uses_the_active_catalog_with_legacy_english_text() {
+        let legacy = Lang::En.text();
+        for (tag, expected) in [
+            ("en", ["New session", "Board", "Sessions", "Archive"]),
+            ("ko", ["새 세션", "보드", "세션", "아카이브"]),
+            ("es", ["Nueva sesión", "Tablero", "Sesiones", "Archivo"]),
+            (
+                "fr",
+                ["Nouvelle session", "Tableau", "Sessions", "Archives"],
+            ),
+        ] {
+            let words = Translator::get(Locale::from_tag(tag).unwrap()).unwrap();
+            assert_eq!(Route::NAV.map(|route| route.label(legacy, words)), expected);
+        }
     }
 }

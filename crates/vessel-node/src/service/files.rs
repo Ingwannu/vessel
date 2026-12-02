@@ -1,6 +1,8 @@
 //! Protocol 10's file calls (track B, ADR 0027): routing only; the work is
 //! `crate::workspace`'s.
 
+use std::sync::Arc;
+
 use vessel_proto::workspace::{
     CreateDir, DeletePath, DirListing, FileRead, FileVersion, FindFiles, FoundFiles, GrepResult,
     ListDir, ReadFile, RenamePath, SearchFiles, WriteFile,
@@ -27,13 +29,16 @@ impl NodeService {
     /// `file.read`.
     pub(crate) async fn read_file(
         &self,
-        _: &Connection,
+        connection: &Connection,
         request: ReadFile,
     ) -> Result<FileRead, WireError> {
-        self.workspaces
-            .read_file(request.root, &request.path, request.offset, request.limit)
+        let workspaces = Arc::clone(&self.workspaces);
+        let cancel = connection.outbound.closing_token().child_token();
+        // The worker keeps its permit, including when this RPC is dropped or
+        // times out. A running scan stops at its next block boundary.
+        let _cancel_on_drop = cancel.clone().drop_guard();
+        self.run_file_work(async move { workspaces.read_file(request, &cancel).await })
             .await
-            .map_err(|error| wire(&error))
     }
 
     /// `file.write`.

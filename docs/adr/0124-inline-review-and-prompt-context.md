@@ -58,6 +58,10 @@ page's drafts).
    `keep/drafts_doc.rs`), one record per key, bounded (200 comments per key, 64 keys). Key: machine, workspace root, mode, base, whitespace (Paseo's parts, the
    workspace named by Vessel's root). Not on the node: Paseo shares nothing between clients either, and a
    node store would add a schema and a write path for unsent text.
+   When the native Changes panel returns to a comparison, a current, guarded summary starts reading
+   the changed files that have saved comments for that review key. It reads ahead one file at a time
+   so feedback on rows outside the viewport can recover without competing with interactive diff reads.
+   A different checkout or comparison uses its own draft key.
 3. Sending (F-E49, F-E84): a normal prompt (`conversation::PromptSession`) with the words "Please
    address this code review." and the review block; recipients are the workspace's sessions that take prompts; delivery
    steer when the setting says steer and the agent can, otherwise interrupt (Paseo's); partial clear by

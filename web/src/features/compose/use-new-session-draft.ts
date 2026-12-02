@@ -1,41 +1,47 @@
-// The standalone page owns the bridge's saved blank draft. A workspace
-// draft has its own lifetime so it cannot replace that text or vice versa.
+import { useEffect, useMemo } from "react";
 
-import { useState } from "react";
-
+import { useFleet } from "../../context";
+import {
+  type ComposerDraft,
+  type ComposerDraftKey,
+  composerDraft,
+} from "../../data/composer-draft";
+import { launcherTrayKey } from "../../data/draft-session";
+import { useStore } from "../../data/store";
+import { trayOf } from "../../data/trays";
+import { Tray } from "../../data/tray";
 import type { SessionId, SessionPlace } from "../../wire/proto";
-import { useDraft, type DraftState } from "./use-draft";
+import { type DraftState, useDraft } from "./use-draft";
 
 export interface WorkspaceDraft {
   place: SessionPlace | null;
   folder: string | null;
-  tray: string;
-  done: (id: SessionId) => void;
+  key: ComposerDraftKey | null;
+  done: (id: SessionId, transferred: boolean) => void;
   onDirtyChange: (dirty: boolean) => void;
 }
 
-type NewSessionDraft = Pick<DraftState, "text" | "setText" | "clear"> & {
-  note: DraftState["note"] | undefined;
-};
-
-export function useNewSessionDraft(
-  markDirty?: (dirty: boolean) => void,
-): NewSessionDraft {
-  const saved = useDraft(null);
-  const [local, setLocal] = useState("");
-  if (markDirty === undefined) {
-    return saved;
-  }
-  return {
-    text: local,
-    note: undefined,
-    setText: (value: string) => {
-      setLocal(value);
-      markDirty(value !== "");
-    },
-    clear: () => {
-      setLocal("");
-      markDirty(false);
-    },
-  };
+export function useNewSessionDraft(workspace: WorkspaceDraft | undefined): {
+  saved: DraftState;
+  source: ComposerDraft | null;
+  tray: Tray;
+  trayKey: string | null;
+} {
+  const fleet = useFleet();
+  const key: ComposerDraftKey | null =
+    workspace === undefined ? { kind: "new" } : workspace.key;
+  const source = key === null ? null : composerDraft(fleet, key);
+  const trayKey = launcherTrayKey(workspace?.key);
+  const tray = useMemo(
+    () => (trayKey === null ? new Tray() : trayOf(trayKey)),
+    [trayKey],
+  );
+  const saved = useDraft(key, tray);
+  const hasFiles = useStore(tray.items, (items) => items.length > 0);
+  const dirty = saved.text !== "" || hasFiles;
+  const report = workspace?.onDirtyChange;
+  useEffect(() => {
+    report?.(dirty);
+  }, [dirty, report]);
+  return { saved, source, tray, trayKey };
 }

@@ -5,6 +5,12 @@
 macro_rules! methods {
     () => {
         unserved! {
+            start_change_watch: vessel_proto::forge::StartChangeWatch => vessel_proto::forge::WatchStarted;
+            stop_own_change_watch: vessel_proto::forge::StopOwnChangeWatch => vessel_proto::forge::WatchStopped;
+            list_background_work: vessel_proto::forge::ListBackgroundWork => vessel_proto::forge::BackgroundWork;
+            stop_background_work: vessel_proto::forge::StopBackgroundWork => vessel_proto::forge::WatchStopped;
+            submit_prompt: vessel_proto::timeline::SubmitPrompt => vessel_proto::timeline::SubmitPromptReply;
+            observe_prompt_receipt: vessel_proto::timeline::ObservePromptReceipt => vessel_proto::timeline::ObservePromptReceiptReply;
             list_usage_reports: vessel_proto::usage_reports::ListUsageReports => vessel_proto::usage_reports::UsageReports;
             inspect_usage_report: vessel_proto::usage_reports::InspectUsageReport => vessel_proto::usage_reports::UsageReportLookup;
             set_usage_source_lookup: vessel_proto::usage_reports::SetUsageSourceLookup => vessel_proto::usage_reports::UsageSourceDescriptor;
@@ -16,7 +22,10 @@ macro_rules! methods {
             get_registry: vessel_proto::registry::GetRegistry => vessel_proto::registry::RegistrySnapshot;
             list_workspaces: vessel_proto::registry::ListWorkspaces => Vec<vessel_proto::registry::ServedWorkspace>;
             get_workspace: vessel_proto::registry::GetWorkspace => vessel_proto::registry::ServedWorkspace;
+            open_project_workspace: vessel_proto::registry::OpenProjectWorkspace => vessel_proto::registry::WorkspaceDescriptor;
             rename_workspace: vessel_proto::registry::RenameWorkspace => vessel_proto::registry::WorkspaceDescriptor;
+            restore_ordinary_workspace: vessel_proto::registry::RestoreWorkspace => vessel_proto::Ack;
+            create_workspace_session: vessel_proto::registry::CreateWorkspaceSession => vessel_proto::SessionInfo;
             pin_workspace: vessel_proto::registry::PinWorkspace => vessel_proto::registry::WorkspaceDescriptor;
             release_workspace_automation: vessel_proto::registry::ReleaseWorkspaceAutomation => vessel_proto::registry::WorkspaceDescriptor;
             diagnostics: vessel_proto::diagnostics::GetDiagnostics => vessel_proto::diagnostics::DiagnosticReport;

@@ -21,12 +21,12 @@ BEGIN
         BLOCK "040904b0"
         BEGIN
             VALUE "CompanyName", "Team-WICKED"
-            VALUE "FileDescription", "Vessel"
+            VALUE "FileDescription", "{PRODUCT}"
             VALUE "FileVersion", "{LABEL}"
-            VALUE "InternalName", "vessel-app"
+            VALUE "InternalName", "{INTERNAL}"
             VALUE "LegalCopyright", "Team-WICKED"
-            VALUE "OriginalFilename", "Vessel.exe"
-            VALUE "ProductName", "Vessel"
+            VALUE "OriginalFilename", "{EXE}"
+            VALUE "ProductName", "{PRODUCT}"
             VALUE "ProductVersion", "{LABEL}"
         END
     END

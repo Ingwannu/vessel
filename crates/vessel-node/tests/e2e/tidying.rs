@@ -41,6 +41,7 @@ pub(crate) async fn project(client: &NodeClient) -> (tempfile::TempDir, ProjectI
         .call(AddProject {
             path: root,
             name: None,
+            exact_node: None,
         })
         .await
         .unwrap();

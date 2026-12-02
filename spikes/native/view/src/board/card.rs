@@ -51,6 +51,9 @@ pub struct CardDetail {
     /// What its machine marks it (protocol 10): pinned, unread,
     /// archived.
     pub marks: SessionMarks,
+    /// Current node-owned Inbox and activity state when the read provides it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state_bucket: Option<vessel_proto::inbox_attention::AgentStateBucket>,
     /// Whether "Restore" starts it again (else it only comes back to its
     /// lane): the page's `canStartAgain`.
     pub can_start_again: bool,
@@ -210,6 +213,7 @@ impl Card {
             model,
             titled: session.title.is_some(),
             marks: session.marks,
+            state_bucket: session.state_bucket,
             can_start_again: can_start_again(session),
             failure: match &session.status {
                 SessionStatus::Failed { message, .. } => Some(message.clone()),

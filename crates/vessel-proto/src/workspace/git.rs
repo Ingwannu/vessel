@@ -17,7 +17,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::id::{ProjectId, WorktreeId};
 
-pub use origin::{ORIGIN_LINK_PROTOCOL, OriginRepo, serves_origin};
+pub use origin::{
+    ORIGIN_LINK_PROTOCOL, ORIGIN_WEB_HOST_PROTOCOL, OriginRepo, serves_origin,
+    serves_origin_web_host,
+};
 pub use outcomes::{
     CommitOutcome, FetchOutcome, GitRefusal, PullOutcome, PushOutcome, RenameOutcome,
     RepositoryConfigReason, StashOutcome, SwitchOutcome,

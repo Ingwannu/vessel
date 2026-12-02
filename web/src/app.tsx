@@ -145,6 +145,14 @@ const routeTree = rootRoute.addChildren([
   }),
   createRoute({
     getParentRoute: () => rootRoute,
+    path: "/workspaces/$node/$owner/$workspace",
+    component: lazyRouteComponent(
+      () => import("./routes/workspace"),
+      "WorkspacePage",
+    ),
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
     path: "/sync",
     validateSearch: nodeSearch,
     component: SyncRedirect,

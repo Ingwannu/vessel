@@ -200,6 +200,27 @@ containment (ADR 0013).
 - A script runs whatever the repository's own scripts say on that branch
   (`npm run dev` runs `package.json`'s script): ADR 0027's limit holds.
 
+## Checkout service lifecycle in the CLI
+
+- Purpose: show which terminal supervises a service in the selected
+  checkout and distinguish a restart attempt from a retired run.
+- Existing constraints: `script.list` already resolves the checkout and
+  returns typed terminal observations. The registry admits one live
+  supervisor per checkout and name. The port scanner does not observe
+  service health, and the staged workspace service API has no producer.
+- Alternatives: a new RPC would need protocol assignment and repeat
+  checkout resolution. Treating a detected listener as a successful
+  health check would answer a different question.
+- Decision: the `--services` view of `script list` uses the existing
+  scoped snapshot and the terminal actor's lifecycle. A live run takes
+  precedence over history regardless of timestamp, a removed service
+  remains visible until its run ends, and only configured services retain
+  an ended run in the view.
+- Effects: the CLI exposes the supervisor ID and phase from a single
+  read. The terminal ID identifies the supervisor across child restarts.
+  Attempt information comes from the actor. Health is unobserved until
+  a producer can supply a result tied to the exact process run.
+
 ## Amended when wave 2's first half was joined (2026-11-12)
 
 Tracks B2 and C were built apart; where they meet was decided in the
@@ -263,6 +284,16 @@ node's join (plan, "Integration 2 (node)"):
   turns `agent_terminals` off, as a running service does when its
   approval is withdrawn: the switch is asked at each start.
 
+## One-shot terminal input from the CLI
+
+A detached shell can accept a person-selected batch without an interactive
+attach. One `terminal.send` keeps the literal text and subsequent named
+keys in order and uses the existing input permission and size bound. The
+MCP tool already had a fixed vocabulary, so both one-shot clients use its
+named-key encoding in `vessel-client`. This gives the usual normal-mode
+cursor keys without needing a screen parser in the CLI. Full-screen
+programs that change cursor mode still use an interactive terminal.
+
 ## Amended by ADR 0066 (2026-11-14)
 
 Decision 5 left assigning a port to a later track. ADR 0066 specifies
@@ -272,3 +303,54 @@ commands those keys name. Its parser and approval contract may land before
 execution, while the protocol assignment refuses the new sets to clients.
 It does not add a proxy. The scanner in
 decision 5 stays.
+
+## Native workspace panel
+
+[Decision Log]
+
+- Purpose: let a person inspect the scripts and services in the selected
+  session's checkout from the native workspace.
+- Existing implementation and constraints: `script.list` already resolves a
+  session to its checkout on the node and returns approved command metadata
+  and retained runs. The native layout already has a Scripts target.
+- Alternatives: a new workspace-service RPC needs its own activation. The
+  existing project settings view reads the project root, which can differ
+  from the session's checkout.
+- Choice: add Scripts and services to the common workspace actions menu.
+  Reveal the existing target and read through the native Link with the
+  session identity. Correlate the reply with the retained panel read.
+- Rationale: reuse the node's checkout resolution and read permission. A
+  live run remains visible if its configured name is removed, so the user
+  can still tell what is active.
+- Consequences: opening and refreshing the pane read a fresh snapshot.
+  The terminal-list revision also invalidates it while visible. The
+  shared long poll already watches process lifecycle, so another polling
+  task would duplicate it. Retain the last snapshot while a read is
+  in flight and reread after an intervening revision. The revision can
+  include changes elsewhere on the same node, so it only wakes the
+  selected checkout's own read. Network health and preview need a
+  separate source of observations.
+
+### Starting from the native list
+
+Run invokes the existing `script.run` with the selected session and
+script name. For any action, the app checks that the displayed read is
+current, including any terminal-list revision already observed. It also
+checks the node behind the alias and allows one action to settle at a time.
+The node owns re-reading the project file and verifying the current
+approval. Keeping approval there means a stale click cannot approve a
+changed command set. The panel reads the resulting status after a refusal
+or timeout as well as after acceptance, since an acknowledgement may be
+lost after admission.
+
+Stop uses the existing `terminal.kill` with the observed terminal ID.
+The panel permits this for a removed definition that still has a live run.
+It keeps output and shows eventual termination from the terminal
+observation. Treating the acknowledgement as stopped would make a
+service's shutdown look complete while its process group is still exiting.
+
+Restart uses the existing `script.restart` for a live, configured entry.
+Keeping restart in the node reuses the existing actor's sequencing and
+approval check. Sending separate Stop and Run requests from the panel
+would leave a gap in ownership and need client-side recovery if either
+reply were lost.

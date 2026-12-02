@@ -1,6 +1,6 @@
 //! What was typed in a composer and not sent (track P's row e): kept per
 //! session and for the new chat as it is typed, put back when that
-//! composer comes back, kept on the device a second after the last edit;
+//! composer comes back, checkpointed after a short edit debounce;
 //! and Up and Down in an empty session composer through the messages the
 //! person sent (Paseo's `composer/recall.ts`). The rules are
 //! `vessel_app_view::composer::{drafts, recall}`'s; the file is the link's
@@ -20,9 +20,8 @@ use vessel_proto::SessionId;
 use crate::areas::Areas;
 use crate::shell::Shell;
 
-/// How long after the last edit the drafts are written (one write for a
-/// burst of typing).
-const SETTLE: Duration = Duration::from_secs(1);
+/// Match the ordinary text and byte checkpoint cadence.
+const SETTLE: Duration = Duration::from_millis(200);
 
 /// The drafts kept on the device, the new chat's put back, and both
 /// composers' edits followed (called once, when the areas are made).
@@ -76,21 +75,21 @@ impl Shell {
         self.session_composer_edited(window, cx);
     }
 
-    /// The session composer changed: the open session's draft follows. A
-    /// sent message shown by recall is not a draft until it is edited (the
-    /// page's `show`): recall starts only from an empty composer, so the
-    /// draft stays empty while the composer holds it as recalled.
+    /// The visible editor keeps the session's draft when the person edits it.
     fn session_composer_edited(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) {
         let Some(session) = self.areas.session.open.as_ref().map(|open| open.session) else {
             return;
         };
         let text = self.areas.session.composer.text(cx);
-        let draft = if self.areas.composer.recall.showing(&text) {
-            ""
-        } else {
-            text.as_str()
-        };
-        self.keep_draft(DraftKey::Session { session }, draft, cx);
+        self.keep_session_text(session, &text, cx);
+    }
+
+    fn keep_session_text(&mut self, session: SessionId, text: &str, cx: &mut Context<'_, Self>) {
+        // Recall changes the editor for browsing. Leaving the session must
+        // preserve the same draft as the edit listener while that view is shown.
+        if !self.areas.composer.recall.showing(text) {
+            self.keep_queue_session_draft(session, text, cx);
+        }
     }
 
     /// The scoped editor owner supplies its captured key and current text.
@@ -112,7 +111,7 @@ impl Shell {
         self.keep_draft(target, text, cx);
     }
 
-    fn keep_draft(&mut self, key: DraftKey, text: &str, cx: &mut Context<'_, Self>) {
+    pub(super) fn keep_draft(&mut self, key: DraftKey, text: &str, cx: &mut Context<'_, Self>) {
         let before = self.areas.composer.drafts.text(key) == text;
         if before {
             return;
@@ -121,6 +120,18 @@ impl Shell {
             tracing::info!(bytes = text.len(), "a draft too long to keep on the device");
         }
         self.drafts_changed(cx);
+    }
+
+    /// The layout confirms the same workspace tab before abandoning its payload.
+    pub(crate) fn abandon_workspace_composer(&mut self, key: DraftKey, cx: &mut Context<'_, Self>) {
+        self.areas
+            .composer
+            .drafts
+            .abandon_workspace(key, Utc::now());
+        drop(self.areas.composer.trays.remove(key));
+        drop(self.areas.composer.contexts.remove(key));
+        self.command(Command::SaveDrafts(self.areas.composer.drafts.clone()));
+        self.local_files_changed(cx);
     }
 
     /// Another session opens in the session composer: what was typed for
@@ -135,24 +146,24 @@ impl Shell {
         if from == Some(to) {
             return;
         }
-        let field = &self.areas.session.composer;
-        let typed = field.text(cx);
+        let displayed = self.areas.session.composer.text(cx);
+        let restored = self.areas.session.restore.borrow_mut().take();
         if let Some(from) = from {
-            self.keep_draft(DraftKey::Session { session: from }, &typed, cx);
+            if let Some(text) = restored {
+                // A take can finish before the shared field paints its restore.
+                self.keep_queue_session_draft(from, &text, cx);
+            } else {
+                self.keep_session_text(from, &displayed, cx);
+            }
         }
-        let next = self
-            .areas
-            .composer
-            .drafts
-            .text(DraftKey::Session { session: to })
-            .to_owned();
-        if next != typed {
+        let next = self.queue_session_draft(to).to_owned();
+        if next != displayed {
             self.areas.session.composer.set_text(&next, window, cx);
         }
         self.areas.composer.recall = Recall::default();
     }
 
-    /// The drafts changed: written a second after the last change.
+    /// Coalesce a burst of ordinary edits into a checkpoint.
     pub(crate) fn drafts_changed(&mut self, cx: &mut Context<'_, Self>) {
         if self.areas.composer.saving {
             return;
@@ -215,3 +226,6 @@ impl Shell {
         KeyAnswer::Taken
     }
 }
+
+#[cfg(test)]
+mod tests;

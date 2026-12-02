@@ -9,7 +9,7 @@ use vessel_proto::workspace::{
     BranchList, BranchName, CommitMessage, CommitOutcome, CommitPage, CommitStage, DiffScope,
     DiffSummary, FetchOutcome, FileDiff, FileRead, GitStatus, OriginRepo, PathSet, PullOutcome,
     PushOutcome, RelPath, RemoteName, RenameOutcome, StashAction, StashList, StashOutcome,
-    SwitchOutcome, WorkspaceRoot, WorktreeBase, serves_origin,
+    SwitchOutcome, WorkspaceRoot, WorktreeBase, serves_origin, serves_origin_web_host,
 };
 use vessel_workspace::files::{MAX_BLOB, blob_page};
 use vessel_workspace::{Git, GitError};
@@ -32,6 +32,8 @@ pub(crate) enum IndexChange {
 pub(crate) enum Origin {
     /// Read it.
     Read,
+    /// Read the same origin and its independently verified SSH web host.
+    ResolveAlias,
     /// Leave it out.
     Skip,
 }
@@ -39,7 +41,9 @@ pub(crate) enum Origin {
 impl Origin {
     /// What a peer speaking `protocol` is served.
     pub(crate) fn for_peer(protocol: ProtocolVersion) -> Self {
-        if serves_origin(protocol) {
+        if serves_origin_web_host(protocol) {
+            Self::ResolveAlias
+        } else if serves_origin(protocol) {
             Self::Read
         } else {
             Self::Skip
@@ -72,8 +76,9 @@ impl Workspaces {
         if let Some(base) = &resolved.base {
             status.base = git.distance(dir, base).await?;
         }
-        if origin == Origin::Read {
-            status.origin = origin_of(git, dir).await;
+        if origin != Origin::Skip {
+            let home = (origin == Origin::ResolveAlias).then_some(self.places.home.as_path());
+            status.origin = origin_of(git, dir, home).await;
         }
         Ok(status)
     }
@@ -359,7 +364,7 @@ fn scoped(
 /// address itself, which may hold a token, goes no further. `None` when
 /// there is no `origin`, it names no forge, or git could not be run (a
 /// status is still answered without it).
-async fn origin_of(git: &Git, dir: &Path) -> Option<OriginRepo> {
+async fn origin_of(git: &Git, dir: &Path, alias_home: Option<&Path>) -> Option<OriginRepo> {
     let address = match git.origin_address(dir).await {
         Ok(address) => address?,
         Err(error) => {
@@ -368,8 +373,15 @@ async fn origin_of(git: &Git, dir: &Path) -> Option<OriginRepo> {
         }
     };
     let remote = vessel_forge::remote::web(address.expose())?;
+    let web_host = match alias_home {
+        Some(home) if super::ssh_alias::ssh_origin(address.expose()) => {
+            super::ssh_alias::read(home, &remote.host).await
+        }
+        Some(_) | None => None,
+    };
     Some(OriginRepo {
         host: remote.host,
+        web_host,
         path: remote.path,
         kind: None,
     })

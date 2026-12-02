@@ -1,7 +1,7 @@
 //! Theme ids, order and lenient file compatibility without any UI dependency.
 
 use super::*;
-use crate::Lang;
+use crate::localization::{Locale, Translator};
 use crate::prefs::{PreferenceChange, Preferences};
 
 #[test]
@@ -100,7 +100,18 @@ fn names_follow_the_source_with_the_shipped_korean_light_and_dark_preserved() {
         "Ghostty",
         "순수 검정",
     ];
-    for (lang, names) in [(Lang::En, en), (Lang::Ko, ko)] {
-        assert_eq!(Theme::ALL.map(|theme| lang.settings().theme(theme)), names);
+    let es = [
+        "Sistema",
+        "Claro",
+        "Oscuro",
+        "Zinc",
+        "Midnight",
+        "Claude",
+        "Ghostty",
+        "Negro puro",
+    ];
+    for (tag, names) in [("en", en), ("ko", ko), ("es", es)] {
+        let words = Translator::get(Locale::from_tag(tag).unwrap()).unwrap();
+        assert_eq!(Theme::ALL.map(|theme| theme.label(words)), names);
     }
 }

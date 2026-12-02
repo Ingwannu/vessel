@@ -20,10 +20,10 @@
 
 import { useEffect } from "react";
 
-import type { NodeKey } from "../../wire/bridge";
+import type { NodeKey, NodeStatus } from "../../wire/bridge";
 import type { ProjectId, ProjectInfo, ProjectList } from "../../wire/proto";
 import type { Fleet } from "../fleet";
-import type { Problem } from "../outcome";
+import type { Outcome, Problem } from "../outcome";
 import { Store, useStore } from "../store";
 import { quiet } from "./pace";
 import { listProjects, readProject } from "./projects";
@@ -44,7 +44,11 @@ export const projectStore = new Store<
 >({});
 
 /** Projects being followed while they clone, by machine and id. */
-const following = new Set<string>();
+const following = new Map<
+  string,
+  { status: NodeStatus; result: Promise<Outcome<ProjectInfo>> }
+>();
+const listing = new Map<NodeKey, symbol>();
 
 function put(node: NodeKey, view: ProjectsView): void {
   projectStore.update((all) => ({ ...all, [node]: view }));
@@ -67,40 +71,65 @@ function replace(node: NodeKey, project: ProjectInfo): void {
   });
 }
 
-/** Follow a cloning project until its clone ends (or the page cannot
- * ask), keeping the list's entry current. */
-async function follow(fleet: Fleet, node: NodeKey, project: ProjectInfo) {
+const unavailable: Outcome<ProjectInfo> = {
+  ok: false,
+  problem: {
+    from: "op",
+    reason: "disconnected",
+    message: "The selected machine disconnected",
+  },
+};
+
+/** Share the existing project watcher between Settings and the active sheet. */
+export function followProjectClone(
+  fleet: Fleet,
+  node: NodeKey,
+  project: ProjectInfo,
+): Promise<Outcome<ProjectInfo>> {
+  const status = fleet.store.get().statuses[node];
+  if (status?.state !== "connected") return Promise.resolve(unavailable);
   const key = `${node}\u0000${project.id}`;
-  if (following.has(key)) {
-    return;
-  }
-  following.add(key);
+  const earlier = following.get(key);
+  if (earlier?.status === status) return earlier.result;
+  const result: Promise<Outcome<ProjectInfo>> = follow(
+    fleet,
+    node,
+    status,
+    project,
+  ).finally(() => {
+    if (following.get(key)?.result === result) following.delete(key);
+  });
+  following.set(key, { status, result });
+  return result;
+}
+
+async function follow(
+  fleet: Fleet,
+  node: NodeKey,
+  status: NodeStatus,
+  project: ProjectInfo,
+): Promise<Outcome<ProjectInfo>> {
   let revision = project.revision;
-  try {
-    for (;;) {
-      const asked = performance.now();
-      const read = await readProject(fleet, node, project.id, revision);
-      if (!read.ok) {
-        return;
-      }
-      replace(node, read.value);
-      if (read.value.state.state !== "cloning") {
-        return;
-      }
-      if (read.value.revision === revision) {
-        // Answered without waiting, with nothing new (pace.ts).
-        await quiet(asked, null);
-      }
-      revision = read.value.revision;
-    }
-  } finally {
-    following.delete(key);
+  while (fleet.store.get().statuses[node] === status) {
+    const asked = performance.now();
+    const read = await readProject(fleet, node, project.id, revision);
+    if (fleet.store.get().statuses[node] !== status) return unavailable;
+    if (!read.ok) return read;
+    replace(node, read.value);
+    if (read.value.state.state !== "cloning") return read;
+    if (read.value.revision === revision) await quiet(asked, null);
+    revision = read.value.revision;
   }
+  return unavailable;
 }
 
 /** Read `node`'s projects (again), and follow the ones cloning. */
 export async function loadProjects(fleet: Fleet, node: NodeKey): Promise<void> {
+  const request = Symbol();
+  listing.set(node, request);
   const listed = await listProjects(fleet, node);
+  if (listing.get(node) !== request) return;
+  listing.delete(node);
   if (!listed.ok) {
     put(
       node,
@@ -114,7 +143,7 @@ export async function loadProjects(fleet: Fleet, node: NodeKey): Promise<void> {
   put(node, { kind: "ready", list: listed.value });
   for (const project of listed.value.projects) {
     if (project.state.state === "cloning") {
-      void follow(fleet, node, project);
+      void followProjectClone(fleet, node, project);
     }
   }
 }
@@ -142,7 +171,7 @@ export function tookProject(
     });
   }
   if (project.state.state === "cloning") {
-    void follow(fleet, node, project);
+    void followProjectClone(fleet, node, project);
   }
 }
 

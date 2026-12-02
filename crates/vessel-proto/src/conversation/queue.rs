@@ -28,6 +28,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::agent::ContentBlock;
 use crate::id::QueueEntryId;
+use crate::node::ProtocolVersion;
 use crate::profile::Creator;
 
 /// How a prompt goes to a session (`session.prompt`).
@@ -127,6 +128,15 @@ impl PromptQueue {
     }
 }
 
+/// Protocol for a removal guarded by the queued prompt's revision (ADR 0024).
+pub const GUARDED_QUEUE_REMOVE_PROTOCOL: Option<ProtocolVersion> = Some(ProtocolVersion::new(52));
+
+/// Whether a connection can carry a guarded queue removal.
+#[must_use]
+pub fn serves_guarded_queue_remove(protocol: ProtocolVersion) -> bool {
+    GUARDED_QUEUE_REMOVE_PROTOCOL.is_some_and(|required| protocol >= required)
+}
+
 /// A change to a session's queue (`session.queue`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -155,6 +165,9 @@ pub enum QueueChange {
     Remove {
         /// Which entry.
         entry: QueueEntryId,
+        /// Remove only this revision when given.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        expected_revision: Option<u32>,
     },
     /// Take an entry out and deliver it now.
     SendNow {
@@ -188,6 +201,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn guarded_queue_remove_keeps_protocol_52() {
+        let version = ProtocolVersion::new(52);
+        assert_eq!(GUARDED_QUEUE_REMOVE_PROTOCOL, Some(version));
+        assert!(!serves_guarded_queue_remove(ProtocolVersion::new(51)));
+        assert!(serves_guarded_queue_remove(version));
+        assert!(serves_guarded_queue_remove(crate::PROTOCOL_VERSION));
+    }
+
+    #[test]
     fn changes_and_deliveries_have_their_wire_names() {
         let entry = QueueEntryId::random();
         let change = QueueChange::SendNow {
@@ -207,6 +229,38 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&QueueChange::Hold).unwrap(),
             r#"{"change":"hold"}"#
+        );
+    }
+
+    #[test]
+    fn guarded_remove_is_additive_and_fences_the_typed_call() {
+        use crate::conversation::ChangeQueue;
+        use crate::{Call, SessionId};
+
+        let entry = QueueEntryId::random();
+        let base = serde_json::json!({"change": "remove", "entry": entry});
+        let plain: QueueChange = serde_json::from_value(base.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&plain).unwrap(), base);
+        let session = SessionId::random();
+        let call = |change| Call::ChangeQueue(ChangeQueue { session, change });
+        assert_eq!(
+            call(plain).required_protocol(),
+            Some(ProtocolVersion::new(10))
+        );
+
+        let guarded = QueueChange::Remove {
+            entry,
+            expected_revision: Some(0),
+        };
+        let json = serde_json::json!({"change": "remove", "entry": entry, "expected_revision": 0});
+        assert_eq!(serde_json::to_value(&guarded).unwrap(), json);
+        assert_eq!(
+            serde_json::from_value::<QueueChange>(json).unwrap(),
+            guarded
+        );
+        assert_eq!(
+            call(guarded).required_protocol(),
+            GUARDED_QUEUE_REMOVE_PROTOCOL
         );
     }
 

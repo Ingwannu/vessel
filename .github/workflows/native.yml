@@ -100,17 +100,19 @@ jobs:
           workspaces: |
             spikes/native -> target
             spikes/release -> target
+      # The manifests and locks pin the public GPUI fork revisions. Keep
+      # the lockfiles in force for both workspaces on a cold runner.
       # The native gate, as spikes/native/README.md states it.
       - run: cargo fmt --all --check
         working-directory: spikes/native
-      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo clippy --locked --all-targets -- -D warnings
         working-directory: spikes/native
-      - run: cargo test
+      - run: cargo test --locked
         working-directory: spikes/native
       # The release crates' gate (updater, feed tool, log, hello).
       - run: cargo fmt --all --check
         working-directory: spikes/release
-      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo clippy --locked --all-targets -- -D warnings
         working-directory: spikes/release
-      - run: cargo test
+      - run: cargo test --locked
         working-directory: spikes/release

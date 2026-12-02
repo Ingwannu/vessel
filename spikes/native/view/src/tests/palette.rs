@@ -39,12 +39,13 @@ type Entry = PaletteEntry<usize, Theme>;
 
 // Keep this generic builder fixture's original choices and labels. The
 // production preference registry is checked independently below.
-fn named_themes() -> [(Theme, &'static str); 3] {
+fn named_themes() -> [(Theme, String); 3] {
     [
         (Theme::System, "system"),
         (Theme::Light, "light"),
         (Theme::Dark, "dark"),
     ]
+    .map(|(theme, name)| (theme, english().palette().theme_target(name).unwrap()))
 }
 
 fn laptop_sessions() -> Vec<SessionInfo> {
@@ -68,9 +69,16 @@ fn laptop_sessions() -> Vec<SessionInfo> {
     ]
 }
 
+fn english() -> &'static crate::localization::Translator {
+    crate::localization::Translator::get(crate::localization::ENGLISH).unwrap()
+}
+
 fn entries(selected: Option<&str>) -> Vec<Entry> {
     let book = fleet(vec![machine("laptop", true, &laptop_sessions())]);
-    palette_entries(&book, selected, &SECTIONS, named_themes(), Lang::En)
+    let catalog = english();
+    let places =
+        SECTIONS.map(|(section, name)| (section, catalog.palette().settings_target(name).unwrap()));
+    palette_entries(&book, selected, &places, &named_themes(), catalog)
 }
 
 fn in_group(entries: &[Entry], group: PaletteGroup) -> Vec<&Entry> {
@@ -89,8 +97,11 @@ fn lists_the_actions_the_places_the_machines_the_sessions_the_theme() {
         }
     }
     assert_eq!(groups, PaletteGroup::ALL);
-    let words = Lang::En.palette();
-    let names: Vec<_> = groups.into_iter().map(|group| words.group(group)).collect();
+    let words = english().palette();
+    let names: Vec<_> = groups
+        .into_iter()
+        .map(|group| words.group_label(group).unwrap())
+        .collect();
     assert_eq!(names, ["Actions", "Go to", "Machines", "Sessions", "Theme"]);
 }
 
@@ -174,17 +185,17 @@ fn goes_to_the_board_and_to_each_section_of_settings() {
         places,
         [
             "Board",
-            "Settings: General",
-            "Settings: Appearance",
-            "Settings: Shortcuts",
-            "Settings: Notifications",
-            "Settings: Agents",
-            "Settings: Models",
-            "Settings: Machines",
-            "Settings: Projects",
-            "Settings: Devices",
-            "Settings: Sync",
-            "Settings: About",
+            "Settings: \u{2068}General\u{2069}",
+            "Settings: \u{2068}Appearance\u{2069}",
+            "Settings: \u{2068}Shortcuts\u{2069}",
+            "Settings: \u{2068}Notifications\u{2069}",
+            "Settings: \u{2068}Agents\u{2069}",
+            "Settings: \u{2068}Models\u{2069}",
+            "Settings: \u{2068}Machines\u{2069}",
+            "Settings: \u{2068}Projects\u{2069}",
+            "Settings: \u{2068}Devices\u{2069}",
+            "Settings: \u{2068}Sync\u{2069}",
+            "Settings: \u{2068}About\u{2069}",
         ]
     );
 }
@@ -199,9 +210,18 @@ fn switches_the_theme_three_ways() {
     assert_eq!(
         themes,
         [
-            ("Theme: system", PaletteTarget::Theme(Theme::System)),
-            ("Theme: light", PaletteTarget::Theme(Theme::Light)),
-            ("Theme: dark", PaletteTarget::Theme(Theme::Dark)),
+            (
+                "Theme: \u{2068}system\u{2069}",
+                PaletteTarget::Theme(Theme::System)
+            ),
+            (
+                "Theme: \u{2068}light\u{2069}",
+                PaletteTarget::Theme(Theme::Light)
+            ),
+            (
+                "Theme: \u{2068}dark\u{2069}",
+                PaletteTarget::Theme(Theme::Dark)
+            ),
         ]
     );
 }
@@ -210,9 +230,23 @@ fn switches_the_theme_three_ways() {
 fn the_real_registry_lists_every_named_theme_in_both_languages() {
     use crate::prefs::Theme as PreferenceTheme;
     for lang in [Lang::En, Lang::Ko] {
-        let choices = PreferenceTheme::ALL.map(|theme| (theme, lang.settings().theme(theme)));
+        let tag = match lang {
+            Lang::En => "en",
+            Lang::Ko => "ko",
+        };
+        let locale = crate::localization::Locale::from_tag(tag).unwrap();
+        let catalog = crate::localization::Translator::get(locale).unwrap();
+        let choices = PreferenceTheme::ALL.map(|theme| {
+            (
+                theme,
+                catalog
+                    .palette()
+                    .theme_target(theme.label(catalog))
+                    .unwrap(),
+            )
+        });
         let all: Vec<PaletteEntry<(), PreferenceTheme>> =
-            palette_entries(&fleet(Vec::new()), None, &[], choices, lang);
+            palette_entries(&fleet(Vec::new()), None, &[], &choices, catalog);
         let themes: Vec<_> = all
             .iter()
             .filter(|entry| entry.group == PaletteGroup::Theme)
@@ -222,7 +256,10 @@ fn the_real_registry_lists_every_named_theme_in_both_languages() {
             assert_eq!(entry.target, PaletteTarget::Theme(theme));
             assert_eq!(
                 entry.label,
-                lang.palette().theme(lang.settings().theme(theme))
+                catalog
+                    .palette()
+                    .theme_target(theme.label(catalog))
+                    .unwrap()
             );
         }
     }
@@ -317,5 +354,32 @@ fn marks_in_bytes_of_words_in_any_script() {
             .next()
             .and_then(|range| text.get(range)),
         Some("ÉTÉ")
+    );
+}
+
+#[test]
+fn arabic_search_matches_localized_commands_without_rewriting_machine_names() {
+    use crate::localization::{Locale, Translator};
+
+    let ar = Translator::get(Locale::from_tag("ar").unwrap()).unwrap();
+    let sections = [(0, ar.palette().settings_target("عام").unwrap())];
+    let book = fleet(vec![machine("build-LTR", true, &[])]);
+    let all: Vec<PaletteEntry<usize, Theme>> = palette_entries(&book, None, &sections, &[], ar);
+    let settings = palette_groups(&all, "الإعدادات");
+    assert_eq!(settings.len(), 1);
+    assert_eq!(settings[0].1.len(), 1);
+    assert_eq!(settings[0].1[0].target, PaletteTarget::Settings(0));
+
+    let matches = palette_groups(&all, "build-LTR");
+    assert_eq!(matches.len(), 1);
+    let result = matches[0].1[0];
+    assert_eq!(result.label, "build-LTR");
+    assert_eq!(
+        result.target,
+        PaletteTarget::Machine("build-LTR".to_owned())
+    );
+    assert_eq!(
+        result.detail.as_ref().unwrap().search_text(),
+        ar.palette().connected()
     );
 }

@@ -26,6 +26,7 @@
 use std::collections::HashMap;
 
 use tokio::sync::oneshot;
+use vessel_proto::timeline::ClientMessageId;
 use vessel_proto::{Delivered, EventSeq, PromptQueue, QueueEntryId};
 
 /// Told the seq of the `turn_started` record of the turn a prompt started
@@ -44,9 +45,36 @@ pub(crate) struct Tickets {
     awaiting: Vec<(u64, TurnTicket)>,
     /// For prompts waiting in the queue, by entry.
     queued: HashMap<QueueEntryId, TurnTicket>,
+    // The actor dispatches one direct start at a time. The receipt's
+    // identity must travel on the driver echo, even for an equal-text turn.
+    receipt: Option<(ClientMessageId, TurnTicket)>,
 }
 
 impl Tickets {
+    pub(crate) fn expect_receipt(
+        &mut self,
+        message: ClientMessageId,
+    ) -> oneshot::Receiver<EventSeq> {
+        let (reply, receive) = oneshot::channel();
+        self.receipt = Some((message, reply));
+        receive
+    }
+
+    pub(crate) fn echo_receipt(&mut self, message: &ClientMessageId, seq: EventSeq) {
+        if self
+            .receipt
+            .as_ref()
+            .is_some_and(|(expected, _)| expected == message)
+            && let Some((_, reply)) = self.receipt.take()
+        {
+            let _gone = reply.send(seq);
+        }
+    }
+
+    pub(crate) fn clear_receipt(&mut self) {
+        drop(self.receipt.take());
+    }
+
     /// A `turn_started` about to be published as `seq`: the tickets
     /// waiting for this turn's record are told.
     pub(crate) fn turn_started(&mut self, seq: EventSeq) {

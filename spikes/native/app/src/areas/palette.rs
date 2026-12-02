@@ -13,6 +13,7 @@
 mod entry;
 mod keyboard;
 mod rows;
+mod workspace;
 
 pub(crate) use entry::{sidebar_row, title_trigger};
 
@@ -21,13 +22,14 @@ use rows::{child_at, glyph_of, heading, ids, keys_of, subtitle};
 use gpui::ScrollHandle;
 use vessel_app_kit::command::{
     CommandAnimation, CommandFrame, CommandHandlers, CommandKey, CommandRowParts, CommandState,
-    CommandText, command_empty, command_frame_animated, command_heading, command_row_parts,
+    CommandText, command_empty, command_frame_animated, command_heading, command_row_in_direction,
 };
 use vessel_app_kit::focus::ReturnFocus;
 use vessel_app_kit::picker;
 use vessel_app_kit::ui::{
-    AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    AnyElement, Context, FluentBuilder as _, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    px,
 };
 use vessel_app_kit::{TextField, Tokens};
 use vessel_app_view::palette::{
@@ -58,10 +60,12 @@ pub(crate) struct PaletteArea {
     /// The row the keyboard is on, by its entry's id; the first listed
     /// when `None` or no longer listed.
     cursor: PaletteCursor,
+    page: Option<workspace::Page>,
     /// One window search survives replacement of any conversation resident.
     pub(crate) messages_search: crate::areas::conversation::search::Searching,
     /// The list's scroll, to keep the active row in sight.
     scroll: ScrollHandle,
+    captions: rows::Captions,
     /// What held the keys before it opened.
     prior: ReturnFocus,
 }
@@ -85,8 +89,10 @@ impl PaletteArea {
             ),
             query: String::new(),
             cursor: PaletteCursor::default(),
+            page: None,
             messages_search: crate::areas::conversation::search::Searching::default(),
             scroll: ScrollHandle::new(),
+            captions: rows::Captions::default(),
             prior: ReturnFocus::default(),
         }
     }
@@ -98,7 +104,9 @@ impl Shell {
     pub(crate) fn open_palette(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.close_shortcuts_help(window, cx);
         crate::areas::shortcuts::modal_opened(self);
-        let placeholder = self.t.lang.palette().placeholder;
+        if !self.areas.palette.motion.is_open() {
+            self.refresh_palette_words(window, cx);
+        }
         let palette = &mut self.areas.palette;
         if !palette.motion.is_open() {
             palette.prior.remember(window, cx);
@@ -108,11 +116,24 @@ impl Shell {
                 .set_offset(vessel_app_kit::ui::point(px(0.0), px(0.0)));
             palette.query.clear();
             palette.cursor.reset();
-            palette.search.set_placeholder(placeholder, window, cx);
             palette.search.clear(window, cx);
         }
         palette.search.focus(window, cx);
         cx.notify();
+    }
+
+    /// Prepare the language's settings and theme captions while keeping
+    /// the same search field and cursor across a live language change.
+    pub(crate) fn refresh_palette_words(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let palette = &mut self.areas.palette;
+        palette.captions = rows::Captions::new(self.words);
+        palette
+            .search
+            .set_placeholder(self.words.palette().placeholder(), window, cx);
     }
 
     /// Close the palette; the keys go back where they were.
@@ -122,6 +143,7 @@ impl Shell {
             return;
         }
         palette.motion.close();
+        palette.page = None;
         palette.query.clear();
         palette.search.clear(window, cx);
         palette.cursor.reset();
@@ -131,10 +153,18 @@ impl Shell {
     }
 
     fn palette_searched(&mut self, text: String, cx: &mut Context<'_, Self>) {
+        if text == self.areas.palette.query {
+            return;
+        }
         self.areas.palette.query = text;
         self.areas.palette.cursor.reset();
         // A query reveals its highest-ranked row once. Passive fleet
         // refreshes only resolve identity and never commandeer scrolling.
+        self.reveal_palette_selection();
+        cx.notify();
+    }
+
+    fn reveal_palette_selection(&mut self) {
         let all = self.palette_all();
         let palette = &mut self.areas.palette;
         let groups = palette_groups(&all, &palette.query);
@@ -146,17 +176,13 @@ impl Shell {
         {
             palette.scroll.scroll_to_item(at);
         }
-        cx.notify();
     }
 
     /// Everything the palette can list now.
     fn palette_all(&self) -> Vec<Entry> {
-        let words = self.t.lang.settings();
-        let sections: Vec<(Section, &str)> = Section::ALL
-            .into_iter()
-            .filter(|section| settings::drawn(*section))
-            .map(|section| (section, words.section(section, self.words)))
-            .collect();
+        if let Some(page) = &self.areas.palette.page {
+            return page.entries(self);
+        }
         let selected = if self.route == Route::Draft {
             self.areas.draft.machine.clone()
         } else {
@@ -165,11 +191,14 @@ impl Shell {
         let mut all = palette_entries(
             &self.fleet,
             selected.as_deref(),
-            &sections,
-            Theme::ALL.map(|theme| (theme, words.theme(theme))),
-            self.t.lang,
+            &self.areas.palette.captions.sections,
+            &self.areas.palette.captions.themes,
+            self.words,
         );
         all.push(PaletteEntry::schedules(self.words));
+        if let Some(selection) = workspace::selected(self) {
+            all.push(Entry::workspace_actions(selection, self.words));
+        }
         if !settings::drawn(Section::Overview) {
             all.retain(|entry| !matches!(entry.target, PaletteTarget::Machine(_)));
         }
@@ -222,14 +251,33 @@ impl Shell {
                     self.run_palette(target, window, cx);
                 }
             }
-            CommandKey::Escape => self.close_palette(window, cx),
+            CommandKey::Escape => {
+                if self.areas.palette.page.is_some() {
+                    self.palette_parent(window, cx);
+                } else {
+                    self.close_palette(window, cx);
+                }
+            }
         }
     }
 
-    /// Close the palette and do what `target` says.
+    /// Activate a result or enter its workspace action list.
     fn run_palette(&mut self, target: Target, window: &mut Window, cx: &mut Context<'_, Self>) {
-        self.close_palette(window, cx);
+        if let PaletteTarget::WorkspaceAction(selection, action) = &target
+            && !workspace::action_current(self, selection, *action)
+        {
+            return;
+        }
+        if !matches!(&target, PaletteTarget::WorkspaceActions(_)) {
+            self.close_palette(window, cx);
+        }
         match target {
+            PaletteTarget::WorkspaceActions(selection) => {
+                self.palette_workspace(selection, window, cx);
+            }
+            PaletteTarget::WorkspaceAction(_, action) => {
+                self.run_workspace_palette_action(action, window, cx);
+            }
             PaletteTarget::NewSession(machine) => {
                 self.go(Route::Draft, window, cx);
                 if let Some(machine) = machine {
@@ -284,7 +332,8 @@ pub(crate) fn render(
         return None;
     }
     let all = shell.palette_all();
-    let words = shell.t.lang.palette();
+    let words = shell.words.palette();
+    let direction = shell.reading_direction();
     let theme = shell.prefs.settings.appearance.theme;
     let query = shell.areas.palette.query.as_str();
     let groups = palette_groups(&all, query);
@@ -292,12 +341,13 @@ pub(crate) fn render(
     let active = shell.areas.palette.cursor.settle(&ids);
     let palette = &shell.areas.palette;
     let list = if groups.is_empty() {
-        command_empty(words.nothing, tokens).into_any_element()
+        command_empty(words.empty(), tokens).into_any_element()
     } else {
         let mut children: Vec<AnyElement> = Vec::new();
         for (at, (group, entries)) in groups.iter().enumerate() {
             children.push(
                 command_heading(heading(*group, entries, words), at == 0, tokens)
+                    .map(|heading| direction.align(heading))
                     .into_any_element(),
             );
             for entry in entries {
@@ -312,13 +362,12 @@ pub(crate) fn render(
                 let target = entry.target.clone();
                 let id = SharedString::from(format!("palette-{}", entry.id));
                 let arrived = row.active;
-                let drawn = command_row_parts(id.clone(), row, compact, tokens).on_click(
-                    cx.listener(move |shell, _event, window, cx| {
+                let drawn = command_row_in_direction(id.clone(), row, compact, direction, tokens)
+                    .on_click(cx.listener(move |shell, _event, window, cx| {
                         if shell.areas.palette.motion.is_open() {
                             shell.run_palette(target.clone(), window, cx);
                         }
-                    }),
-                );
+                    }));
                 children.push(if arrived {
                     vessel_app_kit::popup::fill_in(
                         SharedString::from(format!("{id}-arrive")),
@@ -340,7 +389,7 @@ pub(crate) fn render(
             .children(children)
             .into_any_element()
     };
-    let search = palette.search.bare(tokens, cx);
+    let search = workspace::search_with_back(shell, tokens, cx);
     Some(command_frame_animated(
         CommandFrame {
             search,
@@ -360,4 +409,26 @@ pub(crate) fn render(
         window,
         cx,
     ))
+}
+
+#[cfg(test)]
+#[gpui::test]
+fn open_palette_rephrases_its_targets_without_replacing_the_focused_query(
+    cx: &mut gpui::TestAppContext,
+) {
+    use crate::shell::language_tests;
+
+    language_tests::init(cx);
+    language_tests::preserves(
+        cx,
+        Shell::open_palette,
+        |shell| &shell.areas.palette.search,
+        |shell| {
+            assert_eq!(shell.areas.palette.query, "typed ABCDE");
+            assert!(shell.palette_all().iter().any(|entry| {
+                entry.target == Target::Settings(Section::General)
+                    && entry.label.starts_with("설정:")
+            }));
+        },
+    );
 }

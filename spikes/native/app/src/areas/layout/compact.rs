@@ -165,9 +165,18 @@ pub(super) fn header(
         .flex_none()
         .child(switch)
         .child(more)
+        .children(crate::areas::plugin_items::buttons::header(
+            shell,
+            tokens,
+            ControlSizing::Touch,
+            cx,
+        ))
         .child(toggle);
     let (title, subtitle) = match heading(shell, tokens) {
-        Some(session) => (session.title, Some(session.line)),
+        Some(session) => (
+            workspace_menu::title::display_name(shell).map_or(session.title, str::to_owned),
+            Some(session.line),
+        ),
         None => (String::new(), None),
     };
     let row = frame(
@@ -224,8 +233,8 @@ impl Shell {
     /// A row's press: show that tab and close the sheet (Paseo's
     /// `onSelectSwitcherTab`).
     fn compact_select(&mut self, tab: TabId, window: &mut Window, cx: &mut Context<'_, Self>) {
-        self.layout_select(tab, cx);
         self.compact_close_switcher(window, cx);
+        let _selected = self.layout_select(tab, window, cx);
     }
 
     /// A row's "…": the tab menu, under it, over the sheet.

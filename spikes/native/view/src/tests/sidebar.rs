@@ -4,9 +4,10 @@
 use vessel_proto::{SessionInfo, SessionStatus};
 
 use super::fixture::{at, fleet, id, in_folder, machine, session, short};
+use crate::localization::{ENGLISH, Translator};
 use crate::prefs::{Grouping, SessionSort, SidebarView};
 use crate::sidebar::{SIDEBAR_SESSIONS, SIDEBAR_STATUS_SESSIONS, SessionMark, Step, step_session};
-use crate::{Card, Fleet, Lang};
+use crate::{Card, Fleet};
 
 fn running(short: &str, when: &str) -> SessionInfo {
     in_folder(
@@ -107,11 +108,12 @@ fn groups_by_status_across_machines_leaving_empty_groups_out() {
         ..hiding_ended()
     };
     let groups = fleet.sidebar_statuses(view, SIDEBAR_STATUS_SESSIONS);
+    let words = Translator::get(ENGLISH).unwrap().sidebar();
     let labels: Vec<&str> = groups
         .iter()
-        .map(|group| Lang::En.sidebar().mark(group.mark))
+        .map(|group| words.bucket(group.bucket))
         .collect();
-    assert_eq!(labels, ["Idle"]);
+    assert_eq!(labels, ["Done"]);
     let machines: Vec<&str> = groups[0]
         .sessions
         .iter()

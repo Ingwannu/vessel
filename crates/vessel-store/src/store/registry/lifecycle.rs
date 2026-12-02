@@ -11,6 +11,41 @@ use crate::{
 };
 
 impl Store {
+    /// Record an exact retained archive. The node holds the checkout idle through this commit.
+    /// Returns success for a retry at the same archived post-revision.
+    /// # Errors
+    /// Stale revision, missing or shared backing, schedule ownership or unsettled actor leases.
+    pub async fn archive_retained_workspace(
+        &self,
+        workspace: WorkspaceId,
+        expected: RegistryRevision,
+        at: DateTime<Utc>,
+    ) -> Result<(), StoreError> {
+        self.registry_write(RegistryWrite::RetainedLifecycle {
+            workspace,
+            expected,
+            transition: registry::RetainedTransition::Archive { at },
+        })
+        .await
+    }
+
+    /// Reactivate the same retained backing after the node revalidates its placement.
+    /// Returns success for a retry at the same active post-revision.
+    /// # Errors
+    /// Stale revision, missing or shared backing, schedule ownership or an in-flight archive.
+    pub async fn restore_retained_workspace(
+        &self,
+        workspace: WorkspaceId,
+        expected: RegistryRevision,
+    ) -> Result<(), StoreError> {
+        self.registry_write(RegistryWrite::RetainedLifecycle {
+            workspace,
+            expected,
+            transition: registry::RetainedTransition::Restore,
+        })
+        .await
+    }
+
     /// Refuse legacy removal only when the exact backing is retained.
     /// # Errors
     /// The backing reference could not be read.

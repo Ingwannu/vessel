@@ -171,6 +171,269 @@ fn released_catalogs_are_complete() {
 }
 
 #[test]
+fn draft_and_session_captions_interpolate_the_same_live_send_chord() {
+    let words = Translator::get(Locale::from_tag("ja").unwrap()).unwrap();
+    let composer = words.composer_shell();
+    assert_eq!(composer.draft_welcome(), "何に取り組みますか？");
+    assert_eq!(composer.draft_home(), "ホームフォルダー");
+    assert_eq!(
+        composer.draft_placeholder("Ctrl+Enter").unwrap(),
+        "エージェントに何をさせますか？（開始：\u{2068}Ctrl+Enter\u{2069}）"
+    );
+    assert_eq!(
+        composer.session_placeholder("Ctrl+Enter").unwrap(),
+        "エージェントに依頼…（送信：\u{2068}Ctrl+Enter\u{2069}）"
+    );
+}
+
+#[test]
+fn spanish_system_choice_formats_placeholders_plurals_and_numbers() {
+    let locale = resolve_languages(
+        LanguagePreference::System,
+        ["zh-TW", "es_MX.UTF-8", "ko-KR"],
+        None,
+    );
+    assert_eq!(locale.tag(), "es");
+    assert!(locale.is_complete());
+    let words = Translator::get(locale).unwrap();
+    assert_eq!(words.meta().name(), "Español");
+    assert_eq!(words.meta().system(), "Sistema");
+    assert_eq!(
+        words.general().setup_reopen(),
+        "Volver a mostrar la configuración"
+    );
+    assert_eq!(
+        words.examples().welcome("demo").unwrap(),
+        "Hola, \u{2068}demo\u{2069}."
+    );
+    for (count, expected) in [
+        (0, "\u{2068}0\u{2069} sesiones activas"),
+        (1, "\u{2068}1\u{2069} sesión activa"),
+        (2, "\u{2068}2\u{2069} sesiones activas"),
+    ] {
+        assert_eq!(
+            words.examples().sessions(Number::count(count)).unwrap(),
+            expected
+        );
+    }
+    assert_eq!(
+        words
+            .usage()
+            .amount(Number::decimal(1234.5).unwrap())
+            .unwrap(),
+        "1.234,5"
+    );
+}
+
+#[test]
+fn french_system_choice_uses_french_plurals_and_grouping() {
+    let locale = resolve_languages(
+        LanguagePreference::System,
+        ["pt-PT", "fr_CA.UTF-8", "en-CA"],
+        None,
+    );
+    assert_eq!(locale.tag(), "fr");
+    let words = Translator::get(locale).unwrap();
+    assert_eq!(words.meta().language(), "Langue");
+    assert_eq!(
+        words.general().restore_defaults(),
+        "Rétablir les valeurs par défaut"
+    );
+    for (count, expected) in [
+        (0, "\u{2068}0\u{2069} session active"),
+        (1, "\u{2068}1\u{2069} session active"),
+        (2, "\u{2068}2\u{2069} sessions actives"),
+    ] {
+        assert_eq!(
+            words.examples().sessions(Number::count(count)).unwrap(),
+            expected
+        );
+    }
+    assert_eq!(
+        words
+            .usage()
+            .amount(Number::decimal(1234.5).unwrap())
+            .unwrap(),
+        "1\u{202f}234,5"
+    );
+}
+
+#[test]
+fn brazilian_portuguese_keeps_its_regional_system_and_saved_choice() {
+    let portuguese = Locale::from_tag("pt-BR").unwrap();
+    for tag in ["pt", "pt-BR", "PT_br.UTF-8"] {
+        assert_eq!(
+            resolve_languages(LanguagePreference::System, [tag], None),
+            portuguese
+        );
+    }
+    assert_eq!(
+        resolve_languages(LanguagePreference::System, ["pt-PT", "en-CA"], None),
+        ENGLISH
+    );
+    let explicit = LanguagePreference::from_tag("pt-BR");
+    assert_eq!(
+        resolve_languages(explicit, ["es-MX", "en-CA"], None),
+        portuguese
+    );
+    let stored = serde_json::to_string(&explicit).unwrap();
+    assert_eq!(stored, "\"pt-BR\"");
+    assert_eq!(
+        serde_json::from_str::<LanguagePreference>(&stored).unwrap(),
+        explicit
+    );
+    let words = Translator::get(portuguese).unwrap();
+    assert_eq!(words.meta().name(), "Português brasileiro");
+    assert_eq!(words.general().restore_defaults(), "Restaurar padrões");
+    for (count, expected) in [
+        (1, "\u{2068}1\u{2069} sessão ativa"),
+        (2, "\u{2068}2\u{2069} sessões ativas"),
+    ] {
+        assert_eq!(
+            words.examples().sessions(Number::count(count)).unwrap(),
+            expected
+        );
+    }
+}
+
+#[test]
+fn japanese_counts_do_not_require_the_english_plural_branches() {
+    let locale = resolve_languages(LanguagePreference::System, ["ja-JP", "en-US"], None);
+    assert_eq!(locale.tag(), "ja");
+    let words = Translator::get(locale).unwrap();
+    assert_eq!(words.meta().language(), "言語");
+    assert_eq!(words.general().restore_defaults(), "初期設定に戻す");
+    for count in [0, 1, 2] {
+        assert_eq!(
+            words.examples().sessions(Number::count(count)).unwrap(),
+            format!("実行中のセッション \u{2068}{count}\u{2069} 件")
+        );
+    }
+    let day = Date::Day(chrono::NaiveDate::from_ymd_opt(2026, 11, 13).unwrap());
+    assert_eq!(
+        words.examples().date(&day).unwrap(),
+        "ペアリング日：\u{2068}2026年11月13日（金）\u{2069}"
+    );
+}
+
+#[test]
+fn simplified_chinese_reopens_canonical_tag_and_skips_traditional_chinese() {
+    let simplified = Locale::from_tag("zh-CN").unwrap();
+    for tag in ["zh", "ZH_cn.UTF-8", "zh-Hans", "zh-Hans-SG"] {
+        assert_eq!(
+            resolve_languages(LanguagePreference::System, [tag], None),
+            simplified
+        );
+    }
+    assert_eq!(
+        resolve_languages(
+            LanguagePreference::System,
+            ["zh-TW", "zh-Hant", "ja-JP"],
+            None
+        )
+        .tag(),
+        "ja"
+    );
+    let explicit: LanguagePreference = serde_json::from_str("\"zh-CN\"").unwrap();
+    assert_eq!(resolve_languages(explicit, ["ko-KR"], None), simplified);
+    let words = Translator::get(simplified).unwrap();
+    assert_eq!(words.general().restore_defaults(), "恢复默认设置");
+    assert_eq!(
+        words.examples().sessions(Number::count(2)).unwrap(),
+        "\u{2068}2\u{2069} 个活动会话"
+    );
+}
+
+#[test]
+fn russian_uses_the_saved_catalog_and_each_cardinal_form() {
+    let words = Translator::get(resolve_languages(
+        LanguagePreference::from_tag("ru"),
+        ["en-CA"],
+        None,
+    ))
+    .unwrap();
+    assert_eq!(words.locale().tag(), "ru");
+    assert_eq!(words.meta().language(), "Язык");
+    for (count, suffix) in [
+        (0, "активных сессий"),
+        (1, "активная сессия"),
+        (2, "активные сессии"),
+        (5, "активных сессий"),
+        (21, "активная сессия"),
+    ] {
+        assert_eq!(
+            words.examples().sessions(Number::count(count)).unwrap(),
+            format!("\u{2068}{count}\u{2069} {suffix}")
+        );
+    }
+    assert_eq!(
+        words
+            .examples()
+            .sessions(Number::decimal(2.5).unwrap())
+            .unwrap(),
+        "\u{2068}2,5\u{2069} активной сессии"
+    );
+}
+
+#[test]
+fn arabic_keeps_dual_forms_arabic_digits_and_direction_isolates() {
+    let locale = resolve_languages(LanguagePreference::System, ["ar-EG", "en"], None);
+    assert_eq!(locale.tag(), "ar");
+    let words = Translator::get(locale).unwrap();
+    assert_eq!(words.meta().language(), "اللغة");
+    assert_eq!(
+        words.general().restore_defaults(),
+        "استعادة الإعدادات الافتراضية"
+    );
+    for (count, expected) in [
+        (0, "لا توجد جلسات نشطة"),
+        (1, "جلسة نشطة واحدة"),
+        (2, "جلستان نشطتان"),
+        (3, "\u{2068}٣\u{2069} جلسات نشطة"),
+        (11, "\u{2068}١١\u{2069} جلسة نشطة"),
+        (100, "\u{2068}١٠٠\u{2069} جلسة نشطة"),
+    ] {
+        assert_eq!(
+            words.examples().sessions(Number::count(count)).unwrap(),
+            expected
+        );
+    }
+    assert_eq!(
+        words.examples().welcome("demo").unwrap(),
+        "مرحبًا، \u{2068}demo\u{2069}."
+    );
+    assert_eq!(
+        words
+            .usage()
+            .amount(Number::decimal(1234.5).unwrap())
+            .unwrap(),
+        "١٬٢٣٤٫٥"
+    );
+}
+
+#[test]
+fn a_new_english_message_falls_back_without_losing_the_spanish_bundle() {
+    let spanish = runtime::fixture("es", "language = Idioma").unwrap();
+    let english = runtime::fixture(
+        "en",
+        "language = Language\nstatus = { $count ->\n [one] one session\n *[other] many sessions\n}",
+    )
+    .unwrap();
+    for (count, expected) in [(1, "one session"), (2, "many sessions")] {
+        let mut args = FluentArgs::new();
+        args.set("count", count);
+        assert_eq!(
+            resolve(&spanish, &english, "status", Some(&args)).unwrap(),
+            expected
+        );
+    }
+    assert_eq!(
+        resolve(&spanish, &english, "language", None).unwrap(),
+        "Idioma"
+    );
+}
+
+#[test]
 fn broken_messages_retain_defensive_english_fallback() {
     let partial = runtime::fixture("ru", "hello = Привет\nbroken = { $unknown }").unwrap();
     let english = runtime::fixture(
@@ -369,4 +632,115 @@ fn stored_preferences_are_tags_and_unknown_values_fall_back_to_system() {
             format!("\"{canonical}\"")
         );
     }
+}
+
+#[test]
+fn host_idle_cleanup_keeps_tooltip_paragraphs_and_formats_the_reported_delay() {
+    let en = Translator::get(ENGLISH).unwrap();
+    let fr = Translator::get(Locale::from_tag("fr").unwrap()).unwrap();
+    let ru = Translator::get(Locale::from_tag("ru").unwrap()).unwrap();
+
+    assert_eq!(
+        en.host_agents().idle_info(),
+        "Stops the agent's process while keeping its conversation. Send a message to resume.\n\nActive work, pending notifications, and provider safety checks prevent cleanup."
+    );
+    assert_eq!(fr.about().machine_offline(), "Hors ligne");
+    assert_eq!(
+        fr.host_agents().idle_default_hint(),
+        "Libère de la mémoire après une heure d’inactivité."
+    );
+    assert_eq!(
+        fr.host_agents().idle_minutes(Number::count(1)).unwrap(),
+        "Libère de la mémoire après une minute d’inactivité."
+    );
+    assert_eq!(
+        ru.host_agents().idle_minutes(Number::count(22)).unwrap(),
+        "Освобождает память через \u{2068}22\u{2069} минуты бездействия."
+    );
+}
+
+#[test]
+fn archive_and_board_keep_machine_names_and_use_the_selected_catalog() {
+    let ja = Translator::get(Locale::from_tag("ja").unwrap()).unwrap();
+    let ar = Translator::get(Locale::from_tag("ar").unwrap()).unwrap();
+    assert_eq!(
+        ja.board().archive_search(),
+        "アーカイブ済みセッションを検索"
+    );
+    assert_eq!(ja.board().archive_no_results(), "結果が見つかりません。");
+    assert_eq!(
+        ja.board().empty_machine("test-01").unwrap(),
+        "\u{2068}test-01\u{2069} にセッションはまだありません"
+    );
+    assert_eq!(
+        ar.board().archive_more(Number::count(30)).unwrap(),
+        "عرض \u{2068}٣٠\u{2069} أخرى"
+    );
+}
+
+#[test]
+fn arabic_permission_labels_localize_once_actions_without_changing_provider_grants() {
+    use crate::timeline::{AnswerWords, answer_words};
+    use vessel_proto::{PermissionOption, PermissionOptionId, PermissionOptionKind};
+
+    let words = Translator::get(Locale::from_tag("ar").unwrap())
+        .unwrap()
+        .chat_permission();
+    let grant = "Allow on this session: fixture/path.rs";
+    let options = [
+        PermissionOption {
+            id: PermissionOptionId::new("once"),
+            name: "Yes".to_owned(),
+            kind: PermissionOptionKind::AllowOnce,
+        },
+        PermissionOption {
+            id: PermissionOptionId::new("scope"),
+            name: grant.to_owned(),
+            kind: PermissionOptionKind::AllowAlways,
+        },
+        PermissionOption {
+            id: PermissionOptionId::new("deny"),
+            name: "No".to_owned(),
+            kind: PermissionOptionKind::RejectOnce,
+        },
+    ];
+    let labels = answer_words(&options, |kind| words.option_label(kind));
+    assert!(matches!(labels[1], AnswerWords::Agent(value) if value == grant));
+    assert_eq!(
+        labels
+            .into_iter()
+            .map(|answer| words.answer_label(answer))
+            .collect::<Vec<_>>(),
+        ["سماح", grant, "رفض"]
+    );
+    assert_eq!(
+        words.count(Number::count(1), Number::count(3)).unwrap(),
+        "\u{2068}١\u{2069} من \u{2068}٣\u{2069}"
+    );
+}
+
+#[test]
+fn sidebar_statuses_match_the_active_catalog_and_have_distinct_buckets() {
+    use crate::attention::Bucket;
+
+    let ar = Translator::get(Locale::from_tag("ar").unwrap()).unwrap();
+    let ko = Translator::get(Locale::from_tag("ko").unwrap()).unwrap();
+    assert_eq!(
+        [
+            Bucket::NeedsInput,
+            Bucket::Failed,
+            Bucket::Working,
+            Bucket::Review,
+            Bucket::Done,
+        ]
+        .map(|bucket| ar.sidebar().bucket(bucket)),
+        [
+            "بانتظار إدخال",
+            "فشل",
+            "قيد العمل",
+            "جاهز للمراجعة",
+            "مكتمل"
+        ]
+    );
+    assert_eq!(ko.sidebar().bucket(Bucket::Review), "검토 대기");
 }

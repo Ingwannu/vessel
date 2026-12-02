@@ -1,9 +1,12 @@
 # Releases, installers and updates (milestone 12, track R)
 
 A workspace of its own: the crates the native app (`spikes/native`) links
-for its updates and its log, the release tools, and the patched GPUI crates
-(`patches/`, not members; `patches/README.md`). What the track built and
-why is in `docs/plans/backend-m12-release.md`.
+for its updates and its log, the release tools, and the small GPUI window
+used to check target compatibility. What the track built and why is in
+`docs/plans/backend-m12-release.md`. Cargo fetches the pinned
+[GPUI compatibility packages](patches/README.md#fetching-the-pinned-sources)
+by HTTPS. Packaging carries the original GPUI license texts from
+`licenses/`.
 
 ## Crates, and what may depend on what
 
@@ -38,8 +41,8 @@ cd spikes/release
 cargo fmt --all --check
 node ../../scripts/check-rust-size.mjs --workspace .     # file budget
 node ../../scripts/check-boundaries.mjs --workspace .    # the tables above
-cargo clippy --all-targets -- -D warnings
-cargo test
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
 python3 -I -B -m unittest discover -s tools -p 'test_*.py'   # patch-feed.py
 ```
 
@@ -47,6 +50,12 @@ The file budget is the main workspace's (`docs/QUALITY.md`, M3): a file of
 product code over 500 lines fails, and this workspace has none
 (2026-11-14: the largest is `updater/src/manifest.rs`, 449 lines), so it
 keeps no list of exceptions.
+
+## Vessel 1 GPUI desktop
+
+The [separate desktop recipe](paseo-desktop/README.md) packages the native
+app connected to the Vessel 1 daemon. It reuses this workspace's compile
+step and provides its own installer identity and artifact set.
 
 ## Building a release (ADR 0099)
 

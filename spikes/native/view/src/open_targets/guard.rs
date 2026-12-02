@@ -79,7 +79,7 @@ fn resolve(path: &Path, probe: &dyn Probe) -> Result<PathBuf, Refused> {
     }
     let resolved = probe
         .canonical(path)
-        .map(plain)
+        .map(desktop_path)
         .map_err(|_missing| Refused::Missing(path.to_path_buf()))?;
     // Absolute on every platform means `/…`, `C:\…` or `\\…`: never `-`.
     // Checked anyway, so an argument can never be taken as an option.
@@ -91,7 +91,8 @@ fn resolve(path: &Path, probe: &dyn Probe) -> Result<PathBuf, Refused> {
 
 /// Windows names a canonical drive path `\\?\C:\…`; editors and Explorer
 /// take `C:\…`. Other forms (`\\?\UNC\…`) are kept as they are.
-fn plain(path: PathBuf) -> PathBuf {
+#[must_use]
+pub fn desktop_path(path: PathBuf) -> PathBuf {
     let text = path.to_string_lossy().into_owned();
     let Some(rest) = text.strip_prefix(r"\\?\") else {
         return path;
@@ -107,5 +108,5 @@ fn plain(path: PathBuf) -> PathBuf {
 
 #[cfg(test)]
 pub(super) fn plain_for_tests(path: &str) -> PathBuf {
-    plain(PathBuf::from(path))
+    desktop_path(PathBuf::from(path))
 }

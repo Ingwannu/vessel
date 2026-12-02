@@ -10,6 +10,7 @@ use tokio::sync::mpsc::Receiver;
 use vessel_app_kit::ui::{ParentElement as _, Styled as _, div};
 use vessel_app_link::Command;
 use vessel_app_link::terminal_profiles::Answer;
+use vessel_app_view::terminal_profiles::{Draft, Target, with_draft};
 use vessel_app_view::{Machine, Reach};
 use vessel_proto::ErrorCode;
 
@@ -21,7 +22,7 @@ struct Probe(Entity<Shell>, Receiver<Command>);
 impl Render for Probe {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         self.0.update(cx, |shell, cx| {
-            shell.settle_terminal_profiles(window);
+            shell.settle_terminal_profiles(window, cx);
             let tokens = vessel_app_kit::tokens(cx);
             div()
                 .size_full()
@@ -64,11 +65,15 @@ fn open(cx: &mut TestAppContext) -> (Entity<Probe>, &mut VisualTestContext) {
 
 /// Every profiles ask sent since the last look.
 fn asks(probe: &Entity<Probe>, cx: &mut VisualTestContext) -> Vec<Ask> {
+    asks_for(probe, cx, "laptop")
+}
+
+fn asks_for(probe: &Entity<Probe>, cx: &mut VisualTestContext, machine: &str) -> Vec<Ask> {
     probe.update(cx, |probe, _cx| {
         let mut asked = Vec::new();
         while let Ok(command) = probe.1.try_recv() {
             if let Command::TerminalProfiles(ask) = command {
-                assert_eq!(ask.machine.as_str(), "laptop");
+                assert_eq!(ask.machine.as_str(), machine);
                 asked.push(ask);
             }
         }
@@ -269,4 +274,105 @@ fn a_machine_not_connected_is_not_asked(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(asks(&probe, cx).is_empty());
     assert!(cx.debug_bounds("terminal-profiles-add").is_none());
+}
+
+fn select_host(probe: &Entity<Probe>, host: &str, cx: &mut VisualTestContext) -> Ask {
+    probe.update(cx, |probe, cx| {
+        probe.0.update(cx, |shell, cx| {
+            shell.areas.settings.machine = Some(host.to_owned());
+            cx.notify();
+        });
+        cx.notify();
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let [ask]: [Ask; 1] = asks_for(probe, cx, host).try_into().unwrap();
+    assert!(ask.save.is_none());
+    ask
+}
+
+#[gpui::test]
+fn an_editor_from_the_previous_host_cannot_save_and_the_new_host_reopens_its_profile(
+    cx: &mut TestAppContext,
+) {
+    let (probe, cx) = listed(cx);
+    let pi = Id::parse("pi").unwrap();
+    let desk = with_draft(
+        &shipped(),
+        &Target::Edit(pi.clone()),
+        &Draft {
+            name: "Desk shell".to_owned(),
+            command: "desk-shell".to_owned(),
+            args: "--fixture".to_owned(),
+        },
+    )
+    .unwrap();
+    probe.update(cx, |probe, cx| {
+        probe.0.update(cx, |shell, _| {
+            shell.fleet.machines.push(Machine {
+                name: "desk".to_owned(),
+                ..laptop()
+            });
+        });
+    });
+    click(cx, "terminal-profile-edit-pi");
+    let old_source = probe.update_in(cx, |probe, window, cx| {
+        probe.0.update(cx, |shell, cx| {
+            let edit = shell.areas.terminal_profiles.edit.as_ref().unwrap();
+            edit.name.set_text("Unsaved laptop draft", window, cx);
+            edit.source()
+        })
+    });
+
+    let read = select_host(&probe, "desk", cx);
+    assert!(cx.debug_bounds("terminal-profile-save").is_none());
+    answer(&probe, &read, Ok(desk.clone()), cx);
+    click(cx, "terminal-profile-edit-pi");
+    probe.update_in(cx, |probe, window, cx| {
+        probe.0.update(cx, |shell, cx| {
+            let edit = shell.areas.terminal_profiles.edit.as_ref().unwrap();
+            assert_eq!(edit.name.text(cx), "Desk shell");
+            edit.name.set_text("Saved desk shell", window, cx);
+            shell.terminal_profile_save(old_source, window, cx);
+        });
+    });
+    assert!(asks_for(&probe, cx, "desk").is_empty());
+
+    click(cx, "terminal-profile-save");
+    let [write]: [Ask; 1] = asks_for(&probe, cx, "desk").try_into().unwrap();
+    let saved = write.save.as_ref().unwrap();
+    let changed = saved.get(&pi).unwrap();
+    assert_eq!(saved.entries().len(), desk.entries().len());
+    assert_eq!(changed.name().as_str(), "Saved desk shell");
+    assert_eq!(
+        vessel_app_view::terminal_profiles::command_line(changed),
+        "desk-shell --fixture"
+    );
+    assert!(
+        desk.entries()
+            .iter()
+            .filter(|entry| entry.id() != &pi)
+            .all(|entry| saved.get(entry.id()) == Some(entry))
+    );
+    answer(&probe, &write, Ok(saved.clone()), cx);
+
+    let read = select_host(&probe, "laptop", cx);
+    answer(&probe, &read, Ok(shipped()), cx);
+    let read = select_host(&probe, "desk", cx);
+    answer(&probe, &read, Ok(saved.clone()), cx);
+    click(cx, "terminal-profile-edit-pi");
+    probe.read_with(cx, |probe, cx| {
+        let shell = probe.0.read(cx);
+        let edit = shell.areas.terminal_profiles.edit.as_ref().unwrap();
+        assert_eq!(edit.name.text(cx), "Saved desk shell");
+        assert_eq!(
+            shell
+                .areas
+                .terminal_profiles
+                .listings
+                .get(&MachineKey::from_book("laptop"))
+                .and_then(Listing::profiles),
+            Some(&shipped())
+        );
+    });
 }

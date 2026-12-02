@@ -38,10 +38,16 @@ export const DEFAULT_PREFERENCES: Preferences = {
     sort: "created",
     ended: true,
     labels: [],
-    usage: false,
+    usage: true,
     trailing: "timestamp",
   },
-  usage: { display: "used", host: null, pins: null },
+  usage: {
+    display: "used",
+    host: null,
+    pins: null,
+    card_order: [],
+    card_visibility: {},
+  },
   defaults: {},
 };
 
@@ -160,6 +166,28 @@ export function applyChange(
       return { ...prefs, usage: { ...prefs.usage, host: change.value } };
     case "usage_pins":
       return { ...prefs, usage: { ...prefs.usage, pins: change.value } };
+    case "usage_card_visibility":
+      return {
+        ...prefs,
+        usage: {
+          ...prefs.usage,
+          card_visibility: {
+            ...prefs.usage.card_visibility,
+            [change.value.id]: change.value.visible,
+          },
+        },
+      };
+    case "usage_card_first":
+      return {
+        ...prefs,
+        usage: {
+          ...prefs.usage,
+          card_order: [
+            change.value,
+            ...prefs.usage.card_order.filter((id) => id !== change.value),
+          ],
+        },
+      };
     case "shortcuts":
       return {
         ...prefs,

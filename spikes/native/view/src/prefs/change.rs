@@ -4,7 +4,7 @@
 //! other.
 
 use serde::{Deserialize, Serialize};
-use vessel_proto::{HarnessKind, NodeId, ProfileName};
+use vessel_proto::{HarnessKind, NodeId, ProfileName, usage_reports::UsageReportId};
 
 use super::{
     ActionId, AgentDefaults, AgentKind, Alerts, Animations, Bindings, Choices, CodeSize,
@@ -28,6 +28,15 @@ pub enum PreferenceChange {
             vessel_proto::limits::LimitKey,
         >,
     ),
+    /// Show or hide one report card on this device.
+    UsageCardVisibility {
+        /// Identifies one source and account independently of labels.
+        id: UsageReportId,
+        /// Whether to show the card and its pinned windows.
+        visible: bool,
+    },
+    /// Place one report before all other report cards on this device.
+    UsageCardFirst(UsageReportId),
     /// The app language; applies at once on every screen.
     Language(crate::localization::LanguagePreference),
     /// The theme.
@@ -40,6 +49,10 @@ pub enum PreferenceChange {
     ContentWidth(ContentWidth),
     /// How a conversation shows tool calls.
     Conversation(ConversationDisplay),
+    /// Whether a reasoning disclosure opens by default.
+    AutoExpandReasoning(bool),
+    /// Whether wide conversations show the prompt navigation rail.
+    ChatOutline(Panel),
     /// Whether the app moves.
     Animations(Animations),
     /// Whether the sidebar shows.
@@ -199,12 +212,20 @@ impl Preferences {
             PreferenceChange::UsageDisplay(display) => self.usage.display = *display,
             PreferenceChange::UsageHost(host) => self.usage.host = *host,
             PreferenceChange::UsagePins(pins) => self.usage.pins = pins.clone(),
+            PreferenceChange::UsageCardVisibility { id, visible } => {
+                self.usage.set_card_visibility(id, *visible);
+            }
+            PreferenceChange::UsageCardFirst(id) => self.usage.move_card_first(id),
             PreferenceChange::Language(language) => self.language = *language,
             PreferenceChange::Theme(theme) => self.appearance.theme = *theme,
             PreferenceChange::InterfaceSize(size) => self.appearance.interface_size = *size,
             PreferenceChange::CodeSize(size) => self.appearance.code_size = *size,
             PreferenceChange::ContentWidth(width) => self.appearance.content_width = *width,
             PreferenceChange::Conversation(display) => self.appearance.conversation = *display,
+            PreferenceChange::AutoExpandReasoning(expand) => {
+                self.appearance.auto_expand_reasoning = *expand;
+            }
+            PreferenceChange::ChatOutline(panel) => self.appearance.chat_outline = *panel,
             PreferenceChange::Animations(animations) => self.appearance.animations = *animations,
             PreferenceChange::SidebarPanel(panel) => self.layout.sidebar = *panel,
             PreferenceChange::InspectorPanel(panel) => self.layout.inspector = *panel,

@@ -241,6 +241,7 @@ fn project() -> ProjectInfo {
         id: p1(),
         name: "vessel".parse().unwrap(),
         root: "/work/vessel".into(),
+        directory_identity: None,
         git: true,
         default_branch: Some("origin/main".parse().unwrap()),
         state: ProjectState::Ready,

@@ -6,6 +6,100 @@ wire is protocol 11's `crates/vessel-proto/src/forge/`, the provider
 `crates/vessel-forge`, the node's part `crates/vessel-node/src/forge/`).
 Amends ADR 0019.
 
+## Explicit change-request watches
+
+Paseo 0.18.1's F-E86 and F-E87 share one subscription. An agent asks to
+watch a PR or MR by URL and receives the current head, state, checks and
+review decision. New failed or passing checks, comments, reviews,
+approvals and closure become batched follow-up messages after the current
+turn. The owning chat lists the subscription as an idle monitor with a
+Stop action. Unsubscribe and Stop withdraw undelivered updates. Closure
+ends the monitor and can still supply a final digest. Archive and delete
+end the watch. Recovery after a restart must revalidate the owning chat,
+the provider and the open change request.
+
+The GitHub source in `vessel_forge::change_watch` consumes the existing
+typed PR and timeline reads. It binds HTTPS GitHub PR URLs to the exact
+host and repository already authorized by the caller (including an
+authenticated GitHub Enterprise host when configured). A pasted URL
+cannot select a new host, repository or credential. The pane uses
+foreground priority and a monitor's reads share the background budget.
+A complete initial read seeds history. If the bounded provider timeline
+or check read is incomplete, the caller can expose stale availability
+while retaining the previous observation. The reducer bounds seen
+activity and digest size, signals overflow and keeps the terminal event.
+Digests carry typed facts. The actor must quote external check names as
+untrusted data. Review and comment bodies and provider-supplied URLs
+stay out of the agent digest.
+
+The node keeps the branch watcher and manual Feedback on their existing
+paths. The MCP tools `subscribe_change_request` and
+`unsubscribe_change_request` reach `pr.watch` and `pr.unwatch` for the
+authenticated local agent only. The node resolves the chat's registered
+Git checkout, compares the URL to its exact origin, and checks again after
+the provider read. A watch that loses that authorization cannot deliver
+an update. Its opaque registration id lets a late read or Stop affect
+only the original instance, including after a replacement or restart.
+
+`ChangeWatches` atomically saves active registrations and their latest
+complete baseline in the node's private data directory. A restored
+registration is stale until a successful refresh. Cancelling commits
+the removal before acknowledging it. The refresh loop shares one read
+per canonical URL and authorized project identity on each pass and caps admission to 32 registrations,
+four per chat. Archive and deletion retire the session's watches. A
+durable chat without a live actor can keep its monitor and resume
+receiving updates when the actor is available again.
+
+Keep the 30-second digest with its monitor until the session actor
+accepts it between turns. The actor checks its own turn and normal queue,
+and the registry serializes that acceptance with Stop. A busy actor
+never queues a background digest. Undelivered batches stay in memory,
+and restart restores the committed baseline. This avoids both the ability
+to inject into an ongoing turn and the need to identify prompts by text
+after posting them to the normal queue.
+
+The native chat's Background work panel reads `session.background_work`
+only while open and cancels the exact row through `session.background_stop`.
+The former requires the ordinary Read scope, and a human Stop requires
+Operate. The panel refreshes by a bounded unary read every five seconds
+while open. Replies and operations are bound to the captured physical
+connection, chat and request. An idle monitor never contributes to the
+agent's Running state.
+
+For GitLab, the node reads a PAT named `VESSEL_GITLAB_TOKEN` from its
+private fleet secret store and binds it at startup to the exact HTTPS
+host named by `VESSEL_GITLAB_HOST`. The token stays out of child process
+environments and is sent only in a sensitive header on explicit API v4
+requests. No redirect or paging link can select a new destination. A
+node has one explicit GitLab host for this reader.
+
+The checkout's authenticated project record selects the MR's target
+project. A same-project URL uses that project directly. An upstream URL
+requires the checkout to be a verified direct fork, and the MR to name
+the same numeric source and target. The node saves the verified numeric
+checkout, target and MR IDs with the watch so a moved or recreated
+project cannot inherit it. The adapter rechecks the MR's bound IDs, head,
+pipeline and fork after an open observation. Discussion IDs deduplicate
+human notes and approval system notes. Approval counts are optional on
+editions and accounts that cannot read that endpoint. Checks use verified
+head pipeline jobs and failing bridges. When job details are restricted,
+the authenticated pipeline result still supplies its status. A pipeline
+for a synthetic merge commit gives unknown source-head checks. Invalid
+pagination or an exceeded bound leaves the previous observation intact.
+
+GitHub and GitLab watches are gated by `CHANGE_REQUEST_WATCH_PROTOCOL`.
+Integration assigns the version and generates the typed wire before
+running the combined gate. Gitea-family sign-in, installations that
+publish their API under a URL subpath, indirect forks, and synthetic
+merge-result jobs remain unsupported by this reader.
+
+The web structured chat uses the same read and stop calls. While its
+panel is open, it supplies the last visible list to the bounded node
+wait, which rechecks it when the registry changes. This reuses connection
+wait limits and works with peers that return immediately on a forwarded
+request. Closing, disconnecting or changing chats drops the subscription
+locally. Each new panel or reconnect starts with an authoritative read.
+
 ## Context
 
 agent-orchestrator, GOAT and Paseo follow a session's pull request: its

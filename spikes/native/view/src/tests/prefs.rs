@@ -11,13 +11,13 @@ use std::collections::BTreeMap;
 
 use vessel_proto::{ChoiceValue, HarnessKind, NodeId, OptionId, OptionValueId};
 
-use crate::Lang;
 use crate::files::{FileFault, FileProblem};
 use crate::prefs::{
-    ActionId, AgentKind, Bindings, Choices, ContentWidth, ExplorerSort, Grouping, InvalidActionId,
-    InvalidKeyBinding, Kept, KeyBinding, LaunchOnly, MAX_ACTIONS, MAX_MACHINES, MachineDefaults,
-    Panel, PreferenceChange, Preferences, Refused, SendKey, ShortcutEdit, ShortcutTarget,
-    SidebarTrailing, SidebarView, TerminalPreferences, Theme, TurnDelivery,
+    ActionId, AgentKind, Bindings, Choices, ContentWidth, ConversationDisplay, ExplorerSort,
+    Grouping, InvalidActionId, InvalidKeyBinding, Kept, KeyBinding, LaunchOnly, MAX_ACTIONS,
+    MAX_MACHINES, MachineDefaults, Panel, PreferenceChange, Preferences, Refused, SendKey,
+    ShortcutEdit, ShortcutTarget, SidebarTrailing, SidebarView, TerminalPreferences, Theme,
+    TurnDelivery,
 };
 
 const DEFAULT: &str = r#"{"appearance":{"theme":"system","interface_size":14,"code_size":12,"content_width":"comfortable","conversation":"full"},"layout":{"sidebar":"shown","inspector":"shown","explorer_sort":"name"},"composer":{"send":"enter","delivery":"steer"},"shortcuts":{},"notifications":{"alerts":"off","title":true},"sidebar":{"group":"machine","sort":"created","ended":true,"labels":[],"usage":false,"trailing":"timestamp"},"usage":{"display":"used","host":null,"pins":null},"defaults":{}}"#;
@@ -57,7 +57,7 @@ fn defaults_are_the_contracts() {
         .replacen('{', &format!(r#"{{{USAGE},"language":"system","#), 1)
         .replacen(
             r#""conversation":"full""#,
-            r#""conversation":"full","animations":"on""#,
+            r#""conversation":"collapse_turns","chat_outline":"shown","animations":"on""#,
             1,
         )
         .replacen(r#""group":"machine""#, r#""group":"project""#, 1);
@@ -66,10 +66,11 @@ fn defaults_are_the_contracts() {
         serde_json::from_str::<Preferences>(&native_default).unwrap(),
         values
     );
-    // The page's document reads as the defaults but for the grouping it
-    // names: a stored choice is kept, only a missing one takes Project.
-    let page = serde_json::from_str::<Preferences>(DEFAULT).unwrap();
+    // An existing explicit page display and group remain the user's choice.
+    let mut page = serde_json::from_str::<Preferences>(DEFAULT).unwrap();
     assert_eq!(page.sidebar.group, Grouping::Machine);
+    assert_eq!(page.appearance.conversation, ConversationDisplay::Full);
+    page.appearance.conversation = ConversationDisplay::CollapseTurns;
     let page = Preferences {
         sidebar: SidebarView {
             group: Grouping::Project,
@@ -79,6 +80,24 @@ fn defaults_are_the_contracts() {
     };
     assert_eq!(page, values);
     assert_eq!(serde_json::from_str::<Preferences>("{}").unwrap(), values);
+}
+
+#[test]
+fn old_or_unrecognized_chat_display_keeps_full_and_new_profiles_collapse_turns() {
+    assert_eq!(
+        Preferences::default().appearance.conversation,
+        ConversationDisplay::CollapseTurns
+    );
+    for old in [
+        r#"{"appearance":{}}"#,
+        r#"{"appearance":{"conversation":"future"}}"#,
+        r#"{"appearance":{"conversation":null}}"#,
+    ] {
+        let read: Preferences = serde_json::from_str(old).unwrap();
+        assert_eq!(read.appearance.conversation, ConversationDisplay::Full);
+        assert_eq!(read.appearance.chat_outline, Panel::Shown);
+        assert!(!read.appearance.auto_expand_reasoning);
+    }
 }
 
 #[test]
@@ -379,39 +398,7 @@ fn an_agents_choices_are_bounded() {
 }
 
 #[test]
-fn where_they_are_kept_said_only_when_it_is_not_a_file() {
-    let words = Lang::En.settings();
-    assert_eq!(
-        words.kept_why(&Kept::File {
-            path: "/x".to_owned()
-        }),
-        None
-    );
-    assert_eq!(
-        words
-            .kept_why(&Kept::ThisLaunch {
-                why: LaunchOnly::NoPlace
-            })
-            .as_deref(),
-        Some("Kept until Vessel quits: this computer gives Vessel no place to keep them.")
-    );
-    let unreadable = words
-        .kept_why(&Kept::ThisLaunch {
-            why: LaunchOnly::Unreadable {
-                fault: FileFault {
-                    path: "/c/app-prefs.json".to_owned(),
-                    at: Some((1, 2)),
-                    problem: FileProblem::NotJson,
-                    field: None,
-                },
-            },
-        })
-        .unwrap();
-    assert!(unreadable.contains("Fix or remove it, then restart Vessel."));
-    assert!(
-        unreadable.contains("line 1, column 2: this is not JSON"),
-        "{unreadable}"
-    );
+fn launch_only_reason_keeps_its_typed_json_representation() {
     assert_eq!(
         serde_json::to_string(&Kept::ThisLaunch {
             why: LaunchOnly::Unreadable {
@@ -531,6 +518,24 @@ fn animations_are_kept_changed_alone_and_lenient() {
     let unknown: Preferences =
         serde_json::from_str(r#"{"appearance":{"animations":"sometimes"}}"#).unwrap();
     assert_eq!(unknown.appearance.animations, Animations::On);
+}
+
+#[test]
+fn reasoning_expansion_defaults_off_and_round_trips_a_user_choice() {
+    let original: Preferences = serde_json::from_str(DEFAULT).unwrap();
+    assert!(!original.appearance.auto_expand_reasoning);
+    let enabled = original
+        .changed(&PreferenceChange::AutoExpandReasoning(true))
+        .unwrap();
+    let reopened: Preferences =
+        serde_json::from_str(&serde_json::to_string(&enabled).unwrap()).unwrap();
+    assert!(reopened.appearance.auto_expand_reasoning);
+    assert_eq!(
+        reopened
+            .changed(&PreferenceChange::AutoExpandReasoning(false))
+            .unwrap(),
+        original
+    );
 }
 
 #[test]

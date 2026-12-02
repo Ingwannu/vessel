@@ -9,18 +9,36 @@ impl Shell {
         let DraftKey::Session { session } = key else {
             return;
         };
-        let Some(tray) = self.areas.composer.trays.get_mut(key) else {
-            return;
-        };
-        let Some(item) = tray
-            .items()
-            .iter()
-            .find(|item| intent.matches(item))
+        let Some(item) = self
+            .areas
+            .composer
+            .trays
+            .get(key)
+            .and_then(|tray| {
+                tray.items().iter().find(|item| {
+                    intent.matches(item)
+                        && matches!(
+                            item.state,
+                            ItemState::Failed {
+                                again: Again::Resume(_) | Again::Restart,
+                                ..
+                            }
+                        )
+                })
+            })
             .map(|item| item.key)
         else {
             return;
         };
-        let _retried = tray.retry(item);
+        if !self.admit_upload_retry(session) {
+            return;
+        }
+        let Some(tray) = self.areas.composer.trays.get_mut(key) else {
+            return;
+        };
+        if !tray.retry(item) {
+            return;
+        }
         self.retry_creation_capabilities(session, cx);
         self.composer_pump(session, cx);
     }
@@ -52,6 +70,9 @@ impl Shell {
     }
 
     fn composer_remove(&mut self, key: DraftKey, intent: &ItemIntent, cx: &mut Context<'_, Self>) {
+        if self.workspace_creation_locked(key) {
+            return;
+        }
         if let DraftKey::Session { session } = key
             && self
                 .areas

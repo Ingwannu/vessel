@@ -65,6 +65,7 @@ pub mod picker;
 pub mod popover;
 pub mod popup;
 pub mod qr;
+pub mod reading_direction;
 pub mod resize;
 
 pub mod screen_header;

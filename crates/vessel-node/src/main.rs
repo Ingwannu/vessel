@@ -206,8 +206,11 @@ async fn run(dir: DataDir, args: Run) -> ExitCode {
     config.vessel_mcp = vessel_beside_me();
     // Pull requests (ADR 0029): this environment's tokens and the
     // machine's `gh`, found here (the library reads no environment).
-    config.forge =
-        vessel_node::ForgeSetup::found(|name| std::env::var_os(name), &config.harness_lookup);
+    config.forge = vessel_node::ForgeSetup::found(
+        |name| std::env::var_os(name),
+        &config.harness_lookup,
+        &config.data_dir,
+    );
 
     // Before the node starts (and says it listens), so neither a hang-up
     // nor a stop sent once it is ready can kill it.

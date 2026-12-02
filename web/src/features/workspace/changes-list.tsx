@@ -32,6 +32,7 @@ function fenceOf(path: string): string {
 }
 
 export function ChangesList({
+  node,
   session,
   files,
   states,
@@ -39,6 +40,7 @@ export function ChangesList({
   closed,
   actions,
 }: {
+  node: import("../../wire/bridge").NodeKey;
   session: SessionId;
   files: readonly FileChange[];
   states: ReadonlyMap<RelPath, FileState>;
@@ -73,7 +75,7 @@ export function ChangesList({
       }
     }
   }, [drawn, states, want]);
-  const selection = useSelectionAsk(scroller, session, fenceOf);
+  const selection = useSelectionAsk(scroller, node, session, fenceOf);
   return (
     <div className="changes-scroll" ref={scroller}>
       <section className="changes-list" aria-label="Changed files">

@@ -10,21 +10,39 @@
 //!   its agent asks questions as a new session of that creator would.
 //! - Order, so a refusal starts nothing and leaves nothing: draining, then
 //!   the claim (one start again per session), then what the stored row
-//!   says (`Sessions::ended`), then its profile, then the grant and a
-//!   routed profile's token; only then is a process started. A failure
+//!   says (`Sessions::ended`), then its launch directory and profile,
+//!   then the grant and a routed profile's token. A failure
 //!   after the grant gives the places back, as `session.create` does.
 //! - A routed session keeps its route (ADR 0015), as a move does: a
 //!   profile whose route changed since is refused (`unsupported`) rather
 //!   than run the conversation through another provider.
 
 use vessel_proto::workspace::SessionPlace;
-use vessel_proto::{SessionId, SessionInfo};
+use vessel_proto::{SessionId, SessionInfo, SessionSpec};
+use vessel_session::SessionError;
 
 use super::{Connection, NodeService};
 use crate::error::ServiceError;
 use crate::sessions::again;
 
 impl NodeService {
+    /// Admission for a process launch. Stored conversation reads never
+    /// call it, so an unavailable checkout leaves its chat readable.
+    pub(super) async fn require_launch_directory(
+        &self,
+        spec: &SessionSpec,
+    ) -> Result<(), ServiceError> {
+        let cwd = spec.cwd.clone();
+        let home = self.profiles.user_home().to_owned();
+        tokio::task::spawn_blocking(move || {
+            vessel_harness::working_directory(cwd.as_deref(), &home).map(|_| ())
+        })
+        .await
+        .map_err(SessionError::Internal)?
+        .map_err(SessionError::Launch)?;
+        Ok(())
+    }
+
     /// Start the ended session `id` again for `connection`'s caller; its
     /// info once its agent is ready.
     /// `rehydrate`, a reload's (TRACKER 803): the stored log's user
@@ -57,6 +75,11 @@ impl NodeService {
             ),
             Some(SessionPlace::Project { .. }) | None => None,
         };
+        // `Sessions::ended` checked a recorded folder. If the spec used
+        // the node's default, check the same home the harness will use.
+        if ended.info.spec.cwd.is_none() {
+            self.require_launch_directory(&ended.info.spec).await?;
+        }
         let mut launch = self.launcher.again(&self.profiles, &ended.info)?;
         launch.rehydrate = rehydrate;
         // The schedules its agent made in its last run go first: a run

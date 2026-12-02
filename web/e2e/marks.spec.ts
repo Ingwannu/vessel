@@ -3,8 +3,12 @@
 // restore and delete, the same in the title bar's menu, the sidebar and
 // the board.
 
+import { mkdirSync, mkdtempSync, renameSync } from "node:fs";
+import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 
+import { loadEnv } from "./fleet";
+import { cli } from "./fleet-home";
 import { closeMenu, startSession, timeline } from "./kit";
 import { openUi } from "./open";
 
@@ -12,6 +16,62 @@ async function act(page: Page, action: string): Promise<void> {
   await page.getByRole("button", { name: "Session actions" }).click();
   await page.getByRole("menuitem", { name: action }).click();
 }
+
+test("reopens saved chat with a missing checkout and waits to start again", async ({
+  page,
+}) => {
+  const env = loadEnv();
+  const parent = mkdtempSync(join(env.root, "resume-directory-"));
+  const cwd = join(parent, "checkout");
+  const moved = join(parent, "moved");
+  mkdirSync(cwd);
+  const origin = await openUi(page);
+  const id = cli(env, [
+    "--node",
+    "laptop",
+    "run",
+    "claude",
+    "--structured",
+    "--detach",
+    "--cwd",
+    cwd,
+  ]).trim();
+  const url = `${origin}/sessions/laptop/${id}`;
+  await page.goto(url);
+  const input = page.getByRole("textbox", { name: "Prompt" });
+  const oldReply = timeline(page).getByText("echo: plain");
+  await input.fill("plain");
+  await input.press("Enter");
+  await expect(oldReply).toBeVisible();
+  await act(page, "Kill");
+  await page.getByRole("dialog").getByRole("button", { name: "Kill" }).click();
+  const ended = page.getByRole("region", { name: "Session ended" });
+  await expect(ended).toBeVisible();
+
+  renameSync(cwd, moved);
+  try {
+    await page.goto(`${origin}/sessions`);
+    await page.goto(url);
+    await expect(oldReply).toBeVisible();
+    const again = ended.getByRole("button", { name: "Start again" });
+    await again.click();
+    await expect(
+      page.getByText(/which is gone.*cannot start again/),
+    ).toContainText(cwd);
+    await expect(again).toBeEnabled();
+    await expect(oldReply).toHaveCount(1);
+  } finally {
+    renameSync(moved, cwd);
+  }
+
+  await ended.getByRole("button", { name: "Start again" }).click();
+  await expect(ended).toBeHidden();
+  await input.fill("loaded");
+  await input.press("Enter");
+  await expect(timeline(page).getByText("loaded fake-session-1")).toBeVisible();
+  await expect(page).toHaveURL(url);
+  await expect(oldReply).toHaveCount(1);
+});
 
 test("pin, unread, start again, archive, restore and delete", async ({
   page,
@@ -89,6 +149,12 @@ test("a restored session comes back to its lane", async ({ page }) => {
     .getByRole("dialog")
     .getByRole("button", { name: "Confirm" })
     .click();
+  // A full reload can close the link while the archive request is in flight.
+  await expect(
+    page
+      .getByRole("region", { name: "Session ended" })
+      .getByText("Session archived", { exact: true }),
+  ).toBeVisible();
   await page.goto(`${new URL(page.url()).origin}/sessions`);
   await page.locator(".archive-bar").getByRole("button").click();
   const card = page

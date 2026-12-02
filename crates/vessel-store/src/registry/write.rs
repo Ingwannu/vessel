@@ -1,7 +1,8 @@
 //! CAS writes and lifecycle admission share the writer's existing savepoint.
 
 use super::{
-    RegistryChange, RegistryRecord, RegistryReservation, RegistryWrite, ReservationStage, read,
+    RegistryChange, RegistryRecord, RegistryReservation, RegistryWrite, ReservationStage,
+    WorkspaceProvision, read,
 };
 use crate::{
     StoreError,
@@ -9,7 +10,9 @@ use crate::{
 };
 use rusqlite::{Connection, params};
 use vessel_proto::WorkspaceId;
-use vessel_proto::registry::{RegistryRevision, WorkspaceLifecycle, WorkspaceResource};
+use vessel_proto::registry::{
+    RegistryRevision, WorkspaceIsolation, WorkspaceLifecycle, WorkspaceResource,
+};
 
 /// Label/catalog mutations call this in their same transaction.
 pub(crate) fn bump_revision(connection: &Connection) -> Result<(), StoreError> {
@@ -53,12 +56,7 @@ pub(crate) fn apply(
             super::leases::settle(connection, lease, *settled)?;
         }
         RegistryWrite::RecoverCreating => {
-            let changed = connection.execute("UPDATE workspace_registry_reservations SET stage='uncertain' WHERE stage='creating'",[])?;
-            let starts = connection.execute(
-                "UPDATE workspace_registry_resources SET stage='uncertain' WHERE stage='pending'",
-                [],
-            )?;
-            if changed == 0 && starts == 0 {
+            if !recover_interrupted(connection)? {
                 return Ok(RegistryChange::Unchanged);
             }
         }
@@ -80,6 +78,17 @@ pub(crate) fn apply(
         }
         RegistryWrite::SettleArchive { claim, settlement } => {
             super::archive::settle(connection, *claim, *settlement)?;
+        }
+        RegistryWrite::RetainedLifecycle {
+            workspace,
+            expected,
+            transition,
+        } => {
+            if super::retained::apply(connection, *workspace, *expected, *transition)?
+                == RegistryChange::Unchanged
+            {
+                return Ok(RegistryChange::Unchanged);
+            }
         }
         RegistryWrite::MemberJoined(lease) => {
             if !super::leases::joined(connection, lease)? {
@@ -117,18 +126,59 @@ pub(crate) fn apply(
             expected,
             stage: next,
         } => stage(connection, *workspace, *expected, *next)?,
-        RegistryWrite::Completed(record) => {
-            put(connection, record, None)?;
-            stage(
-                connection,
-                record.descriptor.id,
-                ReservationStage::Creating,
-                ReservationStage::Ready,
-            )?;
-        }
+        RegistryWrite::Completed(record) => complete(connection, record)?,
     }
     bump_revision(connection)?;
     Ok(RegistryChange::Changed)
+}
+
+/// Publish owned Local placement under the caller's find-or-create savepoint.
+pub(super) fn publish_local_open(
+    connection: &Connection,
+    record: &RegistryRecord,
+) -> Result<(), StoreError> {
+    let descriptor = &record.descriptor;
+    let reservation = RegistryReservation {
+        workspace: descriptor.id,
+        intent: WorkspaceProvision {
+            project: descriptor.project,
+            isolation: WorkspaceIsolation::Local,
+            automation: descriptor.automation.clone(),
+            title: descriptor.title.clone(),
+            visibility: descriptor.visibility,
+        },
+        worktree: None,
+        stage: ReservationStage::Creating,
+    };
+    if reserve(connection, &reservation)? != RegistryChange::Changed {
+        return Err(StoreError::RegistryConflict);
+    }
+    // Local open has no backing effects outside this savepoint. Committing
+    // Ready with the descriptor gives archive an ownership proof at once.
+    complete(connection, record)
+}
+
+fn complete(connection: &Connection, record: &RegistryRecord) -> Result<(), StoreError> {
+    put(connection, record, None)?;
+    stage(
+        connection,
+        record.descriptor.id,
+        ReservationStage::Creating,
+        ReservationStage::Ready,
+    )
+}
+
+// Recovery marks both kinds of interrupted side effect in the caller's savepoint.
+fn recover_interrupted(connection: &Connection) -> Result<bool, StoreError> {
+    let reservations = connection.execute(
+        "UPDATE workspace_registry_reservations SET stage='uncertain' WHERE stage='creating'",
+        [],
+    )?;
+    let starts = connection.execute(
+        "UPDATE workspace_registry_resources SET stage='uncertain' WHERE stage='pending'",
+        [],
+    )?;
+    Ok(reservations != 0 || starts != 0)
 }
 
 pub(super) fn put(

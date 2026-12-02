@@ -13,8 +13,11 @@
 
 use super::{Connected, Event, KeptLists, LinkError, State, machines, nodes, offers};
 use chrono::Utc;
-use vessel_app_view::{Agent, Fleet, Machine};
-use vessel_client::NodeClient;
+use vessel_app_view::{Agent, Fleet, Machine, machine_book};
+use vessel_client::{
+    NodeClient,
+    book::{BookEntry, NodeName},
+};
 use vessel_proto::{AgentCommand, HarnessRef, ProtocolVersion};
 
 impl State {
@@ -26,7 +29,7 @@ impl State {
     pub(super) async fn refresh(&mut self) {
         let book = match self.saved_entries().await {
             Ok(book) => book,
-            Err(vessel_app_view::machine_book::Failure::File(fault)) => {
+            Err(machine_book::Failure::File(fault)) => {
                 self.emit(Event::BookUnreadable(fault)).await;
                 return;
             }
@@ -43,35 +46,10 @@ impl State {
         let mut this_computer = Vec::new();
         let mut machines = Vec::with_capacity(book.len());
         for (book_name, entry) in book {
-            let name = book_name.as_str().to_owned();
-            let fresh = !self.clients.contains_key(&name);
-            let reach = if let Some(connected) = self.clients.get(&name) {
-                Ok(connected.clone())
-            } else {
-                let reach = self.connect(&name, &entry).await;
-                if let Ok(connected) = &reach {
-                    self.connection_ready(&book_name, &connected.client).await;
-                }
-                reach
-            };
-            let machine = match reach {
-                Ok(connected) => {
-                    let node = connected.client.node();
-                    if own
-                        .as_deref()
-                        .is_some_and(|own| on_this_computer(node, own))
-                    {
-                        this_computer.push(node.id);
-                    }
-                    let machine = self.read_sessions(name, connected).await;
-                    if fresh {
-                        self.presence_connected(book_name.as_str());
-                        self.terminal_notices_connected(book_name.as_str());
-                    }
-                    machine
-                }
-                Err(error) => Machine::unreachable(name, &error.to_string()),
-            };
+            let (machine, local) = self
+                .read_saved_machine(&book_name, &entry, own.as_deref())
+                .await;
+            this_computer.extend(local);
             machines.push(machine);
         }
         self.session_connections_changed();
@@ -83,10 +61,67 @@ impl State {
         .await;
     }
 
+    pub(crate) async fn refresh_selected(
+        &mut self,
+        wanted: &machine_book::Name,
+    ) -> Result<Machine, machine_book::Failure> {
+        let (name, entry) = self
+            .saved_entries()
+            .await?
+            .into_iter()
+            .find(|(name, _)| name.as_str() == wanted.as_str())
+            .ok_or(machine_book::Failure::Missing)?;
+        self.reconcile_connection(name.as_str(), &entry).await;
+        let (mut machine, _) = self.read_saved_machine(&name, &entry, None).await;
+        if machine.node.is_some() && machine.connection_epoch.is_none() {
+            // A previously admitted transport may have closed just before
+            // this click. The read retired it, so dial its saved route once.
+            (machine, _) = self.read_saved_machine(&name, &entry, None).await;
+        }
+        self.session_connections_changed();
+        Ok(machine)
+    }
+
+    /// The normal connection and session read, shared by periodic refresh
+    /// and an explicit selected retry. Locality is from the full fleet read.
+    async fn read_saved_machine(
+        &mut self,
+        book_name: &NodeName,
+        entry: &BookEntry,
+        own: Option<&str>,
+    ) -> (Machine, Option<vessel_proto::NodeId>) {
+        let name = book_name.as_str().to_owned();
+        let fresh = !self.clients.contains_key(&name);
+        let reach = if let Some(connected) = self.clients.get(&name) {
+            Ok(connected.clone())
+        } else {
+            let reach = self.connect(&name, entry).await;
+            if let Ok(connected) = &reach {
+                self.connection_ready(book_name, &connected.client).await;
+            }
+            reach
+        };
+        match reach {
+            Ok(connected) => {
+                let node = connected.client.node();
+                let local = own
+                    .filter(|own| on_this_computer(node, own))
+                    .map(|_| node.id);
+                let machine = self.read_sessions(name, connected).await;
+                if fresh {
+                    self.presence_connected(book_name.as_str());
+                    self.terminal_notices_connected(book_name.as_str());
+                }
+                (machine, local)
+            }
+            Err(error) => (Machine::unreachable(name, &error.to_string()), None),
+        }
+    }
+
     pub(super) async fn connect(
         &mut self,
         name: &str,
-        entry: &vessel_client::book::BookEntry,
+        entry: &BookEntry,
     ) -> Result<Connected, LinkError> {
         let client = nodes::connect(entry, nodes::client_info(&self.label)).await?;
         let harnesses = match client.harnesses().await {

@@ -1,5 +1,10 @@
 # ADR 0071: The first-run walkthrough is a model in `view`
 
+The desktop completion and reopen slice implements the model and client-local
+record. See [the implementation status](../plans/app-onboarding.md#implementation-status)
+for current entry points and the difference between a linked settings screen
+and an inline step effect. The original design follows below.
+
 Status: proposed, 2026-11-14, until review passes it. The log is not
 contiguous; 0052 is the previous ADR in this tree. No wire call is
 added, so no protocol number is taken and none is reserved for later.

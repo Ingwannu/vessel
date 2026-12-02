@@ -9,7 +9,9 @@ use std::path::Path;
 #[cfg(test)]
 use std::path::PathBuf;
 
+use gpui::GraphicalEnvironment;
 use vessel_app_kit::ui::App;
+use vessel_proto::forge::ForgeUrl;
 
 /// What Open in editor starts.
 pub(crate) trait Launcher: Send + Sync {
@@ -21,8 +23,15 @@ pub(crate) trait Launcher: Send + Sync {
     fn start(&self, program: &Path, args: &[OsString]) -> io::Result<()>;
     /// Show `path` selected in the file manager.
     fn reveal(&self, path: &Path, cx: &App);
-    /// Open the folder `path` in the file manager.
-    fn open_folder(&self, path: &Path, cx: &App);
+    /// Hand an existing directory to the file manager off the UI thread.
+    ///
+    /// # Errors
+    ///
+    /// The directory is unavailable or the desktop could not accept it.
+    fn open_folder(&self, path: &Path, environment: Option<GraphicalEnvironment>)
+    -> io::Result<()>;
+    /// Open an explicitly chosen Forge address in the browser.
+    fn open_forge(&self, url: &ForgeUrl, cx: &App);
 }
 
 /// A launcher that starts nothing: in tests before one is set, and on the
@@ -39,7 +48,15 @@ impl Launcher for Nothing {
 
     fn reveal(&self, _path: &Path, _cx: &App) {}
 
-    fn open_folder(&self, _path: &Path, _cx: &App) {}
+    fn open_folder(
+        &self,
+        _path: &Path,
+        _environment: Option<GraphicalEnvironment>,
+    ) -> io::Result<()> {
+        Err(io::Error::from(io::ErrorKind::Unsupported))
+    }
+
+    fn open_forge(&self, _url: &ForgeUrl, _cx: &App) {}
 }
 
 /// What a test's launcher was asked to do.
@@ -52,22 +69,36 @@ pub(crate) enum Launched {
     Reveal(PathBuf),
     /// A folder opened.
     OpenFolder(PathBuf),
+    /// A branch or blob opened on a forge.
+    Forge(ForgeUrl),
 }
 
 /// A launcher that only writes down what it was asked.
 #[cfg(test)]
 #[derive(Debug, Default)]
-pub(crate) struct Recording(pub(crate) std::sync::Mutex<Vec<Launched>>);
+pub(crate) struct Recording {
+    asked: std::sync::Mutex<Vec<Launched>>,
+    refuse_folder: std::sync::atomic::AtomicBool,
+}
 
 #[cfg(test)]
 impl Recording {
     /// Everything asked so far.
     pub(crate) fn asked(&self) -> Vec<Launched> {
-        self.0.lock().map(|asked| asked.clone()).unwrap_or_default()
+        self.asked
+            .lock()
+            .map(|asked| asked.clone())
+            .unwrap_or_default()
+    }
+
+    /// Simulate the desktop rejecting an otherwise verified directory.
+    pub(crate) fn refuse_folder(&self) {
+        self.refuse_folder
+            .store(true, std::sync::atomic::Ordering::Relaxed);
     }
 
     fn note(&self, launched: Launched) {
-        if let Ok(mut asked) = self.0.lock() {
+        if let Ok(mut asked) = self.asked.lock() {
             asked.push(launched);
         }
     }
@@ -84,7 +115,22 @@ impl Launcher for Recording {
         self.note(Launched::Reveal(path.to_path_buf()));
     }
 
-    fn open_folder(&self, path: &Path, _cx: &App) {
+    fn open_folder(
+        &self,
+        path: &Path,
+        _environment: Option<GraphicalEnvironment>,
+    ) -> io::Result<()> {
         self.note(Launched::OpenFolder(path.to_path_buf()));
+        if self
+            .refuse_folder
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            return Err(io::Error::from(io::ErrorKind::PermissionDenied));
+        }
+        Ok(())
+    }
+
+    fn open_forge(&self, url: &ForgeUrl, _cx: &App) {
+        self.note(Launched::Forge(url.clone()));
     }
 }

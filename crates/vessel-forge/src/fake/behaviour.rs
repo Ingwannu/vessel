@@ -200,7 +200,12 @@ impl Forge for FakeForge {
     }
 
     /// The seeded activity, empty when none was put.
-    fn timeline<'a>(&'a self, repo: &'a RepoRef, number: PullNumber) -> Answer<'a, Timeline> {
+    fn timeline<'a>(
+        &'a self,
+        repo: &'a RepoRef,
+        number: PullNumber,
+        _priority: Priority,
+    ) -> Answer<'a, Timeline> {
         Box::pin(async move {
             let state = self.enter_repo("timeline", repo)?;
             Ok(state

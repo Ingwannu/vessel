@@ -25,13 +25,15 @@ impl Shell {
         else {
             return;
         };
-        if self.composer_destination() != Some(target) {
+        if self.composer_destination() != Some(target)
+            || matches!(target, DraftKey::Session { session } if self.queue_take_waiting(session))
+        {
             return;
         }
         if self.composer_client_command(&text, window, cx) {
             return;
         }
-        let Some(open) = &self.areas.session.open else {
+        let Some(live) = self.areas.session.open.as_ref().map(|open| open.live) else {
             return;
         };
         if !self.session_may_send(&text)
@@ -40,13 +42,14 @@ impl Shell {
         {
             return;
         }
+        self.acknowledge_attention_on_prompt(window, cx);
         let message = vessel_proto::timeline::ClientMessageId::random();
-        if !open.live && self.session_has_files() {
+        if !live && (self.session_has_files() || self.durable_session_prompt()) {
             self.conversation_sending(&text, cx);
             self.resume_attachment_prompt(message, &text, window, cx);
             return;
         }
-        if open.live {
+        if live {
             let delivery = self.delivery();
             // Pending messages show at once; queued ones appear in their queue.
             if shows_at_once(delivery, self.areas.session.conversation.turn_running()) {

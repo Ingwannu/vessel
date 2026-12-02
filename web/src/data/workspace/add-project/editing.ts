@@ -23,7 +23,13 @@ export function setAddProjectPageInput(
       return { ...current, name: value, activeIndex: 0, error: null };
     }
     if (current.kind === "method") return current;
-    return { ...current, query: value, activeIndex: 0, error: null };
+    return {
+      ...current,
+      query: value,
+      activeIndex: 0,
+      selectedId: null,
+      error: null,
+    };
   });
   if (page.kind !== "github-location") return updated;
   return {

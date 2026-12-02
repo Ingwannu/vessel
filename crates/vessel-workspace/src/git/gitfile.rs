@@ -39,35 +39,39 @@ pub fn registered(worktree: &Path, project: &Path) -> bool {
     if !common.is_dir() {
         return true;
     }
-    let Some(named) = gitdir_line(&worktree.join(".git")) else {
+    let Some(record) = linked_record(worktree) else {
         return false;
     };
-    let named = if named.is_absolute() {
-        named
-    } else {
-        worktree.join(named)
-    };
-    let Ok(record) = std::fs::canonicalize(&named) else {
-        return false;
-    };
-    let in_worktrees = record
+    record
         .parent()
-        .is_some_and(|parent| parent == common.join("worktrees"));
-    if !in_worktrees {
-        return false;
+        .is_some_and(|parent| parent == common.join("worktrees"))
+}
+
+/// The checkout's own Git directory, never one reached through a symlink
+/// or a foreign worktree record. Used before pinning an index write.
+pub(crate) fn checkout_git_dir(root: &Path) -> Option<PathBuf> {
+    let marker = root.join(".git");
+    let kind = std::fs::symlink_metadata(&marker).ok()?.file_type();
+    if kind.is_dir() {
+        Some(marker)
+    } else if kind.is_file() {
+        linked_record(root)
+    } else {
+        None
+    }
+}
+
+fn linked_record(worktree: &Path) -> Option<PathBuf> {
+    let marker = worktree.join(".git");
+    let record = std::fs::canonicalize(worktree.join(gitdir_line(&marker)?)).ok()?;
+    if record.parent()?.file_name()?.to_str()? != "worktrees" {
+        return None;
     }
     // The record names this worktree back (`<record>/gitdir`).
-    let Some(back) = first_line(&record.join("gitdir")) else {
-        return false;
-    };
-    let back = PathBuf::from(back);
-    let (Ok(back), Ok(own)) = (
-        std::fs::canonicalize(&back),
-        std::fs::canonicalize(worktree.join(".git")),
-    ) else {
-        return false;
-    };
-    back == own
+    let back = PathBuf::from(first_line(&record.join("gitdir"))?);
+    let back = std::fs::canonicalize(record.join(back)).ok()?;
+    let own = std::fs::canonicalize(marker).ok()?;
+    (back == own).then_some(record)
 }
 
 /// The path a `.git` file's `gitdir:` line names; `None` for anything but

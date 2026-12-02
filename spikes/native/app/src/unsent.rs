@@ -98,6 +98,7 @@ pub(crate) fn settle(unsent: Unsent, words: &str) -> Settle {
             vessel_app_view::history::Problem::Unsent,
         )),
         Command::Labels(request) => Event::Labels(request.refused(labels_failure(why))),
+        Command::WorkspaceTitle(request) => Event::WorkspaceTitle(request.refused()),
         Command::RetireConnection(_tag) => return Settle::Ignore,
         // A viewed terminal's clear or a session's inbox read: the next view
         // asks again, unseen. A notice's click that finds no holder opens
@@ -154,12 +155,17 @@ pub(crate) fn settle(unsent: Unsent, words: &str) -> Settle {
             machine,
             answer: ask.refused(&Problem::Unsent),
         },
+        Command::Download(download) => {
+            download.refuse(Problem::Unsent);
+            return Settle::Ignore;
+        }
         // The machine's page never asked: said under the Messages group as
         // that machine's failure, in the app's words.
         Command::Search(ask) => search_refused(ask, said()),
         Command::Claims(ask) => Event::Claims(ask.failed()),
         Command::TerminalClaims(ask) => Event::TerminalClaims(ask.failed()),
         Command::Terminals(ask) => return settle_terminals(ask),
+        Command::PreferenceStore(ask) => Event::PreferenceStore(ask.unavailable()),
         Command::Prompt { session, text, .. } => return Settle::Prompt { session, text },
         Command::Files(command) => return settle_files(command, words),
         Command::Open { .. }
@@ -167,6 +173,7 @@ pub(crate) fn settle(unsent: Unsent, words: &str) -> Settle {
         | Command::Answer { .. }
         | Command::Reload
         | Command::SavePrefs(_)
+        | Command::SaveRememberedPrefs(_)
         | Command::KeepCommands { .. }
         | Command::SaveDrafts(_) => return Settle::Say,
     };
@@ -312,6 +319,10 @@ fn settle_files(command: Files, words: &str) -> Settle {
                 text: prompt.text.clone(),
             };
         }
+        Files::ObservePrompt(lookup) => Answer::Receipt {
+            lookup,
+            accepted: None,
+        },
         // A file the link never took: failed, to be tried again.
         Files::Send(attach) => Answer::Upload {
             message: attach.message,

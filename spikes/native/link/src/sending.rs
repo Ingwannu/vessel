@@ -86,6 +86,9 @@ impl State {
                 self.start(&machine, harness, folder, None, options).await;
             }
             attachments::Files::Prompt(prompt) => self.prompt_files(prompt).await,
+            attachments::Files::ObservePrompt(lookup) => {
+                self.observe_attachment_prompt(lookup);
+            }
             attachments::Files::Wake(wake) => self.wake_files(wake).await,
             attachments::Files::Read(sent) => {
                 let client = self.selected_connection(&sent.connection).map_err(|why| {

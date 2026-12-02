@@ -40,7 +40,7 @@ export type QueueEdit =
       content: ContentBlock[];
     }
   | { change: "move"; entry: QueueEntryId; before?: QueueEntryId | null }
-  | { change: "remove"; entry: QueueEntryId }
+  | { change: "remove"; entry: QueueEntryId; expected_revision?: number }
   | {
       change: "send_now";
       entry: QueueEntryId;

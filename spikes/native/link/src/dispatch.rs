@@ -26,6 +26,7 @@ impl State {
             Command::Create(ask) => self.create(ask),
             Command::History(ask) => self.history(ask).await,
             Command::Labels(request) => self.labels(request).await,
+            Command::WorkspaceTitle(request) => self.workspace_title(request).await,
             Command::Reload => self.reload().await,
             Command::RetireConnection(tag) => self.closed_connection(&tag).await,
             Command::Agents {
@@ -84,7 +85,7 @@ impl State {
                 harness,
                 commands,
             } => self.keep_commands(&machine, harness, commands),
-            Command::SaveDrafts(drafts) => drafts::save_in_background(drafts),
+            Command::SaveDrafts(drafts) => drafts::save_ordered(drafts).await,
             Command::Files(files) => self.files(files).await,
             Command::Resume {
                 machine,
@@ -109,10 +110,24 @@ impl State {
                 act,
             } => self.act(&machine, session, act),
             Command::Workspace { machine, ask } => self.workspace(machine, ask),
+            Command::Download(download) => self.download_workspace_file(download),
             Command::Search(ask) => self.search(ask),
             Command::Terminals(ask) => self.terminals(ask).await,
-            Command::SavePrefs(prefs) => save_prefs(prefs).await,
+            Command::SavePrefs(prefs) => save_prefs(prefs, false).await,
+            Command::SaveRememberedPrefs(prefs) => save_prefs(prefs, true).await,
+            Command::PreferenceStore(ask) => self.preference_store(ask).await,
         }
+    }
+
+    async fn preference_store(&self, ask: crate::preference_store::Ask) {
+        use crate::preference_store::{Answer, Problem};
+
+        let ticket = ask.ticket;
+        let result = tokio::task::spawn_blocking(move || super::Prefs::store(&ask.action))
+            .await
+            .unwrap_or(Err(Problem::Write));
+        self.emit(Event::PreferenceStore(Answer { ticket, result }))
+            .await;
     }
 
     /// Answer a permission the agent asked for with the option chosen; out
@@ -149,8 +164,15 @@ impl State {
 // Keep the command match within its function budget so feature registrations
 // remain one-line arms. The same blocking save remains awaited before the
 // actor handles its next command; errors and logging remain unchanged.
-async fn save_prefs(prefs: Box<super::Prefs>) {
-    let saved = tokio::task::spawn_blocking(move || prefs.save()).await;
+async fn save_prefs(prefs: Box<super::Prefs>, remembered_only: bool) {
+    let saved = tokio::task::spawn_blocking(move || {
+        if remembered_only {
+            prefs.save_remembered()
+        } else {
+            prefs.save()
+        }
+    })
+    .await;
     match saved {
         Ok(Ok(())) => {}
         Ok(Err(error)) => tracing::warn!(%error, "could not save the app's choices"),

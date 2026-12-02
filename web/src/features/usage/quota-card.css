@@ -306,3 +306,9 @@
 .quota-pin.pinned {
   color: var(--text-primary);
 }
+
+.quota-card-options {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}

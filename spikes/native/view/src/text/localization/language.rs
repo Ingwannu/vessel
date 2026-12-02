@@ -90,7 +90,7 @@ impl<'de> serde::Deserialize<'de> for LanguagePreference {
 }
 
 /// Choose an override, a preference, or the system's primary tag, in order.
-/// A tag tries its exact form, then its base language, then English.
+/// A tag tries its exact form, then a compatible language, then English.
 /// The pseudo-language can only be selected through `override_tag`.
 #[must_use]
 pub fn resolve_language(
@@ -137,14 +137,27 @@ fn normalize(tag: &str) -> String {
 }
 
 fn match_tag(tag: &str, languages: &[Locale]) -> Option<Locale> {
-    let tag = normalize(tag);
+    let mut tag = normalize(tag);
+    tag.make_ascii_lowercase();
     let find = |tag: &str| {
         languages
             .iter()
             .copied()
             .find(|locale| locale.tag.eq_ignore_ascii_case(tag))
     };
-    find(&tag).or_else(|| tag.split('-').next().and_then(find))
+    find(&tag).or_else(|| {
+        let (base, region) = tag.split_once('-').unwrap_or((&tag, ""));
+        // These two pinned translations cover a particular region/script.
+        // An unsupported region must leave the next preferred system tag
+        // eligible, even if its base language has a different regional pack.
+        match (base, region) {
+            ("pt", "") => find("pt-BR"),
+            ("zh", "" | "hans") => find("zh-CN"),
+            ("zh", script) if script.starts_with("hans-") => find("zh-CN"),
+            ("pt" | "zh", _) => None,
+            _ => find(base),
+        }
+    })
 }
 
 #[cfg(test)]
@@ -167,9 +180,46 @@ mod tests {
         };
         let languages = [portuguese, brazilian];
         assert_eq!(match_tag("pt-BR", &languages), Some(brazilian));
-        assert_eq!(match_tag("pt_PT.UTF-8", &languages), Some(portuguese));
+        assert_eq!(match_tag("pt_PT.UTF-8", &languages), None);
+        assert_eq!(match_tag("pt", &languages), Some(portuguese));
         assert_eq!(match_tag("pt-br", &languages), Some(brazilian));
         assert_eq!(match_tag("de-DE", &languages), None);
+    }
+
+    #[test]
+    fn system_region_aliases_only_select_compatible_installed_catalogues() {
+        let locales = [
+            ("es", "Español"),
+            ("pt-BR", "Português (Brasil)"),
+            ("zh-CN", "简体中文"),
+        ]
+        .map(|(tag, native_name)| Locale {
+            index: 0,
+            tag,
+            native_name,
+            complete: true,
+        });
+        for (tag, expected) in [
+            ("es-MX", Some("es")),
+            ("pt", Some("pt-BR")),
+            ("PT_br.UTF-8", Some("pt-BR")),
+            ("pt-PT", None),
+            ("zh", Some("zh-CN")),
+            ("zh_CN", Some("zh-CN")),
+            ("zh-Hans-SG", Some("zh-CN")),
+            ("zh-Hant-CN", None),
+            ("zh-TW", None),
+        ] {
+            assert_eq!(match_tag(tag, &locales).map(Locale::tag), expected, "{tag}");
+        }
+        assert_eq!(match_tag("zh-Hans", &locales[..2]), None);
+        assert_eq!(
+            ["pt-PT", "zh-TW", "es-MX"]
+                .into_iter()
+                .find_map(|tag| match_tag(tag, &locales))
+                .map(Locale::tag),
+            Some("es")
+        );
     }
 }
 

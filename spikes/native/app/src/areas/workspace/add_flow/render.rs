@@ -16,21 +16,22 @@ use vessel_app_kit::flow_sheet::{
 use vessel_app_kit::glyph;
 use vessel_app_kit::theme::spacing;
 use vessel_app_kit::ui::{
-    AnyElement, Context, IntoElement as _, SharedString, StatefulInteractiveElement as _, Window,
+    AnyElement, Context, Div, InteractiveElement as _, IntoElement as _, SharedString,
+    StatefulInteractiveElement as _, Window,
 };
-use vessel_app_view::workspace::add_flow::model::{PageId, PageKind};
+use vessel_app_view::workspace::add_flow::model::{Origin, Page, PageId, PageKind};
 use vessel_app_view::workspace::add_flow::options::join_directory_path;
 use vessel_app_view::workspace::add_flow::paths::shorten_path;
 use vessel_app_view::workspace::add_flow::repositories::Searched;
 use vessel_app_view::workspace::add_flow::rows::{
-    Inputs, Row, RowMark, empty, rows, searches_directories,
+    Inputs, Row, RowAction, RowMark, RowNote, empty, rows,
 };
-use vessel_app_view::workspace::host_folders::offered;
 use vessel_app_view::workspace::projects::ProjectsView;
 use vessel_app_view::workspace::words::add_flow::{AddFlowWords, FileManager};
 
 use super::repositories::shown;
-use super::{Open, reads_tilde};
+use super::search::folder_query;
+use super::{Open, reads_tilde, tabs};
 use crate::shell::Shell;
 
 /// What the field's folder search shows for the page as it is.
@@ -46,13 +47,11 @@ struct Search {
 fn search(shell: &Shell, open: &Open) -> Search {
     let page = open.flow.page();
     let machine = page.kind.machine();
-    let searches = searches_directories(page.kind.id())
-        && machine.is_some_and(|machine| offered(shell.protocol_of(machine)));
-    let answer = open.folders.as_ref().filter(|folders| {
-        searches
-            && Some(folders.machine.as_str()) == machine
-            && folders.query.trim() == page.field.trim()
-    });
+    let searches = open.host.is_some() && folder_query(shell, open).is_some();
+    let answer = open
+        .folders
+        .get(&page.kind.id())
+        .filter(|folders| searches && Some(folders.machine.as_str()) == machine);
     match answer {
         None => Search {
             paths: Vec::new(),
@@ -65,8 +64,8 @@ fn search(shell: &Shell, open: &Open) -> Search {
             Search {
                 paths: found.iter().map(|(path, _)| path.clone()).collect(),
                 shown: found.into_iter().collect(),
-                loading: false,
-                failed: folders.found.is_none(),
+                loading: folders.query.trim() != page.field.trim(),
+                failed: folders.query.trim() == page.field.trim() && folders.found.is_none(),
             }
         }
     }
@@ -91,8 +90,11 @@ fn recent(shell: &Shell, machine: Option<&str>) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn rows_with(shell: &Shell, open: &Open, found: &Search, github: &Searched) -> Vec<Row> {
+fn visible_rows(shell: &Shell, open: &Open, found: &Search, github: &Searched) -> Vec<Row> {
     let page = open.flow.page();
+    if page.submitting || (!open.tabbed && (found.loading || found.failed)) {
+        return Vec::new();
+    }
     let machine = page.kind.machine();
     let recent = recent(shell, machine);
     rows(&Inputs {
@@ -102,13 +104,13 @@ fn rows_with(shell: &Shell, open: &Open, found: &Search, github: &Searched) -> V
         recent: &recent,
         suggested: &found.paths,
         shown: &found.shown,
-        last_clone_parent: machine.and_then(|machine| {
+        last_clone_parent: open.host.as_ref().and_then(|host| {
             shell
                 .areas
                 .workspace
                 .add_flow
                 .last_clone_parent
-                .get(machine)
+                .get(&host.node())
                 .map(String::as_str)
         }),
         tilde: machine.is_some_and(|machine| reads_tilde(shell.protocol_of(machine))),
@@ -116,16 +118,48 @@ fn rows_with(shell: &Shell, open: &Open, found: &Search, github: &Searched) -> V
     })
 }
 
-/// The rows of the page shown (none while the sheet is closed).
+/// Use the same visible rows for rendering and keyboard input. An
+/// absolute directory typed during a search is not actionable until shown.
+pub(super) fn action_rows(shell: &Shell) -> (Vec<Row>, usize, Option<usize>) {
+    let Some(open) = &shell.areas.workspace.add_flow.open else {
+        return (Vec::new(), 0, None);
+    };
+    let found = search(shell, open);
+    let github = shown(open);
+    let leading = [
+        open.flow.page().error.is_some(),
+        github.error.is_some(),
+        found.loading || github.loading,
+        found.failed,
+    ]
+    .into_iter()
+    .filter(|shown| *shown)
+    .count();
+    let rows = visible_rows(shell, open, &found, &github);
+    let active = active_row(open, &rows, found.loading || github.loading);
+    (rows, leading, active)
+}
+
+fn active_row(open: &Open, rows: &[Row], pending: bool) -> Option<usize> {
+    let page: &Page = open.flow.page();
+    if !open.tabbed {
+        return (!rows.is_empty()).then(|| page.active.min(rows.len().saturating_sub(1)));
+    }
+    if let Some(id) = &page.selected
+        && let Some(selected) = rows.iter().position(|row| row.id == *id && !row.disabled)
+    {
+        return Some(selected);
+    }
+    rows.iter().position(|row| {
+        let typed = row.note == Some(RowNote::OpenThisPath)
+            || matches!(&row.action, RowAction::Repository(repository) if repository.origin == Origin::Typed);
+        !row.disabled && (!pending || typed)
+    })
+}
+
+#[cfg(test)]
 pub(super) fn rows_of(shell: &Shell) -> Vec<Row> {
-    shell
-        .areas
-        .workspace
-        .add_flow
-        .open
-        .as_ref()
-        .map(|open| rows_with(shell, open, &search(shell, open), &shown(open)))
-        .unwrap_or_default()
+    action_rows(shell).0
 }
 
 const fn file_manager() -> FileManager {
@@ -178,6 +212,13 @@ fn hints(words: &AddFlowWords, depth: usize) -> Vec<FlowHint> {
     ]
 }
 
+fn notice(id: &'static str, element: Div) -> AnyElement {
+    element
+        .id(id)
+        .debug_selector(|| id.to_owned())
+        .into_any_element()
+}
+
 fn results(
     shell: &Shell,
     open: &Open,
@@ -196,36 +237,51 @@ fn results(
         out.push(flow_preview(shorten_path(&path), tokens).into_any_element());
     }
     if page.submitting {
-        out.push(flow_state(words.progress(page.kind.id()), tokens).into_any_element());
+        out.push(notice(
+            "add-flow-progress",
+            flow_state(words.progress(page.kind.id()), tokens),
+        ));
         return out;
     }
     if let Some(error) = &page.error {
-        out.push(flow_error(error.clone(), tokens).into_any_element());
+        out.push(notice(
+            "add-flow-page-error",
+            flow_error(error.clone(), tokens),
+        ));
     }
     if found.failed {
-        out.push(flow_error(words.search_failed, tokens).into_any_element());
-        return out;
+        out.push(notice(
+            "add-flow-query-error",
+            flow_error(words.search_failed, tokens),
+        ));
+        if !open.tabbed {
+            return out;
+        }
     }
-    // Paseo's `add-project-flow.tsx:962-983`: the GitHub page keeps its
-    // rows (what was typed) while it searches and under a search error.
+    // Keep usable typed choices and earlier rows on the same host.
     if let Some(error) = github.error {
-        out.push(flow_error(words.search_error(error), tokens).into_any_element());
+        out.push(notice(
+            "add-flow-query-error",
+            flow_error(words.search_error(error), tokens),
+        ));
     }
     if found.loading || github.loading {
-        out.push(flow_state(words.loading, tokens).into_any_element());
+        out.push(notice(
+            "add-flow-loading",
+            flow_state(words.loading, tokens),
+        ));
     }
-    if found.loading {
-        return out;
-    }
-    let listed = rows_with(shell, open, &found, &github);
-    let active = page.active.min(listed.len().saturating_sub(1));
+    let listed = visible_rows(shell, open, &found, &github);
+    let active = active_row(open, &listed, found.loading || github.loading);
     if listed.is_empty()
+        && !found.loading
+        && !found.failed
         && !github.loading
         && github.error.is_none()
         && page.kind.id() != PageId::NewDirectoryName
     {
         let said = words.empty(empty(page.kind.id(), open.flow.machine()));
-        out.push(flow_state(said, tokens).into_any_element());
+        out.push(notice("add-flow-empty", flow_state(said, tokens)));
     }
     let manager = file_manager();
     for (index, row) in listed.into_iter().enumerate() {
@@ -238,17 +294,19 @@ fn results(
                     .note
                     .as_ref()
                     .map(|note| words.note(note, manager).into()),
-                active: index == active,
+                active: Some(index) == active,
                 disabled: row.disabled,
             },
             tokens,
-        );
-        let action = row.action.clone();
+        )
+        .debug_selector(|| format!("add-flow-row-{}", row.id));
+        let id = row.id;
+        let action = row.action;
         let drawn = if row.disabled {
             drawn
         } else {
             drawn.on_click(cx.listener(move |shell, _event, window, cx| {
-                shell.add_flow_choose(action.clone(), window, cx);
+                shell.add_flow_pick_row(index, &id, action.clone(), window, cx);
             }))
         };
         out.push(drawn.into_any_element());
@@ -269,28 +327,51 @@ pub(crate) fn render(
     }
     let sheet = &shell.areas.workspace.add_flow;
     let open = sheet.open.as_ref()?;
+    if open.tabbed && open.tabs.current.is_none() && !open.flow.machines.is_empty() {
+        cx.defer_in(window, Shell::add_flow_initial_host);
+    }
     let words = shell.t.lang.add_flow();
     let page = open.flow.page();
     let field_shown = words.placeholder(page.kind.id()).is_some();
     let field = sheet.field.bare(tokens, cx);
     let frame = FlowSheetFrame {
-        label: words.sheet_label(page.kind.id()).into(),
-        title: words.page_title(page.kind.id()).into(),
+        label: if open.tabbed {
+            words.add_project.into()
+        } else {
+            words.sheet_label(page.kind.id()).into()
+        },
+        title: if open.tabbed {
+            words.add_project
+        } else {
+            words.page_title(page.kind.id())
+        }
+        .into(),
         context: open
             .flow
             .machine()
             .map(|machine| machine.label.clone().into()),
-        back: open.flow.depth() > 1,
+        back: !open.tabbed && open.flow.depth() > 1,
+        navigation: tabs::controls(open, words, tokens, cx),
+        location: (open.tabbed && tabs::parent(open).is_some())
+            .then(|| sheet.location.element(tokens, false, cx)),
+        primary: tabs::primary(shell, open, words, tokens, cx),
+        enter_editors: open.tabbed.then(|| {
+            vec![
+                sheet.field.focus_handle(cx),
+                sheet.location.focus_handle(cx),
+            ]
+        }),
         field,
         field_shown,
         results: results(shell, open, tokens, cx),
         scroll: sheet.scroll.clone(),
-        hints: hints(words, open.flow.depth()),
+        hints: hints(words, if open.tabbed { 1 } else { open.flow.depth() }),
     };
     Some(flow_sheet(
         frame,
         FlowHandlers {
             on_key: Shell::add_flow_key,
+            on_shortcut: open.tabbed.then_some(Shell::add_flow_shortcut),
             back: Shell::add_flow_back,
             close: Shell::close_add_flow,
         },

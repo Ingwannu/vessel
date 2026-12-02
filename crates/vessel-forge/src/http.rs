@@ -66,12 +66,19 @@ pub(crate) struct Call<'a> {
     pub(crate) json: Option<Vec<u8>>,
 }
 
+#[derive(Clone, Copy)]
+enum Api {
+    GitHub,
+    GitLab,
+}
+
 /// What [`Http::exchange`] answered: the reply, and where a redirect it
 /// did not follow points.
 #[derive(Debug)]
 struct Answered {
     reply: Reply,
     location: Option<String>,
+    next_page: Option<HeaderValue>,
 }
 
 impl Answered {
@@ -79,6 +86,7 @@ impl Answered {
         Self {
             reply,
             location: None,
+            next_page: None,
         }
     }
 }
@@ -104,7 +112,7 @@ struct State {
 pub(crate) struct Http {
     client: reqwest::Client,
     /// For the one redirect a job's log takes off GitHub (ADR 0088): no
-    /// token is ever given to it, and it follows no redirect.
+    /// token follows a redirect. GitLab also uses it for exact API paths.
     bare: reqwest::Client,
     slots: Arc<Semaphore>,
     background: Arc<Semaphore>,
@@ -162,9 +170,23 @@ impl Http {
         self.exchange(call).await.map(|answered| answered.reply)
     }
 
+    /// A GitLab PAT is scoped to the configured API host and exact path.
+    /// Expose only the paging header, never a redirect's target or cookies.
+    pub(crate) async fn send_gitlab(
+        &self,
+        call: Call<'_>,
+    ) -> Result<(Reply, Option<HeaderValue>), ForgeError> {
+        let answer = self.exchange_using(call, Api::GitLab).await?;
+        Ok((answer.reply, answer.next_page))
+    }
+
     /// [`Self::send`], keeping where a redirect it did not follow points
     /// (a job's log, `logs`).
     async fn exchange(&self, call: Call<'_>) -> Result<Answered, ForgeError> {
+        self.exchange_using(call, Api::GitHub).await
+    }
+
+    async fn exchange_using(&self, call: Call<'_>, api: Api) -> Result<Answered, ForgeError> {
         self.admit(&call).await?;
         let _background = match call.priority {
             Priority::Background => Some(
@@ -180,14 +202,7 @@ impl Http {
             .await
             .map_err(|_closed| ForgeError::Busy)?;
         let key = call.url.as_str().to_owned();
-        let mut request = self
-            .client
-            .request(call.method.clone(), call.url.clone())
-            .header("accept", "application/vnd.github+json")
-            .header("x-github-api-version", "2022-11-28");
-        if let Some(header) = call.token.header() {
-            request = request.header("authorization", header);
-        }
+        let mut request = self.request(&call, api)?;
         if call.conditional
             && let Some(etag) = self.state().etags.get(&key).cloned()
         {
@@ -224,7 +239,11 @@ impl Http {
             {
                 self.keep_etag(key, etag.clone());
             }
-            return Ok(Answered::of(Reply::Body { status, body }));
+            return Ok(Answered {
+                reply: Reply::Body { status, body },
+                location: None,
+                next_page: headers.get("x-next-page").cloned(),
+            });
         }
         if is_limit(status, &headers, &body) {
             let hold = Hold::of(call.resource, &headers);
@@ -247,7 +266,34 @@ impl Http {
             status => Ok(Answered {
                 reply: Reply::Body { status, body },
                 location,
+                next_page: None,
             }),
+        }
+    }
+
+    fn request(&self, call: &Call<'_>, api: Api) -> Result<reqwest::RequestBuilder, ForgeError> {
+        match api {
+            Api::GitHub => {
+                let request = self
+                    .client
+                    .request(call.method.clone(), call.url.clone())
+                    .header("accept", "application/vnd.github+json")
+                    .header("x-github-api-version", "2022-11-28");
+                Ok(match call.token.header() {
+                    Some(header) => request.header("authorization", header),
+                    None => request,
+                })
+            }
+            Api::GitLab => {
+                let header = call.token.private_header().ok_or(ForgeError::Refused {
+                    reason: RefusedReason::Unauthorized,
+                })?;
+                Ok(self
+                    .bare
+                    .request(call.method.clone(), call.url.clone())
+                    .header("accept", "application/json")
+                    .header("private-token", header))
+            }
         }
     }
 

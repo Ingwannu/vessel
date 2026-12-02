@@ -945,14 +945,20 @@ orchestrator's attachment row over the message): an image is a tile
 64px tall, its own width, radius 8, that opens the image at full size in
 a dialog; any other file a card 8px inside on the hover wash, a 24px
 icon box, the name (12px medium, cut at 128px) and "type · size" under
-it. An image is fetched with `attachment.read` only when its row comes
-within a screen of the view, two at a time, and kept (48 images or
+it. Its thumbnail is fetched with `attachment.read` when its row comes
+within a screen of the view, or sooner when opened. Reads run two at a
+time and images are kept (48 images or
 64 MiB, the least recently drawn dropped, `data/images.ts`); one sent
 from this tab is shown from its own file and never fetched back. The
 page's content policy takes `data:` images and no `blob:` ones
 (ADR 0017), so a tile shows a 128px-tall `data:` thumbnail drawn from
 the bytes, and the full image is read into a `data:` address only when
-it is opened.
+it is opened. The same preview opens from the composer thumbnail using
+its held file, with no upload. Thumbnail generation is independent of
+the full-size preview. The dialog shows reading or preparing while the
+current source is pending, then a read or decode error only if that step
+fails. Opening another image gives only that source's result to the
+dialog, even if the earlier read or decode completes later.
 
 Markdown: the sans face, 13/20. Inline code and fences use `--font-mono`
 on `--bg-elevated` with a hairline. Headings inside a turn start at

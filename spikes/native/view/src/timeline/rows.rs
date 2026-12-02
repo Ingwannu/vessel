@@ -13,8 +13,10 @@
 
 use std::collections::HashSet;
 
+use super::Entry;
 use super::logs::Logs;
 use super::runs::Folds;
+use super::turns::{TurnFolds, folded_kind};
 
 /// The entries drawn as the window's rows, by entry index.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,6 +28,37 @@ pub enum Rows {
 }
 
 impl Rows {
+    /// Whole turns fold on top of normal tool grouping. Opening a turn
+    /// reveals raw work entries so the same work cannot be folded twice.
+    #[must_use]
+    pub fn with_turns(
+        entries: &[Entry],
+        tools: Option<&Folds>,
+        logs: &Logs,
+        open_tools: &HashSet<usize>,
+        turns: &TurnFolds,
+        open_turns: &HashSet<usize>,
+    ) -> Self {
+        Self::Some(
+            entries
+                .iter()
+                .enumerate()
+                .filter(|(index, entry)| {
+                    if logs.run_of(*index).is_some() {
+                        return false;
+                    }
+                    if let Some(turn) = turns.body_of(*index) {
+                        return open_turns.contains(&turn.lead) || !folded_kind(&entry.kind);
+                    }
+                    tools
+                        .and_then(|folds| folds.run_of(*index))
+                        .is_none_or(|run| run.lead == *index || open_tools.contains(&run.lead))
+                })
+                .map(|(index, _)| index)
+                .collect(),
+        )
+    }
+
     /// The rows of `count` entries folded by `folds` (`None`: not
     /// collapsing), runs whose lead is in `open` shown whole; `logs`'
     /// runs one row each when not collapsing, none when collapsing.

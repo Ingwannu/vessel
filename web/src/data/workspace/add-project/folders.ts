@@ -2,11 +2,9 @@
 // (`folder.suggest`, ADR 0112): one answer, kept with the machine and the
 // field text it was asked for, and what the field shows from it.
 //
-// An answer counts only for the machine and the text it was asked for.
-// Keyed by the text alone, switching machine with the same text showed
-// the first machine's folders as the second's rows until the second
-// answered, and Enter then added the first machine's path on the second
-// (node review of TRACKER 234, R2).
+// The last successful result for this host is useful during a replacement
+// query. Only the current query can display an error. The caller also
+// fences the answer with the admitted physical connection.
 
 import type { NodeKey } from "../../../wire/bridge";
 import type { FolderSuggestions } from "../../../wire/proto";
@@ -53,21 +51,21 @@ export function folderAnswer(
   };
 }
 
-/** The field's folders: `answer`'s when it was asked on `node` for
- * `query`, otherwise none, loading while the page `searches`. */
+/** Keep successful rows from this host during the next query. */
 export function machineFolders(
   answer: FolderAnswer | null,
   node: NodeKey | null,
   query: string,
   searches: boolean,
 ): MachineFolders {
-  if (!searches || answer?.node !== node || answer.query !== query) {
+  if (!searches || answer?.node !== node) {
     return { paths: [], shown: NO_PATHS, loading: searches, error: null };
   }
+  const loading = answer.query !== query;
   return {
     paths: answer.paths,
     shown: answer.shown,
-    loading: false,
-    error: answer.failed ? "Unable to search directories" : null,
+    loading,
+    error: !loading && answer.failed ? "Unable to search directories" : null,
   };
 }

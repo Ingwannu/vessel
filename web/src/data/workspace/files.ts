@@ -49,9 +49,10 @@ export function observeFile(
   root: WorkspaceRoot,
   path: RelPath,
   after: ObservedFile | null,
+  signal: AbortSignal,
 ): Promise<Outcome<ObservedFile>> {
   return attempt(() =>
-    fleet.bridge.call(node, "file.observe", { root, path, after }),
+    fleet.bridge.call(node, "file.observe", { root, path, after }, signal),
   );
 }
 

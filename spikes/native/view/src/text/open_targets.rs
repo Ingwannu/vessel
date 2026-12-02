@@ -19,6 +19,8 @@ pub struct OpenTargetWords {
     pub open_folder: &'static str,
     /// Its failure (`openFolderFailed`).
     pub open_folder_failed: &'static str,
+    /// Refusal from an explicit Forge header action when its verified target changed.
+    pub open_forge_failed: &'static str,
     lang: Lang,
 }
 
@@ -37,6 +39,7 @@ const EN: OpenTargetWords = OpenTargetWords {
     choose_editor: "Choose editor",
     open_folder: "Open in file manager",
     open_folder_failed: "Couldn't open folder",
+    open_forge_failed: "Couldn't open the current Forge target",
     lang: Lang::En,
 };
 
@@ -44,10 +47,29 @@ const KO: OpenTargetWords = OpenTargetWords {
     choose_editor: "편집기 선택",
     open_folder: "파일 관리자에서 열기",
     open_folder_failed: "폴더를 열 수 없습니다.",
+    open_forge_failed: "현재 포지 대상을 열 수 없습니다.",
     lang: Lang::Ko,
 };
 
 impl OpenTargetWords {
+    /// Accessible name for the fallback that opens the checked-out branch or visible file.
+    #[must_use]
+    pub fn open_on_forge(&self, brand: &str) -> String {
+        match self.lang {
+            Lang::En => format!("Open on {brand}"),
+            Lang::Ko => format!("{brand}에서 열기"),
+        }
+    }
+
+    /// The desktop manager could not open an assistant folder beyond the workspace.
+    #[must_use]
+    pub fn folder_outside_workspace(&self, path: &str) -> String {
+        match self.lang {
+            Lang::En => format!("{path} is outside this workspace"),
+            Lang::Ko => format!("{path}은(는) 이 워크스페이스 밖에 있습니다"),
+        }
+    }
+
     /// The header button's name without a file (`openInEditor.openIn`).
     #[must_use]
     pub fn open_workspace_in(&self, target: TargetId) -> String {

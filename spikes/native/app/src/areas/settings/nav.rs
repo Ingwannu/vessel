@@ -179,7 +179,6 @@ fn section_row(
     tokens: &Tokens,
     cx: &mut Context<'_, Shell>,
 ) -> Stateful<Div> {
-    let words = shell.t.lang.settings();
     let state = &shell.areas.settings;
     // On a phone no section is "shown" in the list: it is the page.
     let shown = !compact && state.section == section;
@@ -191,7 +190,7 @@ fn section_row(
     item(
         ElementId::Name(format!("settings-{}", section.slug()).into()),
         glyph(section_glyph(section), icon_size(compact), color),
-        words.section(section, shell.words),
+        section.title(shell.words),
         shown.then_some(state.turn),
         compact,
         tokens,
@@ -216,7 +215,7 @@ fn add_machine(
             icon_size(compact),
             tokens.neutral.foreground_muted,
         ),
-        shell.t.add_machine,
+        shell.words.settings_frame().add_machine(),
         None,
         compact,
         tokens,
@@ -259,7 +258,6 @@ fn picker(
 
 /// The groups, each a label over its rows (Paseo's `SidebarGroup`).
 fn groups(shell: &Shell, compact: bool, tokens: &Tokens, cx: &mut Context<'_, Shell>) -> Div {
-    let words = shell.t.lang.settings();
     let section_rows = |group: Group, cx: &mut Context<'_, Shell>| -> Vec<Stateful<Div>> {
         group
             .sections(super::sections::SURFACE)
@@ -273,7 +271,12 @@ fn groups(shell: &Shell, compact: bool, tokens: &Tokens, cx: &mut Context<'_, Sh
         Some(chosen) => {
             let mut rows = vec![picker(shell, chosen, compact, tokens, cx)];
             rows.extend(section_rows(Group::Machine, cx));
-            group(Some(words.group(Group::Machine)), rows, compact, tokens)
+            group(
+                Some(Group::Machine.heading(shell.words)),
+                rows,
+                compact,
+                tokens,
+            )
         }
         None => group(
             None,
@@ -286,7 +289,8 @@ fn groups(shell: &Shell, compact: bool, tokens: &Tokens, cx: &mut Context<'_, Sh
         .flex()
         .flex_col()
         .children(
-            (!app.is_empty()).then(|| group(Some(words.group(Group::App)), app, compact, tokens)),
+            (!app.is_empty())
+                .then(|| group(Some(Group::App.heading(shell.words)), app, compact, tokens)),
         )
         .child(machine)
 }
@@ -324,7 +328,7 @@ fn group(label: Option<&str>, rows: Vec<Stateful<Div>>, compact: bool, tokens: &
 /// On a wide window, in the sidebar's place: the way back, then the
 /// groups.
 pub(crate) fn sidebar(shell: &Shell, tokens: &Tokens, cx: &mut Context<'_, Shell>) -> Div {
-    let words = shell.t.lang.settings();
+    let words = shell.words.settings_frame();
     div()
         .size_full()
         .flex()
@@ -339,7 +343,7 @@ pub(crate) fn sidebar(shell: &Shell, tokens: &Tokens, cx: &mut Context<'_, Shell
                         icon_size(false),
                         tokens.neutral.foreground_muted,
                     ),
-                    words.back,
+                    words.back(),
                     None,
                     false,
                     tokens,
@@ -362,12 +366,12 @@ pub(crate) fn sidebar(shell: &Shell, tokens: &Tokens, cx: &mut Context<'_, Shell
 /// On a phone, the root page: a back header titled Settings, then the
 /// groups as islands.
 pub(crate) fn compact(shell: &Shell, tokens: &Tokens, cx: &mut Context<'_, Shell>) -> Div {
-    let words = shell.t.lang.settings();
+    let words = shell.words.settings_frame();
     div()
         .size_full()
         .flex()
         .flex_col()
-        .child(page::compact_header(words.settings, false, tokens, cx))
+        .child(page::compact_header(words.title(), false, tokens, cx))
         .child(
             div()
                 .id("settings-list")
@@ -385,12 +389,12 @@ pub(crate) fn compact(shell: &Shell, tokens: &Tokens, cx: &mut Context<'_, Shell
 
 /// The machine picker's list: no search; titled in a phone's sheet.
 pub(crate) fn picker_header(shell: &Shell, compact: bool) -> ComboHeader {
-    let words = shell.t.lang.settings();
+    let words = shell.words.settings_frame();
     ComboHeader {
-        title: compact.then(|| words.switch_machine.into()),
+        title: compact.then(|| words.switch_machine().into()),
         back: false,
         search: false,
-        empty: words.no_machines.into(),
+        empty: words.no_machines().into(),
         note: None,
         side: Side::Below,
     }

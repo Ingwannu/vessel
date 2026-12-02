@@ -1,4 +1,5 @@
 //! Addresses and request identity keep cross-host session navigation unambiguous.
+use crate::connection::ConnectionContext;
 use crate::machine_book::Name as NodeName;
 use vessel_proto::{NodeId, SessionId};
 /// A session address is stable across saved-host renames.
@@ -19,6 +20,13 @@ pub enum NavigationTarget {
         /// Saved host, resolved to its authenticated node by link.
         host: NodeName,
         /// Session to inspect without starting a provider.
+        session: SessionId,
+    },
+    /// A session named by a record read on one authenticated admission.
+    Admitted {
+        /// Original admission of the record that named the session.
+        context: ConnectionContext,
+        /// Durable session ID from that record.
         session: SessionId,
     },
 }

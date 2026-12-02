@@ -15,7 +15,7 @@ use vessel_app_view::notices::claims::{Asked, claims};
 use vessel_app_view::notices::terminals::{
     TerminalAnnounce, TerminalNotice, announce_terminals, to_clear,
 };
-use vessel_app_view::notices::{NoticeKind, title_with};
+use vessel_app_view::notices::title_with;
 use vessel_app_view::terminal_tabs::{folder_sessions, holds};
 use vessel_proto::TerminalId;
 use vessel_proto::notifications::NotificationClaim;
@@ -82,6 +82,7 @@ impl Shell {
     /// Show `told`'s system notifications, titled in Paseo's words with
     /// the terminal's title as the body, and play one sound for them.
     fn tell_terminals(&mut self, told: &[TerminalAnnounce], cx: &mut Context<'_, Self>) {
+        let alerts = self.prefs.settings.notifications.alerts;
         let area = &mut self.areas.notify;
         let untitled = self.words.terminal_tabs().fallback();
         for one in told.iter().filter(|one| one.system) {
@@ -97,22 +98,17 @@ impl Shell {
             };
             cx.show_system_notification(SystemNotification {
                 tag: area.tag(&notice.machine, about, notice.kind),
-                title: self.t.lang.notices().terminal_title(notice.kind).into(),
+                title: notice.kind.terminal_title(self.words).into(),
                 body: body.into(),
                 actions: Vec::new(),
             });
         }
-        let sound = told
-            .iter()
-            .filter(|one| one.sound)
-            .map(|one| one.notice.kind)
-            .min_by_key(|kind| match kind {
-                NoticeKind::NeedsYou => 0,
-                NoticeKind::Finished => 1,
-            });
-        if let Some(kind) = sound {
-            vessel_app_link::sound::play(kind);
-        }
+        area.audio.dispatch(
+            alerts,
+            told.iter()
+                .filter(|one| one.sound)
+                .map(|one| one.notice.kind),
+        );
     }
 
     /// The person is looking at `terminal`'s tab in a visible window: clear

@@ -224,6 +224,19 @@ describe("which forge a status's origin is on (Paseo's forge-manifest.ts)", () =
     expect(forgeLink(undefined, "main", null)).toBeNull();
   });
 
+  it("uses the verified alias web host while keeping the fork as the repository", () => {
+    const alias = { host: "github-work", path: "fork-owner/repo" };
+    expect(forgeLink(alias, "feature/only-on-fork", null)).toBeNull();
+    expect(
+      forgeLink({ ...alias, web_host: "github.com" }, "feature/only-on-fork", {
+        path: "src/view.ts",
+        lineStart: 7,
+      })?.url,
+    ).toBe(
+      "https://github.com/fork-owner/repo/blob/feature/only-on-fork/src/view.ts#L7",
+    );
+  });
+
   it("names the forge it links to", () => {
     expect(forgeLink(origin("gitlab.com"), "main", null)).toEqual({
       forge: "gitlab",

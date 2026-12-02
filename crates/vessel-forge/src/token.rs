@@ -43,6 +43,12 @@ impl Token {
         (!text.is_empty() && printable).then(|| Self(Arc::from(text)))
     }
 
+    pub(crate) fn private_header(&self) -> Option<reqwest::header::HeaderValue> {
+        let mut value = reqwest::header::HeaderValue::from_str(&self.0).ok()?;
+        value.set_sensitive(true);
+        Some(value)
+    }
+
     /// The `Authorization` header's value, marked sensitive (so an HTTP
     /// library's debug output leaves it out).
     pub(crate) fn header(&self) -> Option<reqwest::header::HeaderValue> {

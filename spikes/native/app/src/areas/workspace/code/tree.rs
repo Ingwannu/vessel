@@ -9,11 +9,15 @@ use vessel_app_kit::ui::{
     AnyElement, Context, InteractiveElement as _, IntoElement as _, MouseButton, MouseDownEvent,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, div, px,
 };
-use vessel_app_kit::{Tokens, Type, TypeExt as _, glyph};
+use vessel_app_kit::{Tokens, Type, TypeExt as _, glyph, outline_button};
 use vessel_app_view::workspace::file_tree::{Listing, TreeRow};
 use vessel_proto::workspace::EntryKind;
 
 use crate::shell::Shell;
+
+#[cfg(test)]
+#[cfg(not(target_arch = "wasm32"))]
+mod retry_tests;
 
 /// A level's indent.
 const INDENT: f32 = 12.0;
@@ -44,7 +48,7 @@ pub(super) fn tree_row(
 ) -> AnyElement {
     let files = &shell.areas.workspace.code.files;
     let neutral = tokens.neutral;
-    let labels = shell.words().labels();
+    let words = shell.words.file_browser();
     let row = match files.slot(index) {
         super::Slot::Edit(depth) => return super::actions_view::edit_row(shell, depth, tokens, cx),
         super::Slot::Row(at) => match files.rows.get(at) {
@@ -63,13 +67,40 @@ pub(super) fn tree_row(
             .into_any_element()
     };
     match row {
-        TreeRow::Loading { depth, .. } => quiet(*depth, labels.loading.to_owned()),
-        TreeRow::Failed { message, depth, .. } => {
-            super::viewer::failed(labels.list_failed, message, indented(*depth), tokens)
-                .into_any_element()
+        TreeRow::Loading { depth, .. } => quiet(*depth, words.loading().to_owned()),
+        TreeRow::Failed {
+            dir,
+            message,
+            depth,
+        } => {
+            let retry = if dir.is_root() {
+                shell
+                    .areas
+                    .workspace
+                    .code
+                    .scoped_root_origin()
+                    .map(|(scope, ticket)| {
+                        outline_button("code-root-list-retry", words.retry(), true, tokens)
+                            .debug_selector(|| "code-root-list-retry".to_owned())
+                            .on_click(cx.listener(move |shell, _event, _window, cx| {
+                                shell.retry_root_folder(&scope, ticket, cx);
+                            }))
+                    })
+            } else {
+                None
+            };
+            super::viewer::failed(
+                words.list_failed(),
+                message,
+                indented(*depth),
+                tokens,
+                shell.reading_direction(),
+            )
+            .children(retry)
+            .into_any_element()
         }
-        TreeRow::More { depth, .. } => quiet(*depth, labels.more_entries.to_owned()),
-        TreeRow::Empty { depth, .. } => quiet(*depth, labels.empty_folder.to_owned()),
+        TreeRow::More { depth, .. } => quiet(*depth, words.more_entries().to_owned()),
+        TreeRow::Empty { depth, .. } => quiet(*depth, words.empty_folder().to_owned()),
         TreeRow::Entry { .. } => entry_row(shell, index, row, tokens, cx),
     }
 }

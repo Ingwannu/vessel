@@ -22,7 +22,7 @@ pub(crate) enum Owner {
 fn owner(target: &Target) -> Owner {
     match target {
         Target::NewTab => Owner::Launcher,
-        Target::Draft(_) => Owner::Draft,
+        Target::Draft(_) | Target::WorkspaceDraft(_) => Owner::Draft,
         Target::Agent(_) => Owner::Agent,
         Target::ProviderSubagent { .. } => Owner::ProviderChild,
         Target::Terminal(_) => Owner::Terminal,

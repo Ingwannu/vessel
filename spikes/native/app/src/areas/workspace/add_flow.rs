@@ -1,29 +1,14 @@
-//! Add project as Paseo's sheet (TRACKER 234; `view::workspace::add_flow`
-//! decides, this asks and draws): the sidebar's "+", the composer's "Add
-//! project" row and Settings > Projects open it; its pages are the
-//! machine, the methods, a directory search, a clone's repository and
-//! destination, and a new directory's parent and name.
-//!
-//! [Decision Log]
-//! - Purpose: the add menu and its three inline forms become Paseo's one
-//!   flow with its four methods, as on the page (`add-project-flow.tsx`).
-//! - Constraint: answers come through the link without a window; a
-//!   success moves to the new session or Settings, which needs one.
-//! - Choice: one field for every page (its text is the page's), the
-//!   machine's folders kept with the machine and the text they answer
-//!   (the node review of the page's R2), and the move after a success
-//!   kept until the next frame, when the sheet's render defers it with
-//!   the window (the timeline's rewind and fork do the same).
-//! - Differences (docs/plans/wp-add-project-flow.md): Browse is offered
-//!   on the machines whose node runs on this computer (TRACKER 816,
-//!   `browse.rs`); a clone closes the sheet when the node answers
-//!   `cloning` and its progress is its row in Settings > Projects
-//!   (difference 7).
+//! Shared Add Project sheet for the sidebar, composer, and Settings.
+//! The view owns form state and row ordering. This controller admits
+//! host replies, launches the existing mutations, and opens the result
+//! when a window is available. See docs/plans/wp-add-project-flow.md.
 
 mod browse;
 mod calls;
 mod render;
 mod repositories;
+mod search;
+mod tabs;
 
 pub(crate) use render::render;
 #[cfg(test)]
@@ -32,27 +17,24 @@ mod tests;
 
 use std::collections::HashMap;
 
-use gpui::ScrollHandle;
-use vessel_app_kit::TextField;
+use gpui::{ScrollHandle, Task};
 use vessel_app_kit::command::CommandKey;
 use vessel_app_kit::focus::ReturnFocus;
-use vessel_app_kit::theme::spacing;
-use vessel_app_kit::ui::{Context, Window, point, px};
-use vessel_app_link::workspace::{Ask, ProjectAsk};
+use vessel_app_kit::ui::{Context, Window};
+use vessel_app_kit::{Editability, TextField};
+use vessel_app_link::workspace::{Ask, ProjectAsk, ProjectFlowTicket};
+use vessel_app_view::connection::ConnectionContext;
 use vessel_app_view::workspace::add_flow::model::{
     Direction, Flow, Machine, PageId, move_selection,
 };
 use vessel_app_view::workspace::add_flow::options::Method;
 use vessel_app_view::workspace::add_flow::repositories::can_search;
-use vessel_app_view::workspace::add_flow::rows::{RowAction, searches_directories};
-use vessel_app_view::workspace::host_folders::{FOLDERS, PAUSE, offered};
-use vessel_app_view::workspace::problem::Problem;
+use vessel_app_view::workspace::add_flow::rows::RowAction;
+use vessel_app_view::workspace::file_ticket::FileTickets;
 use vessel_app_view::workspace::projects::ProjectsView;
 use vessel_proto::registry::PROJECT_DIRECTORY_PROTOCOL;
-use vessel_proto::workspace::host_folders::{FolderSuggestions, SuggestFolders};
-use vessel_proto::workspace::suggestions::{SuggestionLimit, SuggestionQuery};
-use vessel_proto::workspace::{AddProject, GitSupport};
-use vessel_proto::{ProjectId, ProtocolVersion};
+use vessel_proto::workspace::GitSupport;
+use vessel_proto::{NodeId, ProjectId, ProtocolVersion};
 
 use crate::routes::Route;
 use crate::shell::Shell;
@@ -70,11 +52,17 @@ pub(super) struct Folders {
 pub(super) struct Open {
     flow: Flow,
     preferred: Option<String>,
-    folders: Option<Folders>,
+    tabbed: bool,
+    tabs: tabs::Tabs,
+    folders: HashMap<PageId, Folders>,
     repositories: Option<repositories::Repositories>,
-    /// The latest key's pause: a pause that ends after another key asks
-    /// nothing.
-    wait: u64,
+    /// Physical connection selected by the page, if the host is online.
+    host: Option<ConnectionContext>,
+    search: Option<ProjectFlowTicket>,
+    submission: Option<ProjectFlowTicket>,
+    /// Dropping this cancels a typed query when leaving the page.
+    debounce: Option<Task<()>>,
+    directory: Option<vessel_app_view::workspace::file_ticket::FileTicket>,
 }
 
 /// What a success leads to, on the next frame (it needs the window).
@@ -86,31 +74,50 @@ enum After {
     Projects(String),
 }
 
+/// A submission still settling on its originating node, even after Back.
+struct PendingProject {
+    host: ConnectionContext,
+    clone: Option<ProjectId>,
+}
+
 /// The sheet's state.
 pub(crate) struct AddFlowSheet {
     open: Option<Open>,
+    requests: ProjectFlowTicket,
+    pending: HashMap<ProjectFlowTicket, PendingProject>,
     field: TextField,
+    location: TextField,
     scroll: ScrollHandle,
     prior: ReturnFocus,
     /// Where the last clone on each machine went (Paseo's
     /// `lastCloneParentByHost`, for the app's life).
-    last_clone_parent: HashMap<String, String>,
+    last_clone_parent: HashMap<NodeId, String>,
     after: Option<After>,
     /// The nodes that run on this computer (the link's `ThisComputer`):
     /// Browse is offered on their machines.
-    this_computer: Vec<vessel_proto::NodeId>,
+    this_computer: Vec<NodeId>,
     /// The folder chooser is open (Paseo's `browseInFlightRef`).
     browsing: bool,
+    directory_tickets: FileTickets,
 }
 
 impl AddFlowSheet {
     pub(super) fn new(window: &mut Window, cx: &mut Context<'_, Shell>) -> Self {
         Self {
             open: None,
+            requests: ProjectFlowTicket::default(),
+            pending: HashMap::new(),
             field: TextField::with_change(
                 "",
                 |_shell: &mut Shell, _text, _window, _cx| {},
                 Shell::add_flow_typed,
+                window,
+                cx,
+            ),
+            location: TextField::with_change(
+                "",
+                |_shell: &mut Shell, _text, _window, _cx| {},
+                Shell::add_flow_location_typed,
                 window,
                 cx,
             ),
@@ -120,6 +127,7 @@ impl AddFlowSheet {
             after: None,
             this_computer: Vec::new(),
             browsing: false,
+            directory_tickets: FileTickets::default(),
         }
     }
 
@@ -142,7 +150,42 @@ fn can_clone(view: Option<&ProjectsView>) -> bool {
         .is_none_or(|list| matches!(list.git, GitSupport::Found { .. }))
 }
 
+impl Open {
+    fn show_page(&mut self, host: Option<ConnectionContext>) {
+        if self.host != host {
+            self.folders.clear();
+            self.repositories = None;
+            self.flow.clear_selection();
+            self.tabs.clear_cached_selection();
+        }
+        self.host = host;
+        self.search = None;
+        self.submission = None;
+        self.debounce = None;
+    }
+}
+
 impl Shell {
+    fn add_flow_ask(&self, ask: ProjectAsk) {
+        if let Some(host) = self.add_flow_host() {
+            let machine = host.machine().as_str().to_owned();
+            self.ask(&machine, Ask::ProjectFlow { host, ask });
+        }
+    }
+
+    fn add_flow_host(&self) -> Option<ConnectionContext> {
+        let open = self.areas.workspace.add_flow.open.as_ref()?;
+        let machine = open.flow.page().kind.machine()?;
+        self.add_flow_connection(machine)
+    }
+
+    fn add_flow_connection(&self, machine: &str) -> Option<ConnectionContext> {
+        self.fleet
+            .online()
+            .find(|online| online.name == machine)?
+            .connection_context()
+    }
+
     fn add_flow_machines(&self) -> Vec<Machine> {
         self.fleet
             .online()
@@ -160,31 +203,75 @@ impl Shell {
 
     fn protocol_of(&self, machine: &str) -> Option<ProtocolVersion> {
         self.fleet
-            .machines
-            .iter()
+            .online()
             .find(|known| known.name == machine)
             .and_then(|known| known.protocol)
     }
 
-    /// Open the sheet, on `preferred`'s methods when it is connected.
+    /// Open Existing on the preferred connected host, or the first connected host.
     pub(crate) fn open_add_flow(
         &mut self,
         preferred: Option<String>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        self.open_add_flow_with_navigation(preferred, true, window, cx);
+    }
+
+    #[cfg(test)]
+    fn open_add_flow_methods(
+        &mut self,
+        preferred: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        // Controller-only fixtures can still reach their original method
+        // selection. The real entry points exercise the current tabs.
+        self.open_add_flow_with_navigation(preferred, false, window, cx);
+    }
+
+    fn open_add_flow_with_navigation(
+        &mut self,
+        preferred: Option<String>,
+        tabbed: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         let machines = self.add_flow_machines();
+        let initial = preferred
+            .as_deref()
+            .filter(|name| machines.iter().any(|machine| machine.name == *name))
+            .or_else(|| {
+                if tabbed {
+                    machines.first().map(|machine| machine.name.as_str())
+                } else {
+                    None
+                }
+            })
+            .map(str::to_owned);
+        let flow = Flow::open(machines, initial.as_deref());
         let sheet = &mut self.areas.workspace.add_flow;
         if sheet.open.is_none() {
             sheet.prior.remember(window, cx);
         }
-        sheet.open = Some(Open {
-            flow: Flow::open(machines, preferred.as_deref()),
+        let mut open = Open {
+            flow,
             preferred,
-            folders: None,
+            tabbed,
+            tabs: tabs::Tabs::default(),
+            folders: HashMap::new(),
             repositories: None,
-            wait: 0,
-        });
+            host: None,
+            search: None,
+            submission: None,
+            debounce: None,
+            directory: None,
+        };
+        if tabbed && let Some(machine) = open.flow.machine().map(|machine| machine.name.clone()) {
+            let parent = self.add_flow_tab_parent(&machine);
+            open.tabs.switch_host(&mut open.flow, &machine, &parent);
+        }
+        self.areas.workspace.add_flow.open = Some(open);
         self.add_flow_shown(window, cx);
     }
 
@@ -194,36 +281,17 @@ impl Shell {
         if sheet.open.take().is_none() {
             return;
         }
+        sheet.field.set_editability(Editability::Editable, cx);
         sheet.field.clear(window, cx);
-        let owner = sheet.field.focus_handle(cx);
-        sheet.prior.restore_if_owned(&owner, window, cx);
-        cx.notify();
-    }
-
-    /// A page was opened or shown again: the field takes its text and
-    /// placeholder and the keys, its folders are asked.
-    fn add_flow_shown(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let words = self.t.lang.add_flow();
-        let sheet = &mut self.areas.workspace.add_flow;
-        let Some(open) = &sheet.open else {
-            return;
+        sheet.location.set_editability(Editability::Editable, cx);
+        let field = sheet.field.focus_handle(cx);
+        let location = sheet.location.focus_handle(cx);
+        let owner = if location.is_focused(window) {
+            location
+        } else {
+            field
         };
-        let page = open.flow.page();
-        let placeholder = words.placeholder(page.kind.id()).unwrap_or_default();
-        sheet.field.set_placeholder(placeholder, window, cx);
-        // Named by what it asks for; the method page's hidden field, which
-        // only keeps the keys, by the page's title.
-        let name = words
-            .placeholder(page.kind.id())
-            .unwrap_or_else(|| words.page_title(page.kind.id()));
-        sheet.field.set_accessible_label(name, cx);
-        sheet.field.set_text(&page.field, window, cx);
-        sheet.field.focus(window, cx);
-        sheet
-            .scroll
-            .set_offset(point(px(spacing::S0), px(spacing::S0)));
-        self.add_flow_ask_folders();
-        self.add_flow_ask_repositories();
+        sheet.prior.restore_if_owned(&owner, window, cx);
         cx.notify();
     }
 
@@ -243,114 +311,66 @@ impl Shell {
         }
     }
 
-    /// The field changed (typed, or set for a page: the same text then).
-    fn add_flow_typed(&mut self, text: String, cx: &mut Context<'_, Self>) {
-        let Some(open) = &mut self.areas.workspace.add_flow.open else {
-            return;
-        };
-        if open.flow.page().field == text {
-            return;
-        }
-        open.flow.set_field(text);
-        open.wait = open.wait.wrapping_add(1);
-        let wait = open.wait;
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(PAUSE).await;
-            let _gone = this.update(cx, |shell, cx| {
-                let current = shell
-                    .areas
-                    .workspace
-                    .add_flow
-                    .open
-                    .as_ref()
-                    .map(|open| open.wait);
-                if current == Some(wait) {
-                    shell.add_flow_ask_folders();
-                    shell.add_flow_ask_repositories();
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
-        cx.notify();
-    }
-
-    /// Ask the page's machine for folders matching the field, on a page
-    /// that searches them and a machine that answers.
-    fn add_flow_ask_folders(&mut self) {
-        let Some(open) = &self.areas.workspace.add_flow.open else {
-            return;
-        };
-        let page = open.flow.page();
-        let Some(machine) = page.kind.machine().map(str::to_owned) else {
-            return;
-        };
-        if !searches_directories(page.kind.id()) || !offered(self.protocol_of(&machine)) {
-            return;
-        }
-        let Ok(query) = SuggestionQuery::try_from(page.field.clone()) else {
-            return;
-        };
-        self.ask(
-            &machine,
-            Ask::Project(ProjectAsk::SuggestFolders(SuggestFolders {
-                query,
-                limit: SuggestionLimit::try_from(FOLDERS).ok(),
-            })),
-        );
-    }
-
-    /// Folders arrived for `query` on `machine`.
-    pub(super) fn add_flow_folders(
-        &mut self,
-        machine: &str,
-        query: &str,
-        result: Result<FolderSuggestions, Problem>,
-    ) {
-        let Some(open) = &mut self.areas.workspace.add_flow.open else {
-            return;
-        };
-        open.folders = Some(Folders {
-            machine: machine.to_owned(),
-            query: query.to_owned(),
-            found: result.ok().map(|found| {
-                found
-                    .folders
-                    .into_iter()
-                    .map(|folder| (folder.path.display().to_string(), folder.shown))
-                    .collect()
-            }),
-        });
-    }
-
     /// Machines connected or left: while the machine page is the only
     /// page, it skips to the preferred or only one (the method page's field
     /// is hidden, so the field needs no new text).
-    pub(super) fn add_flow_fleet(&mut self) {
+    pub(super) fn add_flow_fleet(&mut self, cx: &mut Context<'_, Self>) {
+        let host = self.add_flow_host();
         let machines = self.add_flow_machines();
-        if let Some(open) = &mut self.areas.workspace.add_flow.open {
-            open.flow.set_machines(machines, open.preferred.as_deref());
+        let sheet = &mut self.areas.workspace.add_flow;
+        if let Some(open) = &mut sheet.open {
+            if open.tabbed && open.tabs.current.is_none() {
+                open.flow.machines = machines;
+            } else {
+                open.flow.set_machines(machines, open.preferred.as_deref());
+            }
+            if host != open.host {
+                if open.submission.is_some() || open.directory.take().is_some() {
+                    let page = open.flow.page().kind.id();
+                    let words = self.t.lang.add_flow();
+                    let error = match page {
+                        PageId::GithubLocation | PageId::GithubSearch => words.cannot_clone,
+                        PageId::NewDirectoryName => words.cannot_create,
+                        PageId::Host
+                        | PageId::Method
+                        | PageId::DirectorySearch
+                        | PageId::NewDirectoryParent => words.cannot_add,
+                    };
+                    open.flow.fail(page, error.to_owned());
+                    sheet.field.set_editability(Editability::Editable, cx);
+                    sheet.location.set_editability(Editability::Editable, cx);
+                }
+                open.show_page(host);
+                self.add_flow_search();
+            }
         }
     }
 
     fn add_flow_key(&mut self, key: CommandKey, window: &mut Window, cx: &mut Context<'_, Self>) {
         match key {
             CommandKey::Up | CommandKey::Down => {
-                let rows = render::rows_of(self);
+                let (rows, leading, active) = render::action_rows(self);
                 let Some(open) = &mut self.areas.workspace.add_flow.open else {
                     return;
                 };
+                if rows.is_empty() {
+                    return;
+                }
                 let selectable: Vec<bool> = rows.iter().map(|row| !row.disabled).collect();
-                let active = open.flow.page().active.min(rows.len().saturating_sub(1));
+
                 let direction = if key == CommandKey::Down {
                     Direction::Next
                 } else {
                     Direction::Previous
                 };
-                let next = move_selection(active, &selectable, direction);
-                open.flow.set_active(next);
-                // The page's error, when shown, is the list's first child.
-                let leading = usize::from(open.flow.page().error.is_some());
+                let from = active.unwrap_or(match direction {
+                    Direction::Next => rows.len().saturating_sub(1),
+                    Direction::Previous => 0,
+                });
+                let next = move_selection(from, &selectable, direction);
+                if let Some(row) = rows.get(next) {
+                    open.flow.select_row(next, row.id.clone());
+                }
                 self.areas
                     .workspace
                     .add_flow
@@ -358,28 +378,21 @@ impl Shell {
                     .scroll_to_item(next.saturating_add(leading));
                 cx.notify();
             }
-            CommandKey::Enter => {
-                let page = self
+            CommandKey::Enter => self.add_flow_primary(window, cx),
+            CommandKey::Escape => {
+                if self
                     .areas
                     .workspace
                     .add_flow
                     .open
                     .as_ref()
-                    .map(|open| open.flow.page().clone());
-                let Some(page) = page else {
-                    return;
-                };
-                if page.kind.id() == PageId::NewDirectoryName {
-                    self.add_flow_create(cx);
-                    return;
-                }
-                let rows = render::rows_of(self);
-                let active = page.active.min(rows.len().saturating_sub(1));
-                if let Some(row) = rows.into_iter().nth(active).filter(|row| !row.disabled) {
-                    self.add_flow_choose(row.action, window, cx);
+                    .is_some_and(|open| open.tabbed)
+                {
+                    self.close_add_flow(window, cx);
+                } else {
+                    self.add_flow_back(window, cx);
                 }
             }
-            CommandKey::Escape => self.add_flow_back(window, cx),
         }
     }
 
@@ -406,6 +419,18 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        if let RowAction::Machine(name) = &action
+            && self
+                .areas
+                .workspace
+                .add_flow
+                .open
+                .as_ref()
+                .is_some_and(|open| open.tabbed)
+        {
+            self.add_flow_switch_host(name, window, cx);
+            return;
+        }
         let Some(open) = &mut self.areas.workspace.add_flow.open else {
             return;
         };
@@ -425,7 +450,7 @@ impl Shell {
                 Method::Github => open.flow.open_github_search(&machine),
                 Method::NewDirectory => open.flow.open_new_directory_parent(&machine),
                 Method::Browse => {
-                    self.add_flow_browse(machine, cx);
+                    self.add_flow_browse(&machine, cx);
                     return;
                 }
             },
@@ -435,20 +460,13 @@ impl Shell {
             (RowAction::Parent(parent), Some(machine)) => {
                 open.flow.open_new_directory_name(&machine, &parent);
             }
-            (RowAction::AddPath(path), Some(machine)) => {
-                open.flow.begin(PageId::DirectorySearch);
-                self.ask(
-                    &machine,
-                    Ask::Project(ProjectAsk::Add(AddProject {
-                        path: path.into(),
-                        name: None,
-                    })),
-                );
+            (RowAction::AddPath(path), Some(_)) => {
+                self.add_flow_register_directory(PageId::DirectorySearch, path.into(), cx);
                 cx.notify();
                 return;
             }
-            (RowAction::Clone(parent), Some(machine)) => {
-                self.add_flow_clone(&machine, parent, cx);
+            (RowAction::Clone(parent), Some(_)) => {
+                self.add_flow_clone(parent, cx);
                 return;
             }
             (

@@ -20,6 +20,8 @@ use vessel_proto::{
 use crate::agents::{as_agent, code, credential, structured, vessel_mcp};
 use crate::support::{Fixture, read_until, status_of, step, structured_spec, within};
 
+mod output;
+
 fn definition(target: ScheduleTarget, prompt: &str) -> ScheduleDefinition {
     ScheduleDefinition {
         name: Some("nightly check".parse().unwrap()),
@@ -125,10 +127,24 @@ async fn a_run_starts_a_session_follows_its_turn_and_archives_it() {
         );
         let runs = client.schedule_runs(schedule.id).await.unwrap();
         assert_eq!(runs.len(), 1);
+        assert!(!serde_json::to_string(&runs).unwrap().contains("reply_span"));
         node.stop().await.unwrap();
         assert_eq!(
             fixture.saved_title_origin(session).await,
             vessel_proto::TitleOrigin::Typed
+        );
+        let (span, retained) = output::archived_reply(&fixture, schedule.id, run.number)
+            .await
+            .unwrap();
+        assert_eq!(
+            span,
+            Some(output::archived_turn_span(session, &seen).unwrap())
+        );
+        let retained = retained.unwrap();
+        assert_eq!(retained.run.number, run.number);
+        assert_eq!(
+            retained.retained_output.unwrap().text.as_str(),
+            "echo: plain"
         );
     })
     .await;
@@ -263,15 +279,7 @@ async fn a_deleted_target_ends_the_schedule() {
         };
         assert!(error.message.contains("ended"), "{error:?}");
         // Deleted: the schedule ends.
-        let _deleted = loop {
-            match client.delete_session(target.id).await {
-                Ok(deleted) => break deleted,
-                Err(vessel_rpc::CallError::Remote(error)) if error.code == ErrorCode::Conflict => {
-                    tokio::task::yield_now().await;
-                }
-                Err(other) => panic!("cannot delete: {other:?}"),
-            }
-        };
+        delete_ended_target(&client, target.id).await;
         let _gone = client.run_schedule(schedule.id).await.unwrap();
         let after = client.schedule(schedule.id).await.unwrap();
         assert!(
@@ -291,6 +299,19 @@ async fn a_deleted_target_ends_the_schedule() {
         node.stop().await.unwrap();
     })
     .await;
+}
+
+async fn delete_ended_target(client: &NodeClient, target: SessionId) {
+    // An ended event can arrive just before the session actor releases it.
+    loop {
+        match client.delete_session(target).await {
+            Ok(_) => return,
+            Err(vessel_rpc::CallError::Remote(error)) if error.code == ErrorCode::Conflict => {
+                tokio::task::yield_now().await;
+            }
+            Err(other) => panic!("cannot delete: {other:?}"),
+        }
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -492,4 +513,79 @@ async fn schedules_are_kept_across_a_restart() {
         node.stop().await.unwrap();
     })
     .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn restart_ends_heartbeats_with_archived_or_missing_targets() {
+    use vessel_proto::Mark;
+
+    within(async {
+        let fixture = Fixture::new();
+        let node = fixture.start().await;
+        let client = fixture.connect(&node).await;
+        let archived = structured(&client, &fixture).await;
+        let missing = structured(&client, &fixture).await;
+        let kept = structured(&client, &fixture).await;
+        let archived_heartbeat = heartbeat_for(&client, archived.id, true).await;
+        let missing_heartbeat = heartbeat_for(&client, missing.id, false).await;
+        let kept_heartbeat = heartbeat_for(&client, kept.id, true).await;
+
+        for target in [archived.id, missing.id, kept.id] {
+            client.kill(target).await.unwrap();
+            let _ended = until_ended(&client, target).await;
+        }
+        let old_run = client.run_schedule(archived_heartbeat.id).await.unwrap();
+        let marked = client.mark(archived.id, Mark::Archive).await.unwrap();
+        assert!(marked.marks.archived_at.is_some());
+        delete_ended_target(&client, missing.id).await;
+        let before = client.schedule(archived_heartbeat.id).await.unwrap();
+        assert!(matches!(before.state, ScheduleState::Paused { .. }));
+        node.stop().await.unwrap();
+
+        let node = fixture.start().await;
+        let client = fixture.connect(&node).await;
+        let list = client.schedules().await.unwrap();
+        for previous in [&before, &missing_heartbeat] {
+            let ended = client.schedule(previous.id).await.unwrap();
+            assert!(list.contains(&ended));
+            assert!(matches!(
+                ended.state,
+                ScheduleState::Ended {
+                    reason: EndReason::TargetGone,
+                    ..
+                }
+            ));
+            assert_eq!(ended.revision, previous.revision.wrapping_add(1));
+            assert_eq!(ended.definition, previous.definition);
+            assert_eq!(ended.defined_by, previous.defined_by);
+            assert_eq!(
+                code(client.resume_schedule(ended.id).await),
+                ErrorCode::Conflict
+            );
+        }
+        assert_eq!(client.schedule_runs(before.id).await.unwrap(), [old_run]);
+        assert!(
+            client
+                .schedule_runs(missing_heartbeat.id)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            client.schedule(kept_heartbeat.id).await.unwrap(),
+            kept_heartbeat
+        );
+        node.stop().await.unwrap();
+    })
+    .await;
+}
+
+async fn heartbeat_for(client: &NodeClient, session: SessionId, paused: bool) -> ScheduleInfo {
+    client
+        .create_schedule(
+            definition(ScheduleTarget::Session { session }, "plain"),
+            paused,
+        )
+        .await
+        .unwrap()
 }

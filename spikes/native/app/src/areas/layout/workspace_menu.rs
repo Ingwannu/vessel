@@ -18,7 +18,8 @@
 //!   island, large and round (789). The tooltip and the accessible name are
 //!   "Workspace actions".
 //! - Items: Paseo's that Vessel performs, in Paseo's order: Copy workspace
-//!   path, then Import session (777's sheet for this host and folder); on a
+//!   path, Import session (777's sheet for this host and folder), then
+//!   Scripts and services for the selected checkout; on a
 //!   compact window then the terminal profiles group with Edit profiles
 //!   (`terminal_profiles::menu`, ADR 0117; Paseo's desktop menu has none).
 //!   Left out, as in 789: New browser tab (Vessel cannot create one), Copy
@@ -46,6 +47,7 @@ use vessel_app_view::layout::LayoutMode;
 
 #[cfg(test)]
 mod tests;
+pub(super) mod title;
 
 /// Paseo's workspace menu `width`.
 const WIDTH: f32 = 220.0;
@@ -54,6 +56,7 @@ const WIDTH: f32 = 220.0;
 pub(super) struct WorkspaceMenu {
     pub(super) menu: MenuState,
     place: Place,
+    title: title::State,
 }
 
 impl WorkspaceMenu {
@@ -61,6 +64,7 @@ impl WorkspaceMenu {
         Self {
             menu: MenuState::new(cx),
             place: Rc::new(std::cell::Cell::new(None)),
+            title: title::State::new(cx),
         }
     }
 }
@@ -137,21 +141,43 @@ pub(super) fn overlay(
         Vec::new()
     };
     let mut items = items(shell).to_vec();
+    let rename = title::selected(shell).map(|(target, _)| target);
+    if rename.is_some() {
+        items.push(
+            MenuItem::new(shell.words.layout().rename_workspace().to_owned())
+                .with_leading_at(Glyph::Pencil, LeadingSize::Regular),
+        );
+    }
+    let profile_offset = items.len();
     items.extend(group.iter().map(|(_, item)| item.clone()));
     let choices: Vec<Option<Choice>> = group.into_iter().map(|(choice, _)| choice).collect();
+    let scripts_for = super::key(shell);
     let handlers = MenuHandlers {
         state: |shell: &mut Shell| &mut shell.areas.layout.workspace_menu.menu,
-        chose: Rc::new(move |shell: &mut Shell, index, window, cx| match index {
-            0 => shell.copy_workspace_path(cx),
-            1 => shell.open_import_for_workspace(window, cx),
-            _ => {
-                let choice = index
-                    .checked_sub(2)
-                    .and_then(|at| choices.get(at))
-                    .cloned()
-                    .flatten();
-                if let Some(choice) = choice {
-                    shell.terminal_profiles_choose(choice, None, window, cx);
+        chose: Rc::new(move |shell: &mut Shell, index, window, cx| {
+            if index == 3
+                && let Some(target) = &rename
+            {
+                shell.open_workspace_title_editor(target, window, cx);
+                return;
+            }
+            match index {
+                0 => shell.copy_workspace_path(cx),
+                1 => shell.open_import_for_workspace(window, cx),
+                2 => {
+                    if scripts_for.is_ok() && scripts_for == super::key(shell) {
+                        shell.open_scripts(window, cx);
+                    }
+                }
+                _ => {
+                    let choice = index
+                        .checked_sub(profile_offset)
+                        .and_then(|at| choices.get(at))
+                        .cloned()
+                        .flatten();
+                    if let Some(choice) = choice {
+                        shell.terminal_profiles_choose(choice, None, window, cx);
+                    }
                 }
             }
         }),
@@ -172,7 +198,7 @@ pub(super) fn overlay(
 }
 
 /// The shared items, each led by its 16 glyph, in Paseo's order.
-pub(super) fn items(shell: &Shell) -> [MenuItem; 2] {
+pub(super) fn items(shell: &Shell) -> [MenuItem; 3] {
     let mut copy = MenuItem::new(shell.words.layout().copy_workspace_path().to_owned())
         .with_leading_at(Glyph::Copy, LeadingSize::Regular);
     copy.disabled = workspace_path(shell).is_none();
@@ -180,11 +206,13 @@ pub(super) fn items(shell: &Shell) -> [MenuItem; 2] {
         copy,
         MenuItem::new(shell.words.history().title().to_owned())
             .with_leading_at(Glyph::Import, LeadingSize::Regular),
+        MenuItem::new(shell.words().labels().scripts_and_services)
+            .with_leading_at(Glyph::Play, LeadingSize::Regular),
     ]
 }
 
 /// The open session's folder, once the node described it.
-pub(super) fn workspace_path(shell: &Shell) -> Option<String> {
+pub(crate) fn workspace_path(shell: &Shell) -> Option<String> {
     shell
         .areas
         .conversation
@@ -198,7 +226,7 @@ impl Shell {
     /// Copy workspace path, then Paseo's copied toast, "Copied Workspace
     /// path" (workspace-screen.tsx 2196); nothing before the node described
     /// the folder.
-    pub(super) fn copy_workspace_path(&mut self, cx: &mut Context<'_, Self>) {
+    pub(crate) fn copy_workspace_path(&mut self, cx: &mut Context<'_, Self>) {
         if let Some(path) = workspace_path(self) {
             cx.write_to_clipboard(vessel_app_kit::ui::ClipboardItem::new_string(path));
             self.toast_copied(self.words.layout().copied_workspace_path(), cx);

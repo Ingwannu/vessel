@@ -3,14 +3,16 @@
 //! their list, and every part of the frame's own state; what an act's
 //! answer does to it, and folding in a batch of records.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use vessel_app_kit::ui::{App, Subscription};
 use vessel_app_kit::{DialogState, Reveal, VirtualList};
 use vessel_app_link::ActKind;
 use vessel_app_view::prefs::ConversationDisplay;
-use vessel_app_view::timeline::{FindCache, Folds, Live, Logs, OutlineItem, Rows, Timeline};
+use vessel_app_view::timeline::{
+    EntryKind, FindCache, Folds, Live, Logs, OutlineItem, Rows, Timeline, TurnFolds,
+};
 use vessel_proto::{ErrorCode, EventSeq, SessionId, SessionInfo};
 
 use super::actions::{AgentLog, Confirm};
@@ -26,6 +28,8 @@ pub(crate) enum Followup {
     None,
     /// Read again what waits on the session (an answer went).
     ReadWaiting,
+    /// The current question's answer failed definitively and can be edited.
+    RetryQuestion,
 }
 
 /// The session this area shows.
@@ -81,24 +85,32 @@ pub(crate) enum LinkSample {
 
 /// The conversation area's state.
 pub(crate) struct ConversationArea {
+    pub(super) background: super::background::Panel,
     /// The session shown, when one is.
     pub(crate) shown: Option<Shown>,
     /// Its conversation, folded from its records.
     pub(crate) timeline: Timeline,
+    /// A user-initiated local folder handoff belongs to this presentation.
+    pub(super) folder_links: super::assistant_links::FolderClicks,
     /// Runs of tool calls folded into one row ("Collapse tool calls").
     pub(crate) folds: Option<Folds>,
     /// The runs opened, by their lead entry.
     pub(crate) open_runs: HashSet<usize>,
+    /// Summaries of completed turns and the ones explicitly opened.
+    pub(super) turn_folds: TurnFolds,
+    pub(super) open_turns: HashSet<usize>,
     /// The agent's own log lines, by run (`view::timeline::logs`).
     pub(crate) logs: Logs,
     /// Whether the agent's log is shown (the Session actions' "Agent
     /// log").
     pub(crate) agent_log: AgentLog,
-    /// Whether tool calls are collapsed (Settings' "Collapse tool calls"
-    /// against "Full"); see [`collapsing`].
-    pub(super) collapse: bool,
-    /// Entries whose disclosure the person toggled (a tool card, a
-    /// thought), against its default.
+    /// Effective display after the capture override is applied.
+    pub(super) display: ConversationDisplay,
+    /// Client Chat preference, inherited by the shown history and its origin.
+    pub(super) expand_reasoning: bool,
+    /// Explicit reasoning choices survive a change to the default.
+    reasoning_overrides: HashMap<usize, bool>,
+    /// Other disclosures the person toggled against their dynamic default.
     pub(crate) toggled: HashSet<usize>,
     /// The rows drawn.
     pub(crate) rows: Rows,
@@ -192,13 +204,19 @@ pub(crate) struct ConversationArea {
 impl ConversationArea {
     pub(crate) fn new(cx: &mut App) -> Self {
         Self {
+            background: super::background::Panel::default(),
             shown: None,
             timeline: Timeline::default(),
+            folder_links: super::assistant_links::FolderClicks::default(),
             folds: None,
             open_runs: HashSet::new(),
+            turn_folds: TurnFolds::default(),
+            open_turns: HashSet::new(),
             logs: Logs::default(),
             agent_log: AgentLog::Hidden,
-            collapse: collapsing(None),
+            display: display_mode(ConversationDisplay::CollapseTools),
+            expand_reasoning: false,
+            reasoning_overrides: HashMap::new(),
             toggled: HashSet::new(),
             rows: Rows::All(0),
             list: VirtualList::new(true),
@@ -270,6 +288,7 @@ impl ConversationArea {
 
     /// Show nothing: what was shown is dropped, here only.
     pub(super) fn clear(&mut self) {
+        self.background.clear();
         self.shown = None;
         self.lost = None;
         self.link_sample = LinkSample::Unseen;
@@ -278,11 +297,15 @@ impl ConversationArea {
         self.forking.clear();
         self.origin = origin::Origin::None;
         self.timeline = Timeline::default();
-        self.folds = self.collapse.then(Folds::default);
+        self.folder_links = super::assistant_links::FolderClicks::default();
+        self.folds = (self.display != ConversationDisplay::Full).then(Folds::default);
         self.open_runs.clear();
+        self.turn_folds = TurnFolds::default();
+        self.open_turns.clear();
         self.logs = Logs::default();
         self.agent_log = AgentLog::Hidden;
         self.toggled.clear();
+        self.reasoning_overrides.clear();
         self.rows = Rows::All(0);
         self.list.reset(0);
         self.tail = tail::Tail::default();
@@ -337,7 +360,8 @@ impl ConversationArea {
             }
         };
         self.reveal = None;
-        if let Some(row) = self.rows.row_index(index, self.folds.as_ref(), &self.logs) {
+        self.reveal_turn_entry(index);
+        if let Some(row) = self.row_of(index) {
             self.list.reveal(self.at(row), Reveal::Top);
         }
     }
@@ -369,13 +393,26 @@ impl ConversationArea {
 
     /// Open or close one entry's disclosure (a tool card, a thought).
     pub(super) fn toggle_entry(&mut self, entry: usize) {
-        if !self.toggled.remove(&entry) {
+        if matches!(
+            self.timeline.entries().get(entry).map(|entry| &entry.kind),
+            Some(EntryKind::Thought { .. })
+        ) {
+            let open = !self.reasoning_open(entry);
+            let _previous = self.reasoning_overrides.insert(entry, open);
+        } else if !self.toggled.remove(&entry) {
             let _new = self.toggled.insert(entry);
         }
         if let Some(row) = self.rows.row_index(entry, self.folds.as_ref(), &self.logs) {
             let row = self.at(row);
             self.list.changed(row..row.saturating_add(1));
         }
+    }
+
+    pub(super) fn reasoning_open(&self, entry: usize) -> bool {
+        self.reasoning_overrides
+            .get(&entry)
+            .copied()
+            .unwrap_or(self.expand_reasoning)
     }
 
     /// Whether a permission request waits for the person's answer: one in
@@ -386,31 +423,14 @@ impl ConversationArea {
         self.timeline.waiting_permissions() > 0
             || !self.timeline.unseen_permissions(&self.live).is_empty()
     }
-
-    /// The rows again, after the entries, the folds or the open runs
-    /// changed.
-    pub(super) fn rows_again(&mut self) {
-        self.rows = Rows::of(
-            self.timeline.entries().len(),
-            self.folds.as_ref(),
-            &self.logs,
-            &self.open_runs,
-        );
-    }
 }
 
-/// Whether the conversation collapses tool calls: as Settings ›
-/// Appearance › Conversation display says (`display`; "Full": every tool
-/// call a row, an agent's log as one folded row; "Collapse tool calls":
-/// runs of tool calls one row each, the log not shown), unless
-/// `VESSEL_APP_CONVERSATION` (`full` or `collapse`) pins it for a run, for
-/// captures. Before the preferences are read (`None`), collapsed, as the
-/// app has drawn it since its first build.
-pub(super) fn collapsing(display: Option<ConversationDisplay>) -> bool {
+/// Make the capture override explicit without overwriting the saved choice.
+pub(super) fn display_mode(display: ConversationDisplay) -> ConversationDisplay {
     match std::env::var("VESSEL_APP_CONVERSATION").as_deref() {
-        Ok("full") => false,
-        Ok("collapse") => true,
-        _ => display.is_none_or(|display| display == ConversationDisplay::CollapseTools),
+        Ok("full") => ConversationDisplay::Full,
+        Ok("collapse") => ConversationDisplay::CollapseTools,
+        _ => display,
     }
 }
 

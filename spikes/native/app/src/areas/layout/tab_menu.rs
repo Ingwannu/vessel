@@ -127,6 +127,7 @@ fn copies(shell: &Shell, target: &Target) -> Vec<(Action, MenuItem)> {
         )),
         Target::NewTab
         | Target::Draft(_)
+        | Target::WorkspaceDraft(_)
         | Target::ProviderSubagent { .. }
         | Target::Browser(_)
         | Target::Changes
@@ -234,6 +235,7 @@ fn copy_text(target: &Target) -> Option<String> {
         Target::File { path, .. } => Some(path.as_str().to_owned()),
         Target::NewTab
         | Target::Draft(_)
+        | Target::WorkspaceDraft(_)
         | Target::ProviderSubagent { .. }
         | Target::Browser(_)
         | Target::Changes

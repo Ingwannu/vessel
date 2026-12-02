@@ -1,9 +1,59 @@
-//! `vessel project` and `vessel worktree` (protocol 10): the folders a
-//! node works in, and worktrees of them.
+//! Commands for projects, registered workspaces and Git worktrees.
 
 use std::path::PathBuf;
 
-use clap::Subcommand;
+use clap::{Subcommand, builder::TypedValueParser as _};
+use vessel_proto::{NodeId, SessionTitle, WorkspaceId, registry::RegistryRevision};
+
+/// Inspect or change canonical workspace records on the selected node.
+#[derive(Debug, Subcommand)]
+pub(crate) enum WorkspaceCommand {
+    /// List registered workspaces.
+    #[command(visible_alias = "ls")]
+    List {
+        /// Include background workspaces.
+        #[arg(long)]
+        background: bool,
+        /// List archived workspaces instead of active workspaces.
+        #[arg(long)]
+        archived: bool,
+    },
+    /// Show the registered workspace, including its lifecycle and backing.
+    Show {
+        /// Exact workspace UUID from this node.
+        workspace: WorkspaceId,
+    },
+    /// Find or open the workspace for a directory on the selected node.
+    Open {
+        /// Existing absolute directory on this node, or a home-relative path.
+        path: PathBuf,
+        /// Original node ID from `workspace list`.
+        #[arg(long)]
+        expected_node: NodeId,
+    },
+    /// Restore an archived workspace with an existing managed checkout.
+    Restore {
+        /// Exact workspace UUID from `workspace show`.
+        workspace: WorkspaceId,
+        /// Original node ID from `workspace show`.
+        #[arg(long)]
+        expected_node: NodeId,
+        /// Archived revision from `workspace show`.
+        #[arg(long, value_parser = clap::value_parser!(u64).map(RegistryRevision::from))]
+        at_revision: RegistryRevision,
+    },
+    /// Set or clear the title of an active workspace.
+    Rename {
+        /// Exact workspace UUID from this node.
+        workspace: WorkspaceId,
+        /// Title to keep on the workspace.
+        #[arg(required_unless_present = "reset", conflicts_with = "reset")]
+        title: Option<SessionTitle>,
+        /// Clear the title override.
+        #[arg(long)]
+        reset: bool,
+    },
+}
 
 /// `vessel project …`. A project is named by its id, a unique prefix of
 /// one, or its name.

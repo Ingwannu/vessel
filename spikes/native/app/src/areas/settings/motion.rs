@@ -30,7 +30,7 @@ pub(super) fn section(
     compact: bool,
     cx: &mut Context<'_, Shell>,
 ) -> AnyElement {
-    let words = shell.t.lang.motion();
+    let words = shell.words.appearance();
     let on = shell.prefs.settings.appearance.animations.on();
     let switch = settings::switch(
         "settings-animations",
@@ -47,13 +47,13 @@ pub(super) fn section(
         shell.prefer(&PreferenceChange::Animations(next), window, cx);
     }));
     let card = settings::card(tokens).child(settings::row_at(
-        words.animations,
-        Some(words.note.into()),
+        words.animations(),
+        Some(words.animations_note().into()),
         None,
         Some(switch.into_any_element()),
         true,
         compact,
         tokens,
     ));
-    settings::section(words.section, card, tokens).into_any_element()
+    settings::section(words.motion(), card, tokens).into_any_element()
 }

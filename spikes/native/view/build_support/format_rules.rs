@@ -132,6 +132,9 @@ mod tests {
     fn translated_numeric_rules_are_generated_and_invalid_rules_fail() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("locales");
         let mut languages = super::super::read(&root).unwrap();
+        // The fixture needs English's rules and its own intentionally partial
+        // Japanese bundle, even after shipping a complete Japanese catalog.
+        languages.retain(|language| language.tag == "en");
         let fixture_root =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/locales");
         let partial = super::super::read(&fixture_root)

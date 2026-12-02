@@ -20,6 +20,7 @@ import { useSelectionAsk } from "./use-selection";
 const NEAR = 200;
 
 export function FileLines({
+  node,
   session,
   path,
   lines,
@@ -27,7 +28,9 @@ export function FileLines({
   hasMore,
   onMore,
   goTo,
+  active,
 }: {
+  node: import("../../wire/bridge").NodeKey;
   session: SessionId;
   path: string;
   lines: readonly string[];
@@ -36,6 +39,7 @@ export function FileLines({
   onMore: () => void;
   /** A line to show, from 1, with a number that changes per request. */
   goTo: { line: number; seq: number } | null;
+  active: boolean;
 }) {
   const items = useMemo(
     () => lines.map((_, index) => ({ key: String(index) })),
@@ -68,15 +72,19 @@ export function FileLines({
   // Asked again after each page (`lines` is a new array then), so a page
   // that ends inside a long first line does not stop the reading.
   useEffect(() => {
-    if (hasMore && (span.end > lines.length - NEAR || wanted > lines.length)) {
+    if (
+      active &&
+      hasMore &&
+      (span.end > lines.length - NEAR || wanted > lines.length)
+    ) {
       onMore();
     }
-  }, [hasMore, span.end, lines, wanted, onMore]);
+  }, [active, hasMore, span.end, lines, wanted, onMore]);
   const fence = useMemo(
     () => () => (language.name === "text" ? "" : language.name),
     [language],
   );
-  const selection = useSelectionAsk(scroller, session, fence);
+  const selection = useSelectionAsk(scroller, node, session, fence);
   return (
     <div className="file-scroll" ref={scroller}>
       <section className="file-lines" aria-label={`Contents of ${path}`}>

@@ -29,6 +29,8 @@ use crate::workspace::{BranchName, CommitId};
 pub enum ForgeKind {
     /// GitHub, or GitHub Enterprise.
     Github,
+    /// GitLab.com or a configured GitLab installation.
+    Gitlab,
     /// A kind a newer node knows and this client does not.
     #[serde(other)]
     Unknown,

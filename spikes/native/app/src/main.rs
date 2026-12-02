@@ -8,7 +8,7 @@
 //! another book, as it does the CLI).
 //!
 //! Environment, for testing and captures: `VESSEL_APP_THEME=light|dark`
-//! pins the scheme (otherwise the system's); `VESSEL_APP_LANG=ko|en` the
+//! pins the scheme (otherwise the system's); `VESSEL_APP_LANG=ko|en|es` the
 //! language (otherwise the system's); `VESSEL_APP_SIZE=WxH` the window's
 //! size; `VESSEL_APP_TITLEBAR=system` the system's title bar;
 //! `VESSEL_APP_NO_UPDATE` no updates for one run; `RUST_LOG` the log
@@ -24,6 +24,8 @@ mod host_windows;
 mod language;
 #[cfg(not(target_arch = "wasm32"))]
 mod motion;
+#[cfg(all(not(target_arch = "wasm32"), feature = "paseo-desktop"))]
+mod paseo;
 mod region;
 mod routes;
 mod shell;
@@ -69,11 +71,16 @@ fn main() {
     // track's `vessel-app-log`: rotated, panics included, the About
     // screen's folder is `vessel_app_log::dir()`).
     let _log = vessel_app_log::init(LABEL);
+    #[cfg(feature = "paseo-desktop")]
+    if cfg!(feature = "paseo-desktop") {
+        paseo::run(gpui_platform::application());
+        return;
+    }
     let choice = scheme_choice();
     let (width, height) = window_size();
     let prefs = vessel_app_link::Prefs::load();
     let language = language::Language::new();
-    let words = match language.prepare(prefs.settings.language) {
+    let words = match language.prepare_saved(prefs.settings.language) {
         Ok(words) => words,
         Err(error) => {
             tracing::error!(%error, "the embedded translations could not start");

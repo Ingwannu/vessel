@@ -47,10 +47,10 @@ pub use files::{
 pub use git::{
     Branch, BranchList, Commit, CommitInfo, CommitOutcome, CommitPage, CommitStage, Discard,
     Distance, Fetch, FetchOutcome, FileState, GetStatus, GitRefusal, GitStatus, ListBranches,
-    ListStashes, ORIGIN_LINK_PROTOCOL, OriginRepo, PathSet, Pull, PullOutcome, Push, PushOutcome,
-    ReadLog, RenameBranch, RenameOutcome, RepositoryConfigReason, ShowFile, Stage, StashAction,
-    StashChanges, StashEntry, StashList, StashOutcome, StatusEntry, Switch, SwitchOutcome, Unstage,
-    WorkspaceRoot, serves_origin,
+    ListStashes, ORIGIN_LINK_PROTOCOL, ORIGIN_WEB_HOST_PROTOCOL, OriginRepo, PathSet, Pull,
+    PullOutcome, Push, PushOutcome, ReadLog, RenameBranch, RenameOutcome, RepositoryConfigReason,
+    ShowFile, Stage, StashAction, StashChanges, StashEntry, StashList, StashOutcome, StatusEntry,
+    Switch, SwitchOutcome, Unstage, WorkspaceRoot, serves_origin, serves_origin_web_host,
 };
 pub use panel::{
     CompareGit, CompareGitFile, GIT_PANEL, GitCompared, GitComparison, GitHunkOffset,

@@ -10,6 +10,7 @@
 
 mod cron;
 mod hook;
+mod output;
 mod preview;
 mod prompt;
 mod run;
@@ -21,6 +22,9 @@ pub use hook::{
     CreateHook, DeleteHook, DeliveryList, DeliveryOutcome, HookCreated, HookDefinition,
     HookDelivery, HookInfo, HookList, HookListener, HookSecret, InvalidHookSecret, ListDeliveries,
     ListHooks, Rejection, RotateHook, UpdateHook,
+};
+pub use output::{
+    InvalidRunOutput, RunOutput, SCHEDULE_RUN_OUTPUT_PROTOCOL, serves_schedule_run_output,
 };
 pub use preview::{PreviewCount, PreviewSchedule, SchedulePreview, SchedulePreviewError};
 pub use prompt::{CreatePrompt, DeletePrompt, ListPrompts, PromptList, SavedPrompt, UpdatePrompt};

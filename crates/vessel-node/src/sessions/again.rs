@@ -297,7 +297,7 @@ impl Sessions {
             .unwrap_or(Ok(()))
     }
 
-    fn visible(&self, id: SessionId) -> bool {
+    pub(super) fn visible(&self, id: SessionId) -> bool {
         self.durability
             .read()
             .unwrap_or_else(PoisonError::into_inner)

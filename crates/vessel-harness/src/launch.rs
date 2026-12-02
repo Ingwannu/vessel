@@ -262,7 +262,7 @@ fn launch_over(
     // This node's account first (`HarnessEnv`), then the profile's own,
     // then the route's.
     let command = with_routing(with_profile(env.apply(command, harness), profile), &routed);
-    let command = match working_dir(spec, env)? {
+    let command = match working_directory(spec.cwd.as_deref(), env.user_home())? {
         Some(cwd) => command.cwd(cwd),
         None => command,
     };
@@ -302,7 +302,7 @@ fn added(
         std::env::var_os(name)
     })?;
     let command = with_profile(command, profile);
-    let command = match working_dir(spec, env)? {
+    let command = match working_directory(spec.cwd.as_deref(), env.user_home())? {
         Some(cwd) => command.cwd(cwd),
         None => command,
     };
@@ -429,7 +429,7 @@ pub(crate) fn adapter_missing(binary: &str, install: &str) -> String {
     format!("its ACP adapter `{binary}` is not installed (install it with `{install}`)")
 }
 
-/// The spec's directory, which must be absolute, or else the home
+/// The requested directory, which must be absolute, or else the home
 /// directory; `None` only when the node user has no home directory, in
 /// which case the node's own is inherited.
 ///
@@ -439,14 +439,23 @@ pub(crate) fn adapter_missing(binary: &str, install: &str) -> String {
 /// session would silently run somewhere else than meant. Clients send
 /// absolute paths (the CLI resolves its own relative ones). ACP needs an
 /// absolute directory as well.
-fn working_dir(spec: &SessionSpec, env: &HarnessEnv) -> Result<Option<PathBuf>, HarnessError> {
-    let cwd = match &spec.cwd {
+///
+/// # Errors
+/// Returns a `HarnessError` when the requested path is relative or the
+/// resolved path cannot be used as a directory.
+pub fn working_directory(
+    requested: Option<&Path>,
+    user_home: &Path,
+) -> Result<Option<PathBuf>, HarnessError> {
+    let cwd = match requested {
         Some(cwd) if !cwd.is_absolute() => {
-            return Err(HarnessError::RelativeDirectory { cwd: cwd.clone() });
+            return Err(HarnessError::RelativeDirectory {
+                cwd: cwd.to_owned(),
+            });
         }
-        Some(cwd) => cwd.clone(),
+        Some(cwd) => cwd.to_owned(),
         // The user's home the node was given, never the process's own.
-        None => match std::path::absolute(env.user_home()) {
+        None => match std::path::absolute(user_home) {
             Ok(home) => home,
             Err(_) => return Ok(None),
         },

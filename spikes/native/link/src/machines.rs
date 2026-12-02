@@ -8,6 +8,7 @@
 //! - Choice: serialized commands, typed success/failure, then a fresh snapshot.
 //! - Costs: file work runs on the blocking pool; selection changes only on success.
 
+use vessel_app_view::devices::Ticket;
 use vessel_app_view::machine_book::{Edit, Failure, Name};
 use vessel_app_view::machines::Transport;
 use vessel_proto::{NodeInfo, ProtocolVersion};
@@ -38,13 +39,31 @@ pub enum Ask {
     Edit(Edit),
     /// Retry connections now, then read the book.
     Retry,
+    /// Retry just one saved host, with an answer for the opening that asked.
+    RetrySelected(RetrySelected),
+}
+
+/// One explicit attempt for a saved alias.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RetrySelected {
+    /// The exact saved alias selected by the person.
+    pub machine: Name,
+    /// Identifies the originating Settings operation.
+    pub ticket: Ticket,
 }
 
 /// The result of one operation. Original errors never cross into screen text.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Answer {
     /// Snapshot of the saved list.
     Read(Result<Vec<Machine>, Failure>),
+    /// A fresh snapshot of just the requested host or a safe book refusal.
+    Retried {
+        /// The original selected-host request.
+        request: RetrySelected,
+        /// The selected host after the attempt, including an offline result.
+        result: Result<Box<vessel_app_view::Machine>, Failure>,
+    },
     /// A selection may follow this edit only when its result is successful.
     Edited {
         /// The edit that completed.
@@ -65,6 +84,10 @@ impl Ask {
     pub fn refused(self, why: Failure) -> Answer {
         match self {
             Self::Read | Self::Retry => Answer::Read(Err(why)),
+            Self::RetrySelected(request) => Answer::Retried {
+                request,
+                result: Err(why),
+            },
             Self::Edit(edit) => Answer::Edited {
                 edit,
                 result: Err(why),

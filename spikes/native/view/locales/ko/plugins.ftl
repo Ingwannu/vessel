@@ -52,6 +52,12 @@ plugins-reload = 다시 로드
 # 다시 로드하는 동안의 행. 짧게 씁니다.
 plugins-reloading = 다시 로드 중…
 
+# 열린 플러그인 설정 문서의 상태와 다시 불러오기 버튼.
+plugins-document-loading = 설정을 불러오는 중…
+plugins-document-saving = 설정을 저장하는 중…
+plugins-document-invalid = 설정 문서를 읽을 수 없습니다.
+plugins-document-reload = 설정 다시 불러오기
+
 # 플러그인을 제거하는 메뉴 행이자 확인 창의 버튼. 짧게 씁니다.
 plugins-remove = 제거
 
@@ -165,3 +171,21 @@ plugins-screen-close-tip = 닫기
 
 # 관리자 권한이 없는 기기에서 플러그인 화면 위에 보이는 줄. $machine은 머신 이름입니다.
 plugins-screen-read-only = 바꾸려면 { $machine }의 관리자 권한이 필요합니다.
+
+plugins-paseo-installations-failed = 설정된 플러그인을 불러올 수 없습니다
+
+plugins-paseo-catalog-failed = 데몬의 플러그인 카탈로그를 불러올 수 없습니다
+
+plugins-paseo-empty = 이 호스트에 플러그인이 없습니다
+
+plugins-paseo-client-bundle = Electron에서 사용할 수 있는 클라이언트 번들
+
+plugins-paseo-daemon-only = 데몬 전용 플러그인
+
+plugins-paseo-catalog-entry = 데몬에서 게시함
+
+plugins-paseo-back = 플러그인 목록으로
+
+plugins-paseo-stdout = 표준 출력
+
+plugins-paseo-stderr = 표준 오류

@@ -82,3 +82,7 @@ The CLI can change the prompt while Off because the protocol stores the
 prompt and toggle independently. `vessel node settings --resume-on-startup
 on|off` changes the toggle. `--resume-prompt TEXT` changes the prompt.
 The node validates prompt text before accepting a settings operation.
+
+The native Agents consumer follows the same explicit read, partial writes
+and failure read-back. [ADR 0127](../adr/0127-native-restart-recovery-settings.md)
+records its edit lifetime, confirmed-state rules and independent verification.

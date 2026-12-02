@@ -130,17 +130,17 @@ vessel-proto = { path = "../../crates/vessel-proto" }
 # `gpui` is the name every GPUI crate uses; the snapshot is published under
 # another. Pinned exactly: two snapshots a week apart are not compatible
 # (question 9).
-gpui = { package = "gpui-pre", version = "=0.3.10" }
+gpui = { package = "gpui-pre", version = "=0.3.10", git = "https://github.com/Ingwannu/zed", rev = "6698ebf0bcad72cca75d58c8fbf7462b22ca979d" }
 # `x11` and `wayland` are off by default in the platform crate: without
 # them a Linux build starts headless, silently, and draws nothing
 # (question 9, problem 2). Its one default, `multithreaded`, only reaches
 # the web platform and needs a nightly compiler rebuilding std with atomics
 # and a page served cross-origin isolated; the browser build is
 # single-threaded (docs/plans/backend-m12-browser.md, question 1).
-gpui-platform = { package = "gpui-pre-platform", version = "=0.3.10", default-features = false, features = ["x11", "wayland"] }
+gpui-platform = { package = "gpui-pre-platform", version = "=0.3.10", git = "https://github.com/Ingwannu/zed", rev = "6698ebf0bcad72cca75d58c8fbf7462b22ca979d", default-features = false, features = ["x11", "wayland"] }
 gpui-component = { version = "=0.8.1", default-features = false }
 # GPUI's Windows platform, named directly only by Windows-only code for
-# what the vendored copy adds beside the platform (its environment
+# what the compatibility fork adds beside the platform (its environment
 # broadcast; spikes/release/patches/README.md, change 6).
 gpui-windows = { package = "gpui-pre-windows", version = "=0.3.10" }
 # The component layer's editing engine, used directly by the kit's field
@@ -149,7 +149,18 @@ gpui-windows = { package = "gpui-pre-windows", version = "=0.3.10" }
 gpui-base = { version = "=0.8.1", default-features = false }
 
 bytes = "1"
+# The Paseo desktop protocol uses these packages already resolved for native
+# builds. Keep the WS stack in link, where the credential and framing live.
+base64 = "0.22.1"
+futures-util = { version = "0.3", features = ["sink"] }
+log = "0.4"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-native-certs = "0.8"
+tokio-tungstenite = { version = "0.29", features = ["rustls-tls-native-roots"] }
+url = "2.5"
 chrono = { version = "0.4", features = ["serde"] }
+# ADR 0072: share the scheduler's bundled IANA rules for preview display.
+jiff = { version = "=0.2.39", default-features = false, features = ["std", "tzdb-bundle-always"] }
 dirs = "6"
 hostname = "0.4"
 # The download sink's whole-file check (link/src/workspace/download.rs,
@@ -195,18 +206,13 @@ lto = "thin"
 # executable into `vessel-app.debug` beside the Windows .pdb.
 debug = "line-tables-only"
 
-# GPUI's Windows platform with its build script corrected for a build on
-# another system, and Direct Manipulation made optional
-# (spikes/release/patches/README.md). Only Windows builds compile it.
-# GPUI's Linux platform with one XIM input context per window, focused and
-# unfocused with it (Hangul stays on across a switch of windows; the same
-# README). Only Linux and FreeBSD builds compile it.
-# gpui-kit's input base with a steady caret while motion is held (the same
-# README, "gpui-base").
-# GPUI's core with a per-element distance before a drag starts (the same
-# README, "gpui-pre"); every element that names none keeps GPUI's 2 points.
+# The root patch unifies registry callers with the direct Git pins.
+# Base and Component use one Kit revision so their workspace path edges
+# preserve a single package identity. See ../release/patches/README.md.
 [patch.crates-io]
-gpui-pre = { path = "../release/patches/gpui-pre" }
-gpui-pre-windows = { path = "../release/patches/gpui-pre-windows" }
-gpui-pre-linux = { path = "../release/patches/gpui-pre-linux" }
-gpui-base = { path = "../release/patches/gpui-base" }
+gpui-pre = { git = "https://github.com/Ingwannu/zed", rev = "6698ebf0bcad72cca75d58c8fbf7462b22ca979d" }
+gpui-pre-platform = { git = "https://github.com/Ingwannu/zed", rev = "6698ebf0bcad72cca75d58c8fbf7462b22ca979d" }
+gpui-pre-windows = { git = "https://github.com/Ingwannu/zed", rev = "6698ebf0bcad72cca75d58c8fbf7462b22ca979d" }
+gpui-pre-linux = { git = "https://github.com/Ingwannu/zed", rev = "6698ebf0bcad72cca75d58c8fbf7462b22ca979d" }
+gpui-base = { git = "https://github.com/Ingwannu/gpui-kit", rev = "346389631c3183222c194ecd90b76cdc153d65a2" }
+gpui-component = { git = "https://github.com/Ingwannu/gpui-kit", rev = "346389631c3183222c194ecd90b76cdc153d65a2" }

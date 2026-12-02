@@ -1,5 +1,5 @@
 //! One immutable selected client, bounded readonly work, guarded queue delivery.
-use super::{Answer, Body, Problem, Request};
+use super::{Answer, Body, FileObservation, FileWatch, Problem, Request};
 use crate::{
     Event, State,
     connections::{RequestFailure, SelectedConnection, SendFailure},
@@ -80,6 +80,47 @@ async fn body(selected: &SelectedConnection, request: &Request) -> Body {
                     }
                 }),
         ),
+        Request::Branch { scope, .. } => Body::Branch(
+            read(
+                selected,
+                vessel_proto::workspace::GetStatus { root: scope.root() },
+            )
+            .await
+            .map(|status| status.branch),
+        ),
+        Request::HeaderStatus { scope, session, .. } => Body::HeaderStatus(
+            async {
+                let info = read(selected, vessel_proto::GetSession { session: *session }).await?;
+                if info.id != *session
+                    || vessel_app_view::workspace::root::session_root(&info) != Some(scope.root())
+                {
+                    return Err(Problem::Unsent);
+                }
+                read(
+                    selected,
+                    vessel_proto::workspace::GetStatus { root: scope.root() },
+                )
+                .await
+                .map(Box::new)
+            }
+            .await,
+        ),
+        Request::FolderRetry { scope, .. } => Body::FolderRetry(
+            read(
+                selected,
+                vessel_proto::workspace::ListDir {
+                    root: scope.root(),
+                    dir: vessel_proto::workspace::RelPath::root(),
+                    ignored: true,
+                },
+            )
+            .await,
+        ),
+        Request::History { ask, scope, .. } => Body::History(if ask.root == scope.root() {
+            read(selected, ask.clone()).await
+        } else {
+            Err(Problem::Unsent)
+        }),
         Request::Summary { ask, scope, .. } => Body::Summary(if ask.root == scope.root() {
             read(selected, ask.clone()).await
         } else {
@@ -96,7 +137,50 @@ async fn body(selected: &SelectedConnection, request: &Request) -> Body {
         } else {
             Err(Problem::Unsent)
         }),
+        Request::FileWatch(watch) => Body::FileWatch(watch_file(selected, watch).await),
     }
+}
+
+async fn watch_file(
+    selected: &SelectedConnection,
+    watch: &FileWatch,
+) -> Result<FileObservation, Problem> {
+    if watch.ask.root != watch.scope.root() {
+        return Err(Problem::Unsent);
+    }
+    if let Some(session) = watch.verify_session {
+        let info = read(selected, vessel_proto::GetSession { session }).await?;
+        if info.id != session
+            || vessel_app_view::workspace::root::session_root(&info) != Some(watch.scope.root())
+        {
+            return Err(Problem::Unsent);
+        }
+    }
+    // Leave time for the existing 30-second observation heartbeat to answer.
+    let observed = tokio::time::timeout(
+        std::time::Duration::from_secs(45),
+        selected.call(watch.ask.clone()),
+    )
+    .await
+    .map_err(|_elapsed| Problem::Gone(String::new()))?
+    .map_err(problem)?;
+    let page = if watch.ask.after.as_ref() == Some(&observed) {
+        None
+    } else {
+        Some(
+            read(
+                selected,
+                vessel_proto::workspace::ReadFile {
+                    root: watch.ask.root,
+                    path: watch.ask.path.clone(),
+                    offset: 0,
+                    limit: watch.page_limit,
+                },
+            )
+            .await,
+        )
+    };
+    Ok(FileObservation { observed, page })
 }
 fn refusal(_why: Refusal) -> Problem {
     Problem::Gone(String::new())

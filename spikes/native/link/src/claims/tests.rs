@@ -22,6 +22,7 @@ fn told(session: SessionId) -> Announce {
         notice: Notice {
             kind: NoticeKind::Finished,
             machine: "fixture".to_owned(),
+            node: None,
             session,
             title: String::new(),
         },

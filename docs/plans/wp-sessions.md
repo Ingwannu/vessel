@@ -59,6 +59,95 @@ is started merely to list or inspect history. Existing Tokio test utilities are
 enabled only for deterministic virtual-time reconnect/timeout tests; no runtime
 dependency is introduced.
 
+### Listing a live session's modes from the CLI
+
+[Decision Log]
+
+- Purpose. `vessel session modes ID` lists the choices the session's
+  provider reported, corresponding to Paseo's `agent mode --list`.
+- Constraints. Options belong to the active session and its provider.
+  A full ID or unique prefix resolves on the selected node.
+- Decision. Reuse the authenticated `session.options` read and render the
+  selectable `Mode` options in their reported order. Mark the current value
+  by its typed ID and show the provider's description when present.
+- Alternatives. Harness defaults can differ from the live session, and
+  guessing a mode from another option's label can misrepresent its meaning.
+- Effects. Listing requires only read access. The node's errors for missing
+  and ended sessions carry through to the command.
+
+### Copying a link from Sessions history
+
+[Decision Log]
+
+- Purpose. Copy a shareable link from a listed session while keeping the
+  history view, its search and its host filter in place.
+- Constraint. A saved alias can reconnect to a different node. The link
+  contains the authenticated node ID and the durable session ID.
+- Decision. Capture that address from the rendered row and reuse the
+  existing ticketed `session.get` lookup and clipboard path.
+- Alternatives. Opening the chat first moves the person away from the
+  results. Resolving the row's alias at click time can select a replacement
+  node. The address lookup may use any authenticated route to the same node.
+- Effects. A refused, superseded or mismatched lookup leaves the clipboard
+  alone. The action does not subscribe to the session or resume it.
+
+### Renaming a live session from the CLI
+
+[Decision Log]
+
+- Purpose. `vessel session rename ID TITLE` gives a live session a title
+  from the command line, corresponding to the name update in Paseo's
+  `agent update`.
+- Constraints. The selected node owns the session, the title uses the same
+  typed limits as the other clients, and a prefix must resolve uniquely.
+- Decision. Reuse the existing session selector and the authenticated
+  client's `session.rename` call. A full ID goes directly to the node.
+- Alternatives. A local metadata edit would bypass the node's title
+  event and history. Printing the input could report success before the
+  node confirms the session and resulting title.
+- Effects. The CLI prints the acknowledged ID and title. The node's
+  existing live-session requirement and permission checks apply.
+
+### Inspecting a session from the CLI
+
+[Decision Log]
+
+- Purpose. `vessel session inspect ID` shows the selected session's current
+  metadata on the authenticated node, even if the process has ended.
+- Constraints. A prefix must identify one session on that node. A successful
+  reply must name the exact resolved ID. Terminal arguments and raw failure
+  messages can contain private input.
+- Decision. Resolve with the existing selector, read `session.get` on the
+  same connection, and print a human-readable projection of its typed facts.
+  Use the received profile, mode, status and marks with the node and session
+  IDs in the output.
+- Alternatives. Serializing the whole session exposes launch arguments.
+  Reading the log adds unrelated private content and would require a
+  separate read budget to represent incomplete history honestly.
+- Effects. Inspection works for terminal and structured sessions with the
+  existing Read admission. It makes no writes and starts no runtime.
+
+### Setting a live session's advertised mode
+
+[Decision Log]
+
+- Purpose. `vessel session mode ID MODE [--option OPTION_ID]` applies a
+  provider-advertised value to one live session. The existing
+  `vessel session modes ID` shows the exact option and value IDs.
+- Constraint. Provider labels and value IDs can repeat across settings.
+  The selected session, option category and provider's current values
+  must agree before the CLI reports success.
+- Decision. Reuse the existing node connection, session selector,
+  `session.options` read and `session.set_option` mutation. Select only
+  an advertised Mode value. Require an explicit option ID for ambiguous
+  value IDs, and refuse duplicate option IDs on the selected setting.
+- Alternatives. A provider default or label cannot identify the right
+  setting. A response from a different setting cannot confirm the request.
+- Effects. Preflight ambiguity makes no write. A valid selection sends one
+  typed mutation using the node's existing Operate requirement. The CLI
+  checks the acknowledged option, its category and its current value.
+  A refusal or unconfirmed reply exits nonzero without resending.
+
 ## Verification
 
 Narrow crate tests/clippy through the shared build slot per commit. One whole native
@@ -67,11 +156,11 @@ No live preview, real agent invocation, push or production mutation is authorize
 
 ## Current implementation limits
 
-History searches title and branch metadata through the shared matcher with
-opt-in per-token typo tolerance, then retains activity chronology and grows the
-visible window fifty rows at a time. Default command/catalog matching is unchanged.
-The canonical registry must still contribute workspace/project display names; host
-labels, provider names, directory paths and transcripts are not surrogate fields.
+History searches session title, branch, and the workspace title when the host's
+registry follow has it. The shared matcher opts into per-token typo tolerance,
+keeps activity chronology and grows the visible window fifty rows at a time.
+Project display names still need a projection. Host labels, provider names,
+directory paths and transcripts are not surrogate fields.
 Paseo performs this search on the host with server cursors. The current node lists
 complete rows, so local paging is a compatibility path; bounded host history
 querying remains unfinished and is not claimed as cursor parity.
@@ -111,6 +200,28 @@ typos through three UTF-16 units, adjacent swaps only at four, one edit through
 seven, two above seven. ASCII words and leading slices are the typo candidates;
 whole-word highlights identify a typo match. Existing picker defaults and tests
 remain the compatibility contract.
+
+## Workspace title search
+
+[Decision Log]
+
+- Purpose. Let a person find a prior or archived session by its workspace
+  title from the native **Sessions** search box.
+- Constraint. Independent workspaces can share a folder. Membership and
+  titles have to come from the same registry revision and the same admitted
+  host as the session row.
+- Decision. Reuse the existing workspace registry follow and retain the
+  titles of its descriptors beside its ownership map. Pass the resolved
+  title to the existing metadata matcher. The existing derived membership
+  rule applies to unarchived project-local sessions.
+- Alternatives. A separate query would fetch a second registry snapshot.
+  Matching a path could pick the title of a different workspace in the same
+  directory.
+- Effects. Typo tolerance, host scope, ordering and paging still apply.
+  Hosts without a followed registry keep session-title and branch search.
+  Archived sessions need an explicit registry membership for this field.
+  The fake native regression covers an archived row, duplicate paths,
+  and an admission change. The projection and search need no new RPC.
 
 
 ## Authenticated passive access

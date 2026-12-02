@@ -26,6 +26,7 @@ use vessel_app_kit::ui::{
     StatefulInteractiveElement as _, Styled as _, Window, div, px, relative,
 };
 use vessel_app_kit::{Reveal, Tokens, Type, TypeExt as _, popup};
+use vessel_app_view::prefs::Panel;
 use vessel_app_view::timeline::OutlineItem;
 
 use crate::shell::Shell;
@@ -93,8 +94,17 @@ impl Pointer {
 }
 
 impl Shell {
+    /// Invalidate pending pointer intent when the rail is removed.
+    pub(crate) fn chat_outline_changed(&mut self) {
+        self.areas.settings.outline_turns = self.areas.settings.outline_turns.saturating_add(1);
+        let _was_visible = self.areas.conversation.outline_pointer.leave();
+    }
+
     /// The pointer came onto slot `index`.
     fn outline_point(&mut self, index: usize, cx: &mut Context<'_, Self>) {
+        if !enabled(self) {
+            return;
+        }
         let pointer = &mut self.areas.conversation.outline_pointer;
         pointer.candidate = Some(index);
         if pointer.active {
@@ -129,6 +139,9 @@ impl Shell {
 
     /// Go to prompt `item` of the outline.
     fn outline_jump(&mut self, item: usize, cx: &mut Context<'_, Self>) {
+        if !enabled(self) {
+            return;
+        }
         let area = &self.areas.conversation;
         let Some(entry) = area.outline.get(item).map(|item| item.entry) else {
             return;
@@ -138,6 +151,10 @@ impl Shell {
         }
         cx.notify();
     }
+}
+
+pub(super) fn enabled(shell: &Shell) -> bool {
+    shell.prefs.settings.appearance.chat_outline == Panel::Shown
 }
 
 /// The prompt whose turn is at the view's top: the last at or before the

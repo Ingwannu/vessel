@@ -4,6 +4,7 @@
 mod archive;
 mod provision;
 mod recovery;
+mod retained;
 
 pub(crate) use archive::{ArchiveResult, WorkspaceActors};
 pub(crate) use provision::Provisioned;

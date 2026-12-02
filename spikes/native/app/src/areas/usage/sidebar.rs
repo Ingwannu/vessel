@@ -13,11 +13,12 @@ use vessel_app_kit::{
 use vessel_app_link::{Command, usage::Ask};
 use vessel_app_view::{
     connection::ConnectionContext,
+    panels::SidebarLayout,
     sidebar::navigation::{Builtin, Visibility},
     usage::{
-        Inventory, InventorySurface, MIN_SUMMARY_METER_WIDTH, SUMMARY_METER_GAP, SummaryAccount,
-        SummaryLayout, SummaryMeasurements, SummaryWidth, SummaryWindowCount, pinned_windows,
-        summary_layout,
+        Inventory, InventorySurface, MIN_SUMMARY_METER_WIDTH, Phase, PinnedWindow,
+        SUMMARY_METER_GAP, SummaryAccount, SummaryLayout, SummaryMeasurements, SummaryWidth,
+        SummaryWindowCount, pinned_windows, summary_layout,
     },
 };
 use vessel_proto::{limits::LimitKey, usage_reports::UsageSourceId};
@@ -30,6 +31,17 @@ pub(super) fn visible(shell: &Shell) -> bool {
         .visibility(Builtin::Usage)
         == Visibility::Shown
 }
+fn displayed(shell: &Shell, window: &Window) -> bool {
+    shell.loaded
+        && visible(shell)
+        && window.is_visible()
+        && match crate::areas::sidebar::arrangement(shell, window) {
+            SidebarLayout::Docked { .. } => shell.route != crate::routes::Route::Settings,
+            SidebarLayout::Sheet => shell.sidebar_open(),
+            SidebarLayout::Hidden => false,
+        }
+}
+
 pub(super) fn selected(shell: &Shell) -> Option<ConnectionContext> {
     let hosts = super::modal::hosts(shell);
     let active = shell
@@ -59,8 +71,8 @@ pub(super) fn selected(shell: &Shell) -> Option<ConnectionContext> {
         .and_then(vessel_app_view::Machine::connection_context)
 }
 impl Shell {
-    pub(super) fn settle_summary_usage(&mut self) {
-        let selected = visible(self).then(|| selected(self)).flatten();
+    pub(super) fn settle_summary_usage(&mut self, window: &Window) {
+        let selected = displayed(self, window).then(|| selected(self)).flatten();
         let state = &mut self.areas.usage;
         if selected.as_ref() == state.summary.selection() {
             return;
@@ -87,7 +99,22 @@ impl Shell {
             }
         }
     }
+    pub(super) fn poll_usage_summary(&mut self, window: &Window) {
+        self.settle_summary_usage(window);
+        let state = &self.areas.usage;
+        if state.policy_pending.is_none()
+            && state.source_pending.is_none()
+            && !matches!(state.summary.phase(), Phase::Loading { .. })
+            && let Some(machine) = state.summary.selection().cloned()
+        {
+            self.refresh_usage_summary(&machine);
+        }
+    }
+
     pub(super) fn refresh_usage_summary(&mut self, machine: &ConnectionContext) {
+        if !visible(self) {
+            return;
+        }
         let state = &mut self.areas.usage;
         if state.summary.selection() != Some(machine) {
             return;
@@ -112,7 +139,7 @@ pub(crate) fn sidebar_summary(
         return None;
     }
     let inventory = shell.areas.usage.summary.phase().observation()?;
-    let reports = candidates(inventory, shell.words);
+    let reports = candidates(inventory, shell);
     let pinned = pinned_windows(
         &reports,
         &shell.prefs.settings.usage.pins,
@@ -121,26 +148,7 @@ pub(crate) fn sidebar_summary(
     if pinned.is_empty() {
         return None;
     }
-    let available = shell
-        .areas
-        .usage
-        .summary_place
-        .get()
-        .and_then(|bounds| SummaryWidth::measured(f32::from(bounds.size.width)));
-    if available.is_none() {
-        // Paseo re-renders after onLayout reports the width; the probe here
-        // measures during paint, so ask for one more frame until it has.
-        // Without it the first-guess Labels layout stayed and was clipped.
-        window.request_animation_frame();
-    }
-    let labels = measure(&pinned, SummaryLayout::Labels, window);
-    let percents = measure(&pinned, SummaryLayout::Percents, window);
-    let layout = summary_layout(SummaryMeasurements {
-        available,
-        labels: SummaryWidth::measured(labels),
-        percents: SummaryWidth::measured(percents),
-        windows: SummaryWindowCount::of(&pinned),
-    });
+    let layout = measured_layout(shell, &pinned, window);
     let mut row = div()
         .id("sidebar-usage-summary")
         .w_full()
@@ -155,7 +163,7 @@ pub(crate) fn sidebar_summary(
         .child(measure_probe(shell, cx))
         .on_click(cx.listener(|shell, _, window, cx| shell.open_usage(window, cx)));
     let mut previous = None;
-    for pinned in pinned {
+    for (index, pinned) in pinned.into_iter().enumerate() {
         let first_window = previous != Some(pinned.group);
         if first_window {
             row = row.child(
@@ -190,17 +198,20 @@ pub(crate) fn sidebar_summary(
             );
         }
         let suffix = window_suffix(&pinned, layout);
+        let percent = pinned.percent.text();
+        let selector = format!(
+            "sidebar-usage-window-{}-{}-{index}-{percent}",
+            pinned.source, pinned.window.id
+        );
         row = row.child(
             div()
+                .id(("sidebar-usage-window", index))
+                .debug_selector(move || selector.clone())
                 .flex_none()
                 .flex()
                 .when(layout != SummaryLayout::Meters, |text| text.ml(px(lead)))
                 .type_(Type::Meta)
-                .child(
-                    div()
-                        .text_color(tokens.neutral.foreground)
-                        .child(pinned.percent.text()),
-                )
+                .child(div().text_color(tokens.neutral.foreground).child(percent))
                 .children(suffix.map(|suffix| {
                     div()
                         .text_color(tokens.neutral.foreground_muted)
@@ -209,6 +220,33 @@ pub(crate) fn sidebar_summary(
         );
     }
     Some(row.into_any_element())
+}
+
+fn measured_layout(
+    shell: &Shell,
+    pinned: &[PinnedWindow<'_, UsageSourceId, LimitKey>],
+    window: &Window,
+) -> SummaryLayout {
+    let available = shell
+        .areas
+        .usage
+        .summary_place
+        .get()
+        .and_then(|bounds| SummaryWidth::measured(f32::from(bounds.size.width)));
+    if available.is_none() {
+        // Paseo re-renders after onLayout reports the width; the probe here
+        // measures during paint, so ask for one more frame until it has.
+        // Without it the first-guess Labels layout stayed and was clipped.
+        window.request_animation_frame();
+    }
+    let labels = measure(pinned, SummaryLayout::Labels, window);
+    let percents = measure(pinned, SummaryLayout::Percents, window);
+    summary_layout(SummaryMeasurements {
+        available,
+        labels: SummaryWidth::measured(labels),
+        percents: SummaryWidth::measured(percents),
+        windows: SummaryWindowCount::of(pinned),
+    })
 }
 
 /// Paseo sidebar-item.tsx: a 14 px source icon (`UsageSourceIcon size={14}`),
@@ -222,7 +260,7 @@ const WINDOW_GAP: f32 = spacing::S2;
 
 /// " 5h" after the percent, muted (Paseo `windowLabel`); none in Percents.
 fn window_suffix(
-    pinned: &vessel_app_view::usage::PinnedWindow<'_, UsageSourceId, LimitKey>,
+    pinned: &PinnedWindow<'_, UsageSourceId, LimitKey>,
     layout: SummaryLayout,
 ) -> Option<String> {
     match layout {
@@ -245,7 +283,7 @@ fn window_suffix(
     reason = "Shaped summary text and gaps are layout geometry, never token or monetary arithmetic"
 )]
 fn measure(
-    pinned: &[vessel_app_view::usage::PinnedWindow<'_, UsageSourceId, LimitKey>],
+    pinned: &[PinnedWindow<'_, UsageSourceId, LimitKey>],
     layout: SummaryLayout,
     window: &Window,
 ) -> f32 {
@@ -271,9 +309,9 @@ fn measure(
 }
 pub(super) fn candidates(
     inventory: &Inventory,
-    words: &'static vessel_app_view::localization::Translator,
+    shell: &Shell,
 ) -> Vec<SummaryAccount<UsageSourceId, LimitKey>> {
-    vessel_app_view::usage::summary_candidates(inventory, words)
+    vessel_app_view::usage::summary_candidates(inventory, &shell.prefs.settings.usage, shell.words)
 }
 
 fn measure_probe(shell: &Shell, cx: &Context<'_, Shell>) -> AnyElement {

@@ -49,10 +49,8 @@ impl ConversationArea {
     #[must_use]
     pub(crate) fn with_display(display: ConversationDisplay, cx: &mut App) -> Self {
         let mut area = Self::new(cx);
-        area.collapse = super::area::collapsing(Some(display));
-        area.folds = area
-            .collapse
-            .then(vessel_app_view::timeline::Folds::default);
+        area.display = super::area::display_mode(display);
+        area.refresh_folds();
         area
     }
 

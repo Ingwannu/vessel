@@ -795,3 +795,19 @@ obtains a node client. This conservative staging boundary does not remove
 an existing service feature: no qualified browser consumer exists for these
 new methods. Its later admission needs a separate reviewed decision and
 complete display; native/CLI admission is not inherited implicitly.
+
+## Passive script and service declarations in native project Settings
+
+- Purpose: show the selected project's configured scripts and services
+  even when approval is already settled.
+- Existing constraints: Paseo's project settings show a script's name,
+  type, command summary and declared port. Vessel already reads parsed
+  definitions through `project.commands`, with peer capability checks.
+- Alternatives: `script.list` would also read runtime state. Parsing the
+  project file again in the app would repeat the node's validation.
+- Decision: show a separate read-only section in the project detail and
+  share the existing approval renderer for each current definition.
+- Effects: a successful empty configuration has an empty-state message.
+  An invalid, unserved, loading or failed configuration keeps the existing
+  Commands feedback. The read does not enable port allocation, change
+  approval, or add settings controls.

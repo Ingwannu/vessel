@@ -1,15 +1,16 @@
-import { useFleet, useFleetState } from "../../context";
-import { useNow } from "../../data/clock";
+import { useState } from "react";
+import { useFleet } from "../../context";
+import type { MachineSchedules } from "../../data/schedules/machine-schedules";
 import { editable } from "../../data/schedules/form";
 import {
   isHeartbeat,
   rowActions,
   type ScheduleAction,
   type ScheduleRow,
+  type ScheduleStatus,
   scheduleMeta,
   scheduleTarget,
   scheduleTitle,
-  stateLabel,
 } from "../../data/schedules/rows";
 import {
   projectAt,
@@ -18,6 +19,7 @@ import {
 } from "../../data/workspace/project-store";
 import {
   Badge,
+  Button,
   IconButton,
   Menu,
   MenuItem,
@@ -27,6 +29,8 @@ import {
 } from "../../ui/kit";
 import type { IconName } from "../../ui/kit";
 import type { HarnessRef, SessionInfo } from "../../wire/proto";
+
+import { ScheduleRunHistory } from "./schedule-run-history";
 
 const NO_SESSIONS: readonly SessionInfo[] = [];
 
@@ -55,20 +59,25 @@ function providerMark(harness: HarnessRef | undefined) {
 
 export function ScheduleListRow({
   row,
+  schedules,
+  state,
+  sessions,
+  now,
   machine,
   act,
   open,
 }: {
   row: ScheduleRow;
+  schedules: MachineSchedules;
+  state: ScheduleStatus;
+  sessions: readonly SessionInfo[] | undefined;
+  now: number;
   machine: string | null;
   act: (action: ScheduleAction) => void;
   open: () => void;
 }) {
   const fleet = useFleet();
-  const now = useNow();
-  const sessions = useFleetState(
-    (state) => state.sessions[row.node] ?? NO_SESSIONS,
-  );
+  const [history, setHistory] = useState<ScheduleRow | null>(null);
   const spec =
     row.info.definition.target.kind === "new_session"
       ? row.info.definition.target.spec
@@ -78,75 +87,95 @@ export function ScheduleListRow({
     spec?.place?.kind === "project"
       ? projectIn(projects, spec.place.project)
       : projectAt(projects, spec?.cwd);
-  const target = scheduleTarget(row.info, sessions, project?.name ?? null);
+  const target = scheduleTarget(
+    row.info,
+    sessions ?? NO_SESSIONS,
+    project?.name ?? null,
+  );
   const heartbeat = isHeartbeat(row.info);
   const title = scheduleTitle(row.info);
-  const state =
-    row.pending === "pause"
-      ? "Paused"
-      : row.pending === "resume"
-        ? "Active"
-        : stateLabel(row.info.state);
-  const facts = scheduleMeta(row.info, machine, now, row.pending);
-  const actions = rowActions(row.info);
+  const facts = scheduleMeta(row.info, machine, now, row.pending, state);
+  const allowed = rowActions(row.info, state);
+  const cadenceAction =
+    row.pending === "pause" || row.pending === "resume"
+      ? row.pending
+      : row.info.state.state === "paused"
+        ? "resume"
+        : "pause";
+  const actions: Exclude<ScheduleAction, "delete">[] = heartbeat
+    ? []
+    : [cadenceAction, "run"];
   const canEdit = editable(row.info) || row.heartbeatRoute !== undefined;
   const noun = heartbeat ? "heartbeat" : "schedule";
   const openLabel = `${canEdit ? "Edit" : "View"} ${noun} ${title}`;
   return (
-    <Row
-      mark={providerMark(target.harness)}
-      title={
-        <button
-          type="button"
-          className="row-link"
-          aria-label={openLabel}
-          disabled={row.pending !== undefined}
-          onClick={open}
-        >
-          {title}
-        </button>
-      }
-      detail={{
-        description: (
-          <>
-            <div>{target.label}</div>
-            <div className="row-meta">{facts.join(" · ")}</div>
-          </>
-        ),
-      }}
-      control={
-        <Badge
-          tone={
-            state === "Active"
-              ? "ok"
-              : state === "Target gone" || state === "Creator gone"
-                ? "danger"
-                : "neutral"
-          }
-        >
-          {state}
-        </Badge>
-      }
-      menu={
-        <Menu
-          align="end"
-          width="actions"
-          trigger={<IconButton label={`Actions for ${title}`} icon="more" />}
-        >
-          <MenuItem
-            icon={canEdit ? "edit" : "read"}
+    <>
+      <Row
+        mark={providerMark(target.harness)}
+        title={
+          <button
+            type="button"
+            className="row-link"
+            aria-label={openLabel}
             disabled={row.pending !== undefined}
-            onSelect={open}
+            onClick={open}
           >
-            {canEdit ? "Edit" : "View"} {noun}
-          </MenuItem>
-          {actions
-            .filter((action) => action !== "delete")
-            .map((action) => (
+            {title}
+          </button>
+        }
+        detail={{
+          description: (
+            <>
+              <div>{target.label}</div>
+              <div className="row-meta">{facts.join(" · ")}</div>
+            </>
+          ),
+        }}
+        control={
+          <span className="schedule-row-controls">
+            <Badge
+              tone={
+                state === "Active"
+                  ? "ok"
+                  : state === "Target gone" || state === "Creator gone"
+                    ? "danger"
+                    : "neutral"
+              }
+            >
+              {state}
+            </Badge>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={`View runs for ${title}`}
+              onClick={() => {
+                setHistory(row);
+              }}
+            >
+              View runs
+            </Button>
+          </span>
+        }
+        menu={
+          <Menu
+            align="end"
+            width="actions"
+            trigger={<IconButton label={`Actions for ${title}`} icon="more" />}
+          >
+            <MenuItem
+              icon={canEdit ? "edit" : "read"}
+              disabled={row.pending !== undefined}
+              onSelect={open}
+            >
+              {canEdit ? "Edit" : "View"} {noun}
+            </MenuItem>
+            {actions.map((action) => (
               <MenuItem
                 key={action}
                 icon={ACTIONS[action].icon}
-                disabled={row.pending !== undefined}
+                disabled={
+                  row.pending !== undefined || !allowed.includes(action)
+                }
                 onSelect={() => {
                   act(action);
                 }}
@@ -156,19 +185,29 @@ export function ScheduleListRow({
                   : ACTIONS[action].label}
               </MenuItem>
             ))}
-          <MenuSeparator />
-          <MenuItem
-            icon="trash"
-            tone="danger"
-            disabled={row.pending !== undefined}
-            onSelect={() => {
-              act("delete");
-            }}
-          >
-            Delete {heartbeat ? "heartbeat" : "schedule"}
-          </MenuItem>
-        </Menu>
-      }
-    />
+            <MenuSeparator />
+            <MenuItem
+              icon="trash"
+              tone="danger"
+              disabled={row.pending !== undefined}
+              onSelect={() => {
+                act("delete");
+              }}
+            >
+              Delete {heartbeat ? "heartbeat" : "schedule"}
+            </MenuItem>
+          </Menu>
+        }
+      />
+      {history === null ? null : (
+        <ScheduleRunHistory
+          row={history}
+          schedules={schedules}
+          close={() => {
+            setHistory(null);
+          }}
+        />
+      )}
+    </>
   );
 }

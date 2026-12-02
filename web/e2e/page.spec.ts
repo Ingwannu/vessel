@@ -344,6 +344,39 @@ test("the sidebar groups by status from its Display menu", async ({ page }) => {
   await expect(sidebar.getByText("Machines", { exact: true })).toBeVisible();
 });
 
+test("the grouped sidebar moves the current session when a real turn stops", async ({
+  page,
+}) => {
+  await openUi(page);
+  await startSession(page, "laptop", "Structured", "wait");
+  await expect(timeline(page).getByText("turn 1")).toBeVisible();
+  const sidebar = page.getByRole("navigation", { name: "Sidebar" });
+  await sidebar.getByRole("button", { name: "Display" }).click();
+  await acknowledgePreference(
+    page,
+    () => page.getByRole("menuitemradio", { name: "Status" }).click(),
+    (values) => values.sidebar.group === "status",
+  );
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toBeHidden();
+  try {
+    const href = new URL(page.url()).pathname;
+    const row = sidebar.locator(`a[href="${href}"]`);
+    await expect(row.getByRole("img", { name: "working" })).toBeVisible();
+    await page.getByRole("button", { name: "Stop turn" }).click();
+    await expect(row).toBeVisible();
+    await expect(row.getByRole("img", { name: "working" })).toHaveCount(0);
+  } finally {
+    await sidebar.getByRole("button", { name: "Display" }).click();
+    await acknowledgePreference(
+      page,
+      () => page.getByRole("menuitemradio", { name: "Machine" }).click(),
+      (values) => values.sidebar.group === "machine",
+    );
+    await page.keyboard.press("Escape");
+  }
+});
+
 test("on a phone, Settings' sections open from the title bar's menu", async ({
   page,
 }) => {

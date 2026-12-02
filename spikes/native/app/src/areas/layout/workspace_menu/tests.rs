@@ -5,10 +5,14 @@ use crate::areas::session::Open;
 use crate::routes::Route;
 use crate::shell::language_tests;
 use gpui::{AppContext as _, Modifiers, Render, TestAppContext};
+use tokio::sync::mpsc;
 use vessel_app_kit::ui::{Entity, InteractiveElement as _, IntoElement};
+use vessel_app_link::Command;
+use vessel_app_link::workspace::Ask;
+use vessel_app_view::layout::Target;
 use vessel_proto::SessionId;
 
-struct Probe(Entity<Shell>, String);
+struct Probe(Entity<Shell>, String, mpsc::Receiver<Command>);
 
 impl Render for Probe {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
@@ -41,24 +45,62 @@ fn fixture(window: &mut Window, cx: &mut Context<'_, Probe>) -> Probe {
 
 fn titled(title: &str, window: &mut Window, cx: &mut Context<'_, Probe>) -> Probe {
     let shown = title.to_owned();
-    Probe(
-        cx.new(|cx| {
-            let mut shell = Shell::without_io(window, cx);
-            shell.route = Route::Session;
-            shell.areas.session.open = Some(Open {
-                machine: "laptop".to_owned(),
-                session: SessionId::random(),
-                title: "Fix the cart".to_owned(),
-                agent: "Claude Code".to_owned(),
-                structured: true,
-                live: true,
-                archived_at: None,
-                binding: None,
-            });
-            shell
-        }),
-        shown,
-    )
+    let mut commands = None;
+    let shell = cx.new(|cx| {
+        let (mut shell, queue) = language_tests::with_commands(window, cx);
+        commands = Some(queue);
+        shell.route = Route::Session;
+        shell.areas.session.open = Some(Open {
+            machine: "laptop".to_owned(),
+            session: SessionId::random(),
+            title: "Fix the cart".to_owned(),
+            agent: "Claude Code".to_owned(),
+            structured: true,
+            live: true,
+            archived_at: None,
+            binding: None,
+        });
+        shell
+    });
+    Probe(shell, shown, commands.unwrap())
+}
+
+#[gpui::test]
+fn selecting_scripts_reads_the_current_sessions_checkout(cx: &mut TestAppContext) {
+    language_tests::init(cx);
+    let (probe, cx) = cx.add_window_view(fixture);
+    cx.simulate_resize(gpui::size(px(1280.0), px(800.0)));
+    cx.run_until_parked();
+    let dots = cx.debug_bounds("workspace-actions-button").unwrap();
+    cx.simulate_click(dots.center(), Modifiers::none());
+    cx.run_until_parked();
+    let scripts = cx.debug_bounds("menu-row-2").unwrap();
+    cx.simulate_click(scripts.center(), Modifiers::none());
+    cx.run_until_parked();
+    probe.update(cx, |probe, cx| {
+        let sent = std::iter::from_fn(|| probe.2.try_recv().ok()).find_map(|command| {
+            if let Command::Workspace {
+                machine,
+                ask: Ask::Scripts(ask),
+            } = command
+            {
+                Some((machine, ask))
+            } else {
+                None
+            }
+        });
+        let (machine, ask) = sent.expect("Scripts asks the node to read the selected checkout");
+        let shell = probe.0.read(cx);
+        let key = super::super::current_key(shell).unwrap();
+        assert_eq!(machine, "laptop");
+        assert_eq!(
+            ask.session,
+            shell.areas.session.open.as_ref().unwrap().session
+        );
+        assert!(super::super::read_layout(shell, &key, |layout| {
+            layout.tabs().any(|tab| tab.target() == &Target::Scripts)
+        }));
+    });
 }
 
 #[gpui::test]
@@ -88,7 +130,11 @@ fn the_wide_bar_has_the_workspace_dots_after_its_title_in_the_large_chrome(
             .collect();
         assert_eq!(
             labels,
-            [words.copy_workspace_path(), shell.words.history().title()]
+            [
+                words.copy_workspace_path(),
+                shell.words.history().title(),
+                shell.words().labels().scripts_and_services,
+            ]
         );
         assert!(items(shell).iter().all(|item| item.leading.is_some()));
     });
@@ -150,7 +196,7 @@ fn the_profile_group_is_in_the_compact_menu_only(cx: &mut TestAppContext) {
     cx.simulate_click(dots.center(), Modifiers::none());
     cx.run_until_parked();
     assert!(cx.debug_bounds("menu-row-1").is_some());
-    assert!(cx.debug_bounds("menu-heading-2").is_none());
+    assert!(cx.debug_bounds("menu-heading-3").is_none());
     cx.simulate_keystrokes("escape");
     cx.simulate_resize(gpui::size(px(390.0), px(844.0)));
     cx.run_until_parked();
@@ -160,7 +206,7 @@ fn the_profile_group_is_in_the_compact_menu_only(cx: &mut TestAppContext) {
         });
     });
     cx.run_until_parked();
-    assert!(cx.debug_bounds("menu-heading-2").is_some());
+    assert!(cx.debug_bounds("menu-heading-3").is_some());
     // Claude Code, Codex, OpenCode, Pi, then Edit profiles.
-    assert!(cx.debug_bounds("menu-row-7").is_some());
+    assert!(cx.debug_bounds("menu-row-8").is_some());
 }

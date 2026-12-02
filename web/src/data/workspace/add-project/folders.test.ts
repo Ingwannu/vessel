@@ -36,10 +36,10 @@ describe("the Add project field's folders", () => {
     expect(other.error).toBeNull();
   });
 
-  it("waits for the text as it is now", () => {
+  it("retains successful results from the same machine while the new query loads", () => {
     const answer = folderAnswer(LAPTOP, "cod", FOUND);
     expect(machineFolders(answer, LAPTOP, "code", true)).toMatchObject({
-      paths: [],
+      paths: ["/home/dev/code/vessel"],
       loading: true,
     });
   });
@@ -53,6 +53,7 @@ describe("the Add project field's folders", () => {
       "Unable to search directories",
     );
     expect(machineFolders(failed, DESKTOP, "code", true).error).toBeNull();
+    expect(machineFolders(failed, LAPTOP, "other", true).error).toBeNull();
   });
 
   it("neither loads nor shows anything on a page that does not search", () => {

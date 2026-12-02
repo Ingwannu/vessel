@@ -129,7 +129,14 @@ impl Shell {
     /// update, after the caller's own code, through the handler its
     /// answer would reach (`crate::unsent`: callers that set what waits
     /// after sending settle too).
-    pub(crate) fn command(&self, command: Command) {
+    pub(crate) fn command(&self, mut command: Command) {
+        // Metadata may still be saved while a whole settings write settles,
+        // but that snapshot must not roll back the committed preferences.
+        if self.saving_app_settings()
+            && let Command::SavePrefs(prefs) = command
+        {
+            command = Command::SaveRememberedPrefs(prefs);
+        }
         let taken = match &self.link {
             Some(link) => link.submit(command),
             None => Err(vessel_app_link::Unsent::new(
@@ -180,6 +187,7 @@ impl Shell {
     /// Show `route` from where no window is at hand; what arriving does
     /// runs on the next frame.
     pub(crate) fn route_to(&mut self, route: Route) {
+        self.cancel_remembered_draft_restore();
         self.cancel_session_navigation();
         self.creation_departing();
         self.route = route;
@@ -188,6 +196,7 @@ impl Shell {
 
     /// Show `route`.
     pub(crate) fn go(&mut self, route: Route, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.cancel_remembered_draft_restore();
         self.cancel_session_navigation();
         self.creation_departing();
         self.route = route;
@@ -300,30 +309,35 @@ impl Shell {
 const BATCH: usize = 512;
 
 impl Shell {
-    /// Each frame, before drawing: the areas whose state follows what
-    /// changed since the last one (kept out of `render` for its length).
-    fn settle_areas(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        self.settle_settings(window);
+    /// Apply route arrivals before settling dependent areas for this frame.
+    fn settle_frame(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        areas::notify::retitle(self, window);
+        self.presence_shown();
+        if std::mem::take(&mut self.arrive_pending) {
+            routes::arrive(self.route, self, window, cx);
+        }
+        self.settle_settings(window, cx);
         self.settle_plugins(window, cx);
+        self.settle_session_notice(cx);
         self.settle_sessions(window, cx);
+        self.settle_workspace_creations(window, cx);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.settle_reopened_workspace_receipt(window, cx);
         self.settle_terminal_notice(window, cx);
         self.settle_import(window, cx);
         self.settle_session_lifecycle(window, cx);
         self.settle_labels(cx);
         self.settle_pulls_menu(window, cx);
+        self.settle_onboarding(window, cx);
     }
 }
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let started = crate::region::begin(self, cx);
-        areas::notify::retitle(self, window);
-        self.presence_shown();
-        if std::mem::take(&mut self.arrive_pending) {
-            routes::arrive(self.route, self, window, cx);
-        }
-        self.settle_areas(window, cx);
+        self.settle_frame(window, cx);
         self.terminal_present(window, cx);
+        self.settle_conversation_view(window);
         let tokens = tokens(cx);
         // The sidebar's form is its own decision (the view's budget); the
         // phone chrome switches at the same width (600, TRACKER 798).
@@ -366,6 +380,7 @@ impl Render for Shell {
             .text_color(tokens.text_primary)
             .child(areas::presence::observer(cx))
             .child(chrome::title_bar(self, &tokens, window, cx))
+            .children(areas::onboarding::resume_bar(self, &tokens, cx))
             .child(
                 div()
                     .flex_1()
@@ -425,6 +440,7 @@ impl Render for Shell {
             )
             .children(areas::toasts::render(self, &tokens, window, cx))
             .children(areas::palette::render(self, &tokens, window, cx))
+            .children(areas::onboarding::render(self, &tokens, window, cx))
             .children(areas::workspace::add_flow_sheet(self, &tokens, window, cx))
             .children(areas::usage::dialogs(self, &tokens, window, cx))
             .children(areas::shortcuts::help_dialog::render(self, &tokens, window, cx))

@@ -32,7 +32,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use gpui::{Image, ImageFormat, ImageSource, SharedUri};
+use gpui::{Image, ImageFormat, ImageSource, ScrollHandle, SharedUri};
 use vessel_app_kit::ui::{Bounds, Context, Pixels, Window};
 use vessel_app_link::workspace::{Ask, FileAsk, ImageBytes, ReadImage};
 use vessel_app_view::composer::viewer::Viewport;
@@ -58,6 +58,8 @@ pub(super) struct Look {
     pub(super) pictures: Pictures,
     /// The Markdown preview's document, kept while its text stays.
     preview: RefCell<Option<Rc<Preview>>>,
+    /// The document opening owns this offset. Source has its own list or editor.
+    pub(super) preview_scroll: ScrollHandle,
 }
 
 /// Which text a preview was derived from.
@@ -89,6 +91,7 @@ impl Look {
             image: (bytes && matches!(panel, FilePanel::Image(_))).then(ImagePanel::default),
             pictures: Pictures::default(),
             preview: RefCell::new(None),
+            preview_scroll: ScrollHandle::new(),
         }
     }
 

@@ -4,7 +4,10 @@ use super::{Answer, Ask, FirstInput, Target};
 use crate::connections::{RequestFailure, SelectedConnection};
 use std::time::Duration;
 use tokio::sync::mpsc;
-use vessel_app_view::creation::{Failure, Stage};
+use vessel_app_view::{
+    composer::drafts::DraftKey,
+    creation::{Failure, Stage},
+};
 use vessel_client::CallError;
 use vessel_proto::conversation::PromptSession;
 use vessel_proto::{
@@ -31,9 +34,28 @@ pub(crate) async fn create(
         return;
     }
     let source = ask.source;
+    let aligned = match (&source, &ask.target) {
+        (
+            DraftKey::Workspace {
+                node, workspace, ..
+            },
+            Target::Workspace(request),
+        ) => *node == ask.expected_node && request.node == *node && request.workspace == *workspace,
+        (DraftKey::Workspace { node, .. }, Target::Registered(_)) => *node == ask.expected_node,
+        (_, Target::Workspace(_)) | (DraftKey::Workspace { .. }, Target::New(_)) => false,
+        (_, Target::New(_) | Target::Registered(_)) => true,
+    };
+    if !aligned {
+        let _closed = events
+            .send(crate::Event::Creation(
+                ask.refused(Failure::Refused(vessel_proto::ErrorCode::Conflict)),
+            ))
+            .await;
+        return;
+    }
     let ticket = ask.ticket;
     let stage = match &ask.target {
-        Target::New(_) => Stage::Resource,
+        Target::New(_) | Target::Workspace(_) => Stage::Resource,
         Target::Registered(_) => Stage::InitialInput,
     };
     let info = match register(client, ask.target).await {
@@ -51,6 +73,12 @@ pub(crate) async fn create(
         }
     };
     let session = info.id;
+    let binding = crate::sessions::Binding::created(
+        ask.machine.clone(),
+        ask.context.clone(),
+        session,
+        client.delivery_guard(),
+    );
     if events
         .send(crate::Event::Creation(Answer::Registered {
             source,
@@ -59,6 +87,7 @@ pub(crate) async fn create(
             node: ask.context.node(),
             context: ask.context.clone(),
             session: Box::new(info),
+            binding: Box::new(binding),
         }))
         .await
         .is_err()
@@ -92,12 +121,13 @@ pub(crate) async fn create(
 
 async fn register(client: &SelectedConnection, target: Target) -> Result<SessionInfo, Failure> {
     let expected = match &target {
-        Target::New(_) => None,
+        Target::New(_) | Target::Workspace(_) => None,
         Target::Registered(session) => Some(*session),
     };
     let register = async {
         match target {
             Target::New(spec) => client.call(CreateSession { spec }).await,
+            Target::Workspace(request) => client.call(request).await,
             Target::Registered(session) => client.call(GetSession { session }).await,
         }
     };

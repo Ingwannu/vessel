@@ -478,3 +478,136 @@ schedules-heartbeat-older = 하트비트 실행 주기를 변경하려면 새 �
 schedules-heartbeat-edit-title = 하트비트 편집
 # Accessible name of the row that opens the heartbeat editor. $title is the displayed schedule name.
 schedules-heartbeat-edit-row = 하트비트 편집 { $title }
+## Read-only schedule history
+
+# Read-only row-menu entry opening past runs; short.
+schedules-history-menu = 실행 기록 보기
+
+# History dialog title; $title is the original displayed schedule title.
+schedules-history-title = 실행 기록 · { $title }
+
+# History has loaded successfully but no run is retained.
+schedules-history-empty = 실행 기록이 없습니다
+
+# Close the read-only history dialog; short.
+schedules-history-close = 닫기
+
+# Explicit history reload; short.
+schedules-history-refresh = 새로고침
+
+# Run row button; present only if its outcome names a session.
+schedules-history-open-chat = 대화 열기
+
+# Run heading; $at is typed viewer date/time, $number numeric run number.
+schedules-history-run-at = 실행 { NUMBER($number, useGrouping: "false") } · { DATETIME($at) }
+
+# Typed skip reason; no diagnostic data.
+schedules-history-previous-running = 이전 실행이 아직 진행 중입니다.
+
+# Typed skip reason; no diagnostic data.
+schedules-history-previous-waiting = 이전 프롬프트가 아직 대기 중입니다.
+
+# Typed skip reason; a stopped chat cannot restart automatically.
+schedules-history-stopped = 대화를 중지한 상태여서 자동으로 다시 시작하지 않았습니다.
+
+# Typed missed slots; $count numeric from node.
+schedules-history-missed = 머신에 연결할 수 없는 동안 예약된 실행 { NUMBER($count, useGrouping: "false") }회를 건너뛰었습니다.
+
+# Forward-compatible reason in run history.
+schedules-history-reason-unknown = 이 실행의 사유를 보려면 앱을 업데이트하세요.
+
+# Historical InvalidRequest; no wire diagnostic.
+schedules-history-run-invalid = 머신에서 이 실행의 입력을 거절했습니다.
+
+# Historical Unauthorized; no wire diagnostic.
+schedules-history-run-unauthorized = 이 실행에 사용한 인증 정보를 받아들이지 않았습니다.
+
+# Historical Forbidden, not a claim about current viewer scopes.
+schedules-history-run-forbidden = 예약을 만든 주체에게 이 실행을 수행할 권한이 없었습니다.
+
+# Historical ProtocolMismatch.
+schedules-history-run-protocol = 이 실행에서 호환되지 않는 통신 규약을 사용했습니다.
+
+# Historical NotFound, not guessed target deletion now.
+schedules-history-run-not-found = 이 실행에 필요한 리소스를 찾지 못했습니다.
+
+# Historical Conflict.
+schedules-history-run-conflict = 다른 작업 때문에 이 실행을 시작하지 못했습니다.
+
+# Historical Unsupported.
+schedules-history-run-unsupported = 머신에서 이 실행에 필요한 작업을 지원하지 않았습니다.
+
+# Historical HarnessNotInstalled.
+schedules-history-run-agent-missing = 필요한 에이전트가 설치되어 있지 않았습니다.
+
+# Historical SpawnFailed.
+schedules-history-run-spawn = 에이전트를 시작하지 못했습니다.
+
+# Historical Unavailable.
+schedules-history-run-unavailable = 이 실행에 필요한 서비스를 사용할 수 없었습니다.
+
+# Historical Internal; no private diagnostic.
+schedules-history-run-internal = 머신에서 이 실행을 완료하지 못했습니다.
+
+# History fallback heading when a typed calendar/catalog error prevents prepared rows.
+schedules-history-heading = 실행 기록
+
+# Visible session identifier from a run outcome.
+schedules-history-session = 세션 { $id }
+# Status of a run whose intent is recorded before dispatch.
+schedules-history-making = 준비 중
+# Status of the scheduled session's active first turn.
+schedules-history-running = 실행 중
+# Status of a run waiting for a permission answer.
+schedules-history-waiting = 권한 응답 대기
+# Status of a first turn that ended normally.
+schedules-history-finished = 완료
+# Status of a prompt that started an existing session's turn.
+schedules-history-prompted = 프롬프트 전송됨
+# Status of a prompt delivered into an existing active turn.
+schedules-history-steered = 작업 중 전달됨
+# Status of a prompt still in the existing session's queue.
+schedules-history-queued = 대기열에 추가됨
+# Status of a run that sent nothing, with its reason in the row.
+schedules-history-skipped = 건너뜀
+# Status of a failed run, turn, or session.
+schedules-history-failed = 실패
+# Status of a turn stopped by a person.
+schedules-history-cancelled = 취소됨
+# Status of a turn that reached a token or request limit.
+schedules-history-limited = 한도 도달
+# Status of a turn that the provider refused.
+schedules-history-refused = 거부됨
+# Status of a session that exited before its turn completed.
+schedules-history-session-ended = 세션 종료
+# Status of a run or session interrupted by the node stopping.
+schedules-history-interrupted = 중단됨
+# Status for a run outcome this client does not recognize.
+schedules-history-unknown = 알 수 없는 결과
+
+# Action that opens the selected run's facts. $number is its stable number.
+schedules-history-inspect-run = 실행 { NUMBER($number, useGrouping: "false") } 상세
+
+# Return from an inspected run to the same history list.
+schedules-history-back-to-runs = 실행 목록으로
+
+# The selected run was absent after refresh. $number identifies that run.
+schedules-history-run-missing = 실행 { NUMBER($number, useGrouping: "false") }은 현재 기록에 없습니다.
+
+# Original due instant of the selected run. $at is a typed date and time.
+schedules-history-due-at = 예정 시각 { DATETIME($at) }
+
+# The run started when its cadence was due.
+schedules-history-trigger-due = 예약 실행
+
+# One run caught up after missed due times. $count is the number of missed times.
+schedules-history-trigger-caught-up = 보충 실행 · 놓친 예약 { NUMBER($count, useGrouping: "false") }회
+
+# A person or device asked for this run.
+schedules-history-trigger-manual = 수동 요청 실행
+
+# The node used a trigger this client cannot describe.
+schedules-history-trigger-unknown = 알 수 없는 실행 계기
+
+# 선택한 예약 실행의 상세 화면에서 보존된 에이전트 응답 위에 표시하는 제목.
+schedules-history-output = 실행 출력

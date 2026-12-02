@@ -36,7 +36,8 @@ use vessel_app_kit::ui::{
 use vessel_app_kit::{Type, TypeExt as _};
 use vessel_app_link::{Act, ActAnswer, ActFailed, ActKind, Acted, Command};
 use vessel_app_view::fork::{Notice, PreparedNotice};
-use vessel_app_view::timeline::{Folds, Logs, Until, empty_fork, origin_of};
+use vessel_app_view::prefs::ConversationDisplay;
+use vessel_app_view::timeline::{Logs, Until, empty_fork, origin_of};
 use vessel_proto::{ErrorCode, EventRecord, SessionId};
 
 use super::entries::Paint;
@@ -187,12 +188,17 @@ impl ConversationArea {
         }
     }
 
-    /// The origin's `records` folded as its own conversation, collapsed
-    /// as the fork's is.
-    fn inherit(&mut self, records: &[EventRecord], collapse: bool) {
+    /// Fold the origin's records with the same presentation as the fork.
+    fn inherit(
+        &mut self,
+        records: &[EventRecord],
+        display: ConversationDisplay,
+        expand_reasoning: bool,
+    ) {
         let _change = self.timeline.apply(records);
-        self.collapse = collapse;
-        self.folds = collapse.then(|| Folds::of(self.timeline.entries()));
+        self.display = display;
+        self.expand_reasoning = expand_reasoning;
+        self.refresh_folds();
         self.logs = Logs::of(self.timeline.entries());
         self.rows_again();
     }
@@ -256,7 +262,7 @@ impl Shell {
                 let mut origin = ConversationArea::new(cx);
                 // The same agent: the fork's spec is its origin's.
                 origin.info.clone_from(&area.info);
-                origin.inherit(records, area.collapse);
+                origin.inherit(records, area.display, area.expand_reasoning);
                 let rows = origin.rows.len();
                 tracing::debug!(
                     records = records.len(),
@@ -315,16 +321,6 @@ impl Shell {
         };
         if let Some(parent) = parent {
             parent.list.splice(0..before, parent.head());
-        }
-    }
-
-    /// The conversation's display changed: the origin folds as the fork.
-    pub(super) fn origin_display(&mut self, collapse: bool) {
-        if let Some(origin) = self.areas.conversation.origin.area_mut() {
-            origin.collapse = collapse;
-            origin.folds = collapse.then(|| Folds::of(origin.timeline.entries()));
-            origin.open_runs.clear();
-            origin.rows_again();
         }
     }
 }

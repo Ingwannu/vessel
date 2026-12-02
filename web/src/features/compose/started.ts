@@ -4,14 +4,20 @@
 // new-session.tsx, which decides when.
 
 import { rememberStart } from "../../data/defaults";
+import type {
+  ComposerDraft,
+  ComposerDraftKey,
+} from "../../data/composer-draft";
+import { draftConnection, sessionTrayKey } from "../../data/draft-session";
 import type { Fleet } from "../../data/fleet";
 import type { Draft, OptionsState } from "../../data/new-session";
-import { deliverOpening, returnedDraft } from "../../data/openings";
+import { deliverOpening } from "../../data/openings";
 import { keptChoices } from "../../data/picks";
 import { prefer } from "../../data/prefs";
+import type { DraftFile } from "../../data/tray-item";
 import { handOver, sendWhenReady, trayOf } from "../../data/trays";
 import { toast } from "../../ui/toasts";
-import type { DraftKey, NodeKey } from "../../wire/bridge";
+import type { NodeKey } from "../../wire/bridge";
 import type {
   HarnessKind,
   NodeId,
@@ -20,41 +26,55 @@ import type {
 } from "../../wire/proto";
 
 /** Send `prompt` to the new session `session` without waiting on it. */
-export function sendFirst(
+export async function sendFirst(
   fleet: Fleet,
-  node: NodeKey,
-  session: SessionId,
-  spec: SessionSpec,
-  prompt: string,
-  tray = "new",
-): void {
+  start: {
+    node: NodeKey;
+    owner: NodeId;
+    session: SessionId;
+    spec: SessionSpec;
+    source: ComposerDraft;
+    tray: string;
+    held: { text: string; files: readonly DraftFile[]; revision: number };
+  },
+): Promise<boolean> {
+  const { node, owner, session, source, spec, tray, held } = start;
+  const sameDraft = () =>
+    source.textRevision() === held.revision &&
+    source.view.get().files === held.files;
+  const connection = draftConnection(fleet, node, owner);
+  if (connection === null || !sameDraft()) return false;
+  const prompt = held.text.trim();
   if (spec.mode !== "structured") {
-    return;
+    source.sent(held.text, held.revision);
+    return true;
   }
+  const target: ComposerDraftKey = { kind: "session", node: owner, session };
   if (trayOf(tray).items.get().length > 0) {
-    // Files go once the session's agent can take them: its composer
-    // uploads them and sends this prompt.
-    handOver(tray, session);
-    fleet.drafts.type({ kind: "session", session }, prompt);
-    sendWhenReady(session);
-    return;
+    if (!(await source.transfer(target, sameDraft))) return false;
+    const key = sessionTrayKey(owner, session);
+    handOver(tray, key);
+    if (draftConnection(fleet, node, owner) === connection) sendWhenReady(key);
+    return true;
   }
   if (prompt === "") {
-    return;
+    return true;
   }
-  // The node answers once the agent has started; the session's page
-  // shows the prompt meanwhile. Refused, it goes back in the session's
-  // box, and the box says why (composer.tsx).
-  void deliverOpening(fleet, node, session, prompt).then((state) => {
-    if (state.kind === "refused") {
-      const key: DraftKey = { kind: "session", session };
-      fleet.drafts.type(key, returnedDraft(prompt, fleet.drafts.text(key)));
-      toast(
-        `The first message was not sent: ${state.message} It is back in the session's box.`,
-        "error",
-      );
+  void deliverOpening(fleet, node, session, prompt).then(async (state) => {
+    if (state.kind === "sent") {
+      source.sent(held.text, held.revision);
+      return;
     }
+    if (state.kind !== "refused") return;
+    // A later edit stays in the source editor. A destination with its
+    // own draft is also kept by refusing the move.
+    const moved = await source.transfer(target, sameDraft);
+    toast(
+      `The first message was not sent: ${state.message} ${moved ? "It is back in the session's box." : "Check the original draft."}`,
+      "error",
+    );
   });
+  return true;
 }
 
 /** Keep `agent` and what `draft` started it with as what a new session

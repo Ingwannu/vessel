@@ -20,6 +20,7 @@
 //!   never sent below its version.
 //! - Cost: no retry; Refresh asks again.
 
+use vessel_app_view::connection::ConnectionContext;
 use vessel_app_view::devices::{MachineKey, Ticket};
 use vessel_app_view::diagnostics::Problem;
 use vessel_proto::agents::AgentDiagnostic;
@@ -30,7 +31,7 @@ use vessel_proto::{HarnessRef, ProfileName};
 #[derive(Debug, Clone)]
 pub enum Request {
     /// The machine's own report (`node.diagnostics`).
-    Report,
+    Report(ConnectionContext),
     /// One agent's diagnostic under a profile (`agent.diagnostic`).
     Agent {
         /// Which agent.
@@ -60,7 +61,14 @@ pub struct Ask {
 #[derive(Debug, Clone)]
 pub enum Reply {
     /// The machine's report.
-    Report(Box<DiagnosticReport>),
+    Report {
+        /// The admission that supplied the report.
+        context: ConnectionContext,
+        /// The bounded, identity-checked SDK result.
+        report: Box<DiagnosticReport>,
+        /// Rechecked after queue delivery and again before per-host export.
+        guard: crate::DeliveryGuard,
+    },
     /// The agent's diagnostic.
     Agent(Box<AgentDiagnostic>),
     /// The node's log.
@@ -95,6 +103,29 @@ impl crate::State {
     /// Ask the machine on a task of its own; the answer comes back as an
     /// event.
     pub(crate) async fn diagnostics(&self, ask: Ask) {
+        if let Request::Report(context) = &ask.request {
+            let selected = self.selected_connection(context);
+            let context = context.clone();
+            if let Ok(selected) = selected
+                && context.machine() == &ask.machine
+            {
+                let events = self.events.clone();
+                drop(tokio::spawn(async move {
+                    let result = selected_report(&selected, context).await;
+                    let _closed = events
+                        .send(crate::Event::Diagnostics(Answer {
+                            machine: ask.machine,
+                            ticket: ask.ticket,
+                            result,
+                        }))
+                        .await;
+                }));
+            } else {
+                self.emit(crate::Event::Diagnostics(ask.refused(Problem::Offline)))
+                    .await;
+            }
+            return;
+        }
         let Ok(client) = self.client(ask.machine.as_str()).cloned() else {
             self.emit(crate::Event::Diagnostics(ask.refused(Problem::Offline)))
                 .await;
@@ -106,7 +137,7 @@ impl crate::State {
                 // The node bounds its probe by the handshake (60 s) and
                 // Paseo its provider refresh by 120 s; this covers both.
                 Request::Agent { .. } => std::time::Duration::from_secs(180),
-                Request::Report | Request::Log { .. } => std::time::Duration::from_secs(15),
+                Request::Report(_) | Request::Log { .. } => std::time::Duration::from_secs(15),
             };
             let result = tokio::time::timeout(bound, call(&client, ask.request))
                 .await
@@ -122,14 +153,39 @@ impl crate::State {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+async fn selected_report(
+    selected: &crate::connections::SelectedConnection,
+    context: ConnectionContext,
+) -> Result<Reply, Problem> {
+    use crate::connections::RequestFailure;
+    use vessel_client::DiagnosticError;
+    use vessel_proto::ErrorCode;
+
+    let report = match selected.diagnostics().await {
+        Ok(Ok(report)) => report,
+        Ok(Err(DiagnosticError::Timeout(_))) => return Err(Problem::TimedOut),
+        Ok(Err(DiagnosticError::Identity { .. })) => {
+            return Err(Problem::Refused(ErrorCode::Internal));
+        }
+        Ok(Err(DiagnosticError::Call(error))) | Err(RequestFailure::Call(error)) => {
+            return Err(problem(error));
+        }
+        Err(RequestFailure::Refused(_)) => return Err(Problem::Offline),
+    };
+    Ok(Reply::Report {
+        context,
+        report: Box::new(report),
+        guard: selected.delivery_guard(),
+    })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 async fn call(client: &vessel_client::NodeClient, request: Request) -> Result<Reply, Problem> {
     use vessel_proto::agents::GetAgentDiagnostic;
-    use vessel_proto::diagnostics::{GetDiagnostics, ReadNodeLog};
+    use vessel_proto::diagnostics::ReadNodeLog;
     match request {
-        Request::Report => client
-            .call(GetDiagnostics {})
-            .await
-            .map(|report| Reply::Report(Box::new(report))),
+        // Reports must pass through selected_report and its exact admission.
+        Request::Report(_) => return Err(Problem::Offline),
         Request::Agent { agent, profile } => client
             .call(GetAgentDiagnostic { agent, profile })
             .await

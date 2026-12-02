@@ -3,7 +3,6 @@
 //! in English and Korean. See `text/mod.rs` for the convention.
 
 use super::Lang;
-use crate::attention::Bucket;
 use crate::prefs::{Grouping, SessionSort, SidebarTrailing};
 use crate::sidebar::SessionMark;
 use crate::workspace::pull::CardChecks;
@@ -33,7 +32,6 @@ pub struct SidebarWords {
     pub machines: &'static str,
     pub sessions: &'static str,
     pub add_machine: &'static str,
-    pub no_sessions: &'static str,
     pub connected: &'static str,
     pub offline: &'static str,
     pub unread: &'static str,
@@ -59,6 +57,8 @@ pub struct SidebarWords {
     pub copy_path: &'static str,
     /// Its toast (Paseo's `sidebar.workspace.toasts.pathCopied`).
     pub path_copied: &'static str,
+    pub branch_copied: &'static str,
+    pub branch_unavailable: &'static str,
     /// Its workspace's labels page (Paseo's `workspaceLabels.title`).
     pub labels: &'static str,
     /// The menu's title as a phone's sheet (Paseo's
@@ -67,11 +67,6 @@ pub struct SidebarWords {
     pub row_actions: &'static str,
     // A row's status (Paseo's `sidebar.statusBucket`), said by a project's
     // badge.
-    needs_input: &'static str,
-    failed: &'static str,
-    ready_to_review: &'static str,
-    bucket_working: &'static str,
-    done: &'static str,
     // A project's row (Paseo's `sidebar.project`).
     /// Its plus's tooltip (`sidebar.workspace.actions.newWorkspace`).
     pub new_workspace: &'static str,
@@ -145,18 +140,6 @@ impl SidebarWords {
         }
     }
 
-    /// A status bucket's name (Paseo's `getStatusBucketLabel`).
-    #[must_use]
-    pub const fn bucket(&self, bucket: Bucket) -> &'static str {
-        match bucket {
-            Bucket::NeedsInput => self.needs_input,
-            Bucket::Failed => self.failed,
-            Bucket::Working => self.bucket_working,
-            Bucket::Review => self.ready_to_review,
-            Bucket::Done => self.done,
-        }
-    }
-
     /// The remove question's words (`confirmations.removeMessage`).
     #[must_use]
     pub fn remove_project_body(&self, name: &str) -> String {
@@ -193,10 +176,9 @@ impl SidebarWords {
         title: &str,
         machine: Option<&str>,
         pull: Option<u64>,
-        bucket: Bucket,
+        status: Option<&str>,
     ) -> String {
         let pull = pull.map(|number| self.pull_request(number));
-        let status = (bucket != Bucket::Done).then(|| self.bucket(bucket));
         [Some(title), machine, pull.as_deref(), status]
             .into_iter()
             .flatten()
@@ -281,7 +263,6 @@ const EN: SidebarWords = SidebarWords {
     machines: "Machines",
     sessions: "Sessions",
     add_machine: "Add machine",
-    no_sessions: "No sessions",
     connected: "Connected",
     offline: "Offline",
     unread: "unread",
@@ -303,13 +284,10 @@ const EN: SidebarWords = SidebarWords {
     open_changes: "Open Changes tab",
     copy_path: "Copy path",
     path_copied: "Path copied",
+    branch_copied: "Branch name copied",
+    branch_unavailable: "No branch name available",
     labels: "Labels",
     row_actions: "Session actions",
-    needs_input: "Needs input",
-    failed: "Failed",
-    ready_to_review: "Ready to review",
-    bucket_working: "Working",
-    done: "Done",
     new_workspace: "New workspace",
     project_actions: "Project actions",
     open_project_settings: "Open project settings",
@@ -339,7 +317,6 @@ const KO: SidebarWords = SidebarWords {
     machines: "머신",
     sessions: "세션",
     add_machine: "머신 추가",
-    no_sessions: "세션 없음",
     connected: "연결됨",
     offline: "오프라인",
     unread: "읽지 않음",
@@ -361,13 +338,10 @@ const KO: SidebarWords = SidebarWords {
     open_changes: "변경사항 탭 열기",
     copy_path: "경로 복사",
     path_copied: "경로가 복사되었습니다",
+    branch_copied: "브랜치 이름이 복사되었습니다",
+    branch_unavailable: "브랜치 이름을 확인할 수 없습니다",
     labels: "라벨",
     row_actions: "세션 작업",
-    needs_input: "입력 필요",
-    failed: "실패",
-    ready_to_review: "검토 대기",
-    bucket_working: "실행 중",
-    done: "완료",
     new_workspace: "새 워크스페이스",
     project_actions: "프로젝트 작업",
     open_project_settings: "프로젝트 설정 열기",

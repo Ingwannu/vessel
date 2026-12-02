@@ -1,7 +1,7 @@
 //! Usage selectors; rolling periods have names, not raw second counts.
 use crate::selector::SessionSelector;
 use clap::{Subcommand, ValueEnum};
-use vessel_proto::{EventSeq, HarnessRef, ProfileName};
+use vessel_proto::{EventSeq, HarnessRef, ProfileName, usage_reports::UsageReportId};
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub(crate) enum Period {
@@ -9,7 +9,30 @@ pub(crate) enum Period {
     Week,
 }
 #[derive(Debug, Subcommand)]
+pub(crate) enum UsageReportCommand {
+    /// Discover account quotas and balances, using the node's cache by default.
+    #[command(name = "ls", visible_alias = "list")]
+    List {
+        /// Use an existing session's account association.
+        #[arg(long, visible_alias = "agent")]
+        session: Option<SessionSelector>,
+        /// Ask the permitted sources for a new observation.
+        #[arg(long)]
+        refresh: bool,
+    },
+    /// Inspect the exact account report ID from usage ls.
+    Inspect {
+        id: UsageReportId,
+        /// Ask only this report's source for a new observation.
+        #[arg(long)]
+        refresh: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
 pub(crate) enum UsageCommand {
+    #[command(flatten)]
+    Report(UsageReportCommand),
     /// Latest saved sign-in limits of one configured agent profile.
     Limits {
         harness: HarnessRef,

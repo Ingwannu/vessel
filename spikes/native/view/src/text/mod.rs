@@ -11,7 +11,7 @@
 //! - Why: one area per migration keeps code review and concurrent ownership
 //!   clear. A screen's shared words stay with their original area until it moves.
 //! - Cost: additional languages cover migrated areas only during this staged
-//!   move. The app ships complete English and Korean catalogs today.
+//!   move. Remaining legacy areas use English or Korean.
 
 mod agents;
 mod app;
@@ -24,13 +24,9 @@ pub mod localization;
 mod machine_book;
 mod machines;
 mod marks;
-mod motion;
-mod notices;
 mod open_targets;
 mod options;
 mod overview;
-mod palette;
-mod settings;
 mod shortcuts;
 mod sidebar;
 mod sync;
@@ -46,12 +42,9 @@ pub use git::{
 };
 pub use machines::MachinesText;
 pub use marks::MarkText;
-pub use notices::NoticeWords;
 pub use open_targets::OpenTargetWords;
 pub use options::OptionsText;
 pub use overview::OverviewText;
-pub use palette::PaletteWords;
-pub use settings::SettingsText;
 pub use shortcuts::ShortcutWords;
 pub use sidebar::SidebarWords;
 pub use viewers::ViewerWords;

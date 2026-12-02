@@ -19,15 +19,20 @@
 //!   session as it then stands, and the list's next read settles it.
 
 #[cfg(not(target_arch = "wasm32"))]
+mod queue_take;
+#[cfg(not(target_arch = "wasm32"))]
 mod stream;
 #[cfg(not(target_arch = "wasm32"))]
+use queue_take::{take_queue, unavailable as queue_take_unavailable};
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) use stream::follow;
+use vessel_app_view::connection::ConnectionContext;
 use vessel_app_view::terminal::Outgoing;
 use vessel_app_view::timeline::Until;
 use vessel_proto::conversation::{Conversation, QueueChange, SessionDeleted};
 use vessel_proto::{
-    ErrorCode, EventRecord, EventSeq, Mark, OptionChoice, ProfileName, SessionId, SessionInfo,
-    SessionTitle,
+    ErrorCode, EventRecord, EventSeq, Mark, OptionChoice, ProfileName, QueueEntryId, SessionId,
+    SessionInfo, SessionTitle,
 };
 use vessel_proto::{PermissionId, PermissionOptionId, QuestionAnswer, QuestionId};
 
@@ -75,6 +80,15 @@ pub enum Act {
     /// Change the prompts waiting their turn (protocol 10): edit, move,
     /// remove, send one now, hold, resume or clear.
     Queue(QueueChange),
+    /// Take the displayed revision into the original session's draft.
+    QueueTake {
+        /// The authenticated connection that owned the selected row.
+        connection: ConnectionContext,
+        /// The selected queue entry.
+        entry: QueueEntryId,
+        /// The revision shown when the user selected the entry.
+        revision: u32,
+    },
     /// Answer a question the agent asks (protocol 10): the form filled
     /// in, or declined. The first answer wins.
     Answer(QuestionId, QuestionAnswer),
@@ -142,8 +156,10 @@ pub enum ActKind {
     Terminal,
     /// A change to the queue.
     Queue,
-    /// An answer to a question.
-    Answer,
+    /// A revision-guarded removal whose reply restores a draft.
+    QueueTake,
+    /// An answer to this question.
+    Answer(QuestionId),
     /// An answer to a permission request.
     Permit,
     /// A read of what the session holds now.
@@ -177,6 +193,7 @@ impl Act {
             | Self::MoveProfile(_)
             | Self::Terminal(_)
             | Self::Queue(_)
+            | Self::QueueTake { .. }
             | Self::Answer(..)
             | Self::Permit(..)
             | Self::Conversation
@@ -202,7 +219,8 @@ impl Act {
             Self::MoveProfile(_) => ActKind::MoveProfile,
             Self::Terminal(_) => ActKind::Terminal,
             Self::Queue(_) => ActKind::Queue,
-            Self::Answer(..) => ActKind::Answer,
+            Self::QueueTake { .. } => ActKind::QueueTake,
+            Self::Answer(id, _) => ActKind::Answer(*id),
             Self::Permit(..) => ActKind::Permit,
             Self::Conversation => ActKind::Conversation,
             Self::SetOption(_) => ActKind::SetOption,
@@ -269,17 +287,31 @@ impl State {
         let terminal = act.terminal_opening().cloned();
         let events = self.events.clone();
         let machine = machine.to_owned();
+        let selected = if let Act::QueueTake { connection, .. } = &act
+            && connection.machine().as_str() == machine
+        {
+            self.selected_connection(connection).ok()
+        } else {
+            None
+        };
         let client = self
             .clients
             .get(&machine)
             .map(|connected| connected.client.clone());
         drop(tokio::spawn(async move {
-            let result = match client {
-                Some(client) => run(&client, session, act).await,
-                None => Err(ActFailed {
-                    code: None,
-                    message: LinkError::NotConnected(machine.clone()).to_string(),
-                }),
+            let result = if let Act::QueueTake {
+                entry, revision, ..
+            } = act
+            {
+                take_queue(selected, session, entry, revision).await
+            } else {
+                match client {
+                    Some(client) => run(&client, session, act).await,
+                    None => Err(ActFailed {
+                        code: None,
+                        message: LinkError::NotConnected(machine.clone()).to_string(),
+                    }),
+                }
             };
             answer(
                 &events,
@@ -382,6 +414,7 @@ pub(crate) async fn run(
             .map(boxed),
         // The queue as it stands afterwards comes back as the session's
         // own `queue_changed` record, which the conversation follows.
+        Act::QueueTake { .. } => return Err(queue_take_unavailable()),
         Act::Queue(change) => client
             .change_queue(session, change)
             .await
@@ -422,15 +455,20 @@ pub(crate) async fn run(
     };
     // A node's refusal is its own sentence (its code is beside it), not the
     // client's wrapping of it ("the node returned an error: Conflict: …").
-    done.map_err(|error| ActFailed {
+    done.map_err(act_failed)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn act_failed(error: vessel_client::CallError) -> ActFailed {
+    ActFailed {
         code: error.code(),
-        message: match &error {
-            vessel_client::CallError::Remote(wire) => wire.message.clone(),
+        message: match error {
+            vessel_client::CallError::Remote(wire) => wire.message,
             vessel_client::CallError::Disconnected
             | vessel_client::CallError::UnexpectedReply(_)
             | vessel_client::CallError::RequestIdsExhausted
             | vessel_client::CallError::NotInProtocol { .. }
             | vessel_client::CallError::UnassignedProtocol { .. } => error.to_string(),
         },
-    })
+    }
 }

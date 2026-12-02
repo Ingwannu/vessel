@@ -12,7 +12,7 @@
 //   attachment kind for context; the native app sends each pill as one
 //   more text block after the words and the files
 //   (link/attachments/submit.rs), and the page sends what the native
-//   sends. The bridge keeps a draft's text only (ADR 0028).
+//   sends. The bridge checkpoints the ordinary draft with its pills (ADR 0028).
 // - Alternatives: Paseo's scope, one tray per workspace shown in every
 //   composer of it; text in the draft (P5b's, which the person had to
 //   read past and could not take back as one piece).
@@ -23,11 +23,13 @@
 //   the end (Paseo's `appendWorkspaceAttachment`); a prompt that went
 //   takes only the pills it carried (one added meanwhile stays); a prompt
 //   the node refused leaves them all.
-// - Cost: a reload forgets the pills (Paseo keeps a workspace file pill
-//   with its draft); a pill is text the page already holds, so nothing
-//   is fetched on Send.
+// - Cost: the composer checkpoints the pills with its ordinary draft.
+//   A pill carries text the page already holds, so Send needs no fetch.
 
-import type { AttachmentRef, ContentBlock } from "../wire/proto";
+import type { NodeKey } from "../wire/bridge";
+import type { AttachmentRef, ContentBlock, SessionId } from "../wire/proto";
+import { sessionTrayKey } from "./draft-session";
+import type { Fleet } from "./fleet";
 import { Store } from "./store";
 
 /** What a pill is: Paseo's `forge.change_request_{comment,review,check}`
@@ -131,9 +133,9 @@ export class ContextTray {
 
   /** Take out the pills a prompt carried. */
   sent(carried: readonly ContextPill[]): void {
-    const keys = new Set(carried.map(pillKey));
+    const submitted = new Set(carried);
     this.pills.update((current) =>
-      current.filter((pill) => !keys.has(pillKey(pill))),
+      current.filter((pill) => !submitted.has(pill)),
     );
   }
 }
@@ -160,4 +162,18 @@ export function contextOf(session: string): ContextTray {
     if (oldest !== undefined) trays.delete(oldest);
   }
   return made;
+}
+
+/** Attach context only to the authenticated composer owning the source session. */
+export function addSessionContext(
+  fleet: Fleet,
+  node: NodeKey,
+  session: SessionId,
+  added: readonly ContextPill[],
+): boolean {
+  const { link, statuses } = fleet.store.get();
+  const status = statuses[node];
+  if (link.kind !== "open" || status?.state !== "connected") return false;
+  contextOf(sessionTrayKey(status.node.id, session)).add(added);
+  return true;
 }

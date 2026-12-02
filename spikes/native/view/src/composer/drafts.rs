@@ -47,6 +47,16 @@ pub enum DraftKey {
     },
 }
 
+impl From<crate::layout::WorkspaceDraftRef> for DraftKey {
+    fn from(reference: crate::layout::WorkspaceDraftRef) -> Self {
+        Self::Workspace {
+            node: reference.node,
+            workspace: reference.workspace,
+            draft: reference.draft,
+        }
+    }
+}
+
 /// One kept draft.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Draft {
@@ -69,10 +79,21 @@ pub enum Kept {
     TooLong,
 }
 
+/// An explicitly closed workspace draft stays closed while its tab and
+/// attachment checkpoints settle independently.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Abandoned {
+    key: DraftKey,
+    at: DateTime<Utc>,
+}
+
 /// Every kept draft, oldest typed in first.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Drafts {
-    drafts: Vec<Draft>,
+    #[serde(rename = "drafts")]
+    entries: Vec<Draft>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    abandoned: Vec<Abandoned>,
     /// The review comments written on the Changes diff and not sent
     /// (ADR 0124); a document from before them reads with none.
     #[serde(default, skip_serializing_if = "ReviewDrafts::is_empty")]
@@ -92,23 +113,59 @@ impl Drafts {
     /// The draft of `key`, or nothing.
     #[must_use]
     pub fn text(&self, key: DraftKey) -> &str {
-        self.drafts
+        self.entries
             .iter()
             .find(|draft| draft.key == key)
             .map_or("", |draft| draft.text.as_str())
     }
 
+    /// Capture the version of an ordinary draft whose text is being sent.
+    #[must_use]
+    pub fn capture(&self, key: DraftKey, text: &str) -> Option<DateTime<Utc>> {
+        self.entries
+            .iter()
+            .find(|draft| draft.key == key && draft.text == text)
+            .map(|draft| draft.at)
+    }
+
+    /// Consume only the version that was submitted, preserving sibling drafts
+    /// and a newer edit that happens to contain the same text.
+    pub fn settle(&mut self, key: DraftKey, text: &str, at: DateTime<Utc>) {
+        self.entries
+            .retain(|draft| draft.key != key || draft.at != at || draft.text != text);
+    }
+
+    /// Whether this exact workspace tab was explicitly closed.
+    #[must_use]
+    pub fn is_abandoned(&self, key: DraftKey) -> bool {
+        self.abandoned.iter().any(|entry| entry.key == key)
+    }
+
+    /// Record a close before dropping the editor or its attachments.
+    pub fn abandon_workspace(&mut self, key: DraftKey, now: DateTime<Utc>) {
+        if !matches!(key, DraftKey::Workspace { .. }) {
+            return;
+        }
+        self.entries.retain(|draft| draft.key != key);
+        self.abandoned.retain(|entry| entry.key != key);
+        self.abandoned.push(Abandoned { key, at: now });
+        self.prune(now);
+    }
+
     /// Keep `text` as the draft of `key`, typed at `now`; empty text (or
     /// only spaces) removes it.
     pub fn keep(&mut self, key: DraftKey, text: &str, now: DateTime<Utc>) -> Kept {
-        self.drafts.retain(|draft| draft.key != key);
+        if self.is_abandoned(key) {
+            return Kept::Removed;
+        }
+        self.entries.retain(|draft| draft.key != key);
         if text.trim().is_empty() {
             return Kept::Removed;
         }
         if text.len() > Self::MAX_TEXT {
             return Kept::TooLong;
         }
-        self.drafts.push(Draft {
+        self.entries.push(Draft {
             key,
             text: text.to_owned(),
             at: now,
@@ -123,17 +180,24 @@ impl Drafts {
         let oldest = now
             .checked_sub_signed(TimeDelta::days(Self::MAX_AGE_DAYS))
             .unwrap_or(DateTime::<Utc>::MIN_UTC);
-        self.drafts
+        self.entries
             .retain(|draft| draft.at >= oldest && draft.text.len() <= Self::MAX_TEXT);
-        self.drafts.sort_by_key(|draft| draft.at);
-        let mut total: usize = self.drafts.iter().map(|draft| draft.text.len()).sum();
-        while self.drafts.len() > Self::MAX_DRAFTS || total > Self::MAX_TOTAL {
-            if self.drafts.is_empty() {
+        self.entries.sort_by_key(|draft| draft.at);
+        let mut total: usize = self.entries.iter().map(|draft| draft.text.len()).sum();
+        while self.entries.len() > Self::MAX_DRAFTS || total > Self::MAX_TOTAL {
+            if self.entries.is_empty() {
                 break;
             }
-            let dropped = self.drafts.remove(0);
+            let dropped = self.entries.remove(0);
             total = total.saturating_sub(dropped.text.len());
         }
+        self.abandoned.retain(|entry| {
+            matches!(entry.key, DraftKey::Workspace { .. })
+                && now.signed_duration_since(entry.at) < TimeDelta::minutes(5)
+        });
+        self.abandoned.sort_by_key(|entry| entry.at);
+        let excess = self.abandoned.len().saturating_sub(Self::MAX_DRAFTS);
+        drop(self.abandoned.drain(..excess));
         self.reviews.prune();
     }
 
@@ -151,13 +215,13 @@ impl Drafts {
     /// How many drafts are kept.
     #[must_use]
     pub fn len(&self) -> usize {
-        self.drafts.len()
+        self.entries.len()
     }
 
     /// Whether none is.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.drafts.is_empty()
+        self.entries.is_empty()
     }
 }
 

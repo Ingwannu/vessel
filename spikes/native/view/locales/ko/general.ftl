@@ -3,6 +3,10 @@
 # Settings navigation and General page title. Short.
 general-title = 일반
 
+general-content-width-field = 대화 영역 너비(픽셀)
+general-content-width-full = 전체 너비
+general-content-width-reset = 기본 너비로 복원
+
 # Heading over the send preference rows. Short.
 general-sending = 전송
 
@@ -93,3 +97,43 @@ general-kept-unreadable-at = Vessel을 끝낼 때까지만 보관합니다: 다�
 # $path is a display path.
 # $line and $column are numeric source positions, displayed without grouping.
 general-kept-unreadable-field-at = Vessel을 끝낼 때까지만 보관합니다: 다음 파일을 읽지 못했습니다: { $path } ({ NUMBER($line, useGrouping: "false") }번째 줄 { NUMBER($column, useGrouping: "false") }번째 칸: `{ $field }` 값의 종류가 맞지 않습니다). 고치거나 지운 뒤 Vessel을 다시 시작하세요.
+
+general-setup-title = 처음 설정
+general-setup-hint = 화면 모양, 제공자, 프로젝트, 휴대폰 연결을 다시 안내합니다.
+general-setup-reopen = 설정 안내 다시 보기
+general-setup-resume = 설정 안내 계속하기
+general-setup-skip = 설정 건너뛰기
+general-setup-back = 뒤로
+general-setup-continue = 계속
+general-setup-finish = 완료
+general-setup-appearance = 화면 모양
+general-setup-machine = 호스트
+general-setup-machine-hint = Vessel 호스트를 연결하면 해당 호스트의 제공자와 프로젝트를 사용할 수 있습니다.
+general-setup-machine-action = 호스트 연결
+general-setup-providers = 제공자
+general-setup-providers-hint = 사용 가능한 제공자를 확인하고 로그인 방법을 살펴보세요.
+general-setup-providers-action = 제공자 설정 열기
+general-setup-projects = 프로젝트
+general-setup-projects-hint = 호스트에 프로젝트 폴더를 추가하거나 기존 프로젝트를 확인하세요.
+general-setup-projects-action = 프로젝트 설정 열기
+general-setup-tools = 오케스트레이션
+general-setup-tools-hint = 호스트에서 에이전트에 제공하는 도구를 확인하세요.
+general-setup-tools-action = 에이전트 설정 열기
+general-setup-phone = 휴대폰
+general-setup-phone-hint = 기기 설정에서 이 호스트에 휴대폰을 연결할 수 있습니다.
+general-setup-phone-action = 기기 설정 열기
+
+general-previous-settings-file = Paseo 환경설정 파일
+general-app-settings-defaults = 앱 기본값
+general-import-previous-settings = 이전 환경설정 가져오기
+general-import-previous-hint = 이 컴퓨터의 환경설정을 바꾸려면 Paseo 환경설정 JSON 파일을 선택하세요.
+general-restore-defaults = 기본값 복원
+general-restore-defaults-hint = 이 컴퓨터의 모든 앱 환경설정을 기본값으로 복원할까요? 호스트, 프로젝트, 대화는 유지됩니다.
+general-restore-cancel = 취소
+general-app-settings-saving = 환경설정 저장 중…
+general-app-settings-saved = 환경설정을 저장했습니다.
+general-app-settings-unavailable = 지금은 환경설정을 저장할 수 없습니다.
+general-app-settings-read-import = 선택한 환경설정 파일을 읽을 수 없습니다.
+general-app-settings-invalid-import = 512 KiB 이하의 올바른 Paseo 환경설정 JSON 파일을 선택하세요.
+general-app-settings-read-current = 현재 환경설정 파일을 읽을 수 없어 그대로 두었습니다.
+general-app-settings-write-failed = 환경설정을 저장할 수 없어 기존 설정을 계속 사용합니다.

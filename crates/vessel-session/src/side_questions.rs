@@ -66,6 +66,7 @@ impl StructuredActor {
         if self.life.out.input_closed() {
             return Err(SessionError::ShuttingDown);
         }
+        crate::delivery::require_prompt_directory(&self.launch.setup.cwd).await?;
         let input = self.input.clone();
         self.pump(async move { input.prompt_context(question, context).await })
             .await

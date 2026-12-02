@@ -40,6 +40,8 @@ pub enum Command {
     History(crate::history::Ask),
     /// Host-local workspace catalog operation; identity survives alias changes.
     Labels(super::labels::Request),
+    /// Change the name of the selected registry workspace.
+    WorkspaceTitle(workspace::title::Request),
     /// A request for one machine’s Agents settings.
     Agents {
         /// Validated book key.
@@ -179,6 +181,10 @@ pub enum Command {
     /// Remember the person's choices (machine, agent, folders).
     // Prefs grew past large_enum_variant; a save is infrequent.
     SavePrefs(Box<Prefs>),
+    /// Save remembered metadata while a whole settings update is settling.
+    SaveRememberedPrefs(Box<Prefs>),
+    /// Import or restore the app-local settings.
+    PreferenceStore(crate::preference_store::Ask),
     /// Act on a session: rename, mark, start again, delete, kill, move,
     /// terminal input (answered by `Event::Acted`).
     Act {
@@ -208,6 +214,8 @@ pub enum Command {
         /// What is asked.
         ask: workspace::Ask,
     },
+    /// Keep a file from the selected workspace, with its own progress stream.
+    Download(workspace::Download),
     /// Search one machine's messages (`session.search`); answered by
     /// [`Event::Searched`].
     Search(search::Ask),

@@ -375,7 +375,10 @@ async fn entries_change_by_id_and_outlive_the_session_held() {
         assert_eq!(sent.delivered, Some(Delivered::Steered));
         assert_eq!(sent.queue.entries.len(), 2);
         let gone = handle
-            .change_queue(QueueChange::Remove { entry: ids[0] })
+            .change_queue(QueueChange::Remove {
+                entry: ids[0],
+                expected_revision: None,
+            })
             .await
             .unwrap_err();
         assert_eq!(gone.code(), ErrorCode::NotFound);

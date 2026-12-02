@@ -23,7 +23,6 @@
 //! - Difference: the badges are the kit's (the pills on `surface3`, where
 //!   Paseo's are bare outlines).
 
-use vessel_app_kit::alert::{self, Content};
 use vessel_app_kit::assets::Glyph;
 use vessel_app_kit::badge::{self, badge};
 use vessel_app_kit::dialog::DialogState;
@@ -46,7 +45,9 @@ use vessel_app_view::{Machine, Reach};
 use crate::shell::Shell;
 
 mod dialogs;
+mod reach;
 pub(crate) use dialogs::dialogs;
+pub(super) use reach::unreachable;
 
 /// The page's state.
 pub(crate) struct State {
@@ -57,6 +58,7 @@ pub(crate) struct State {
     rename_dialog: DialogState,
     remove: Option<Editing>,
     remove_dialog: DialogState,
+    detail_for: Option<vessel_app_view::connection::MachineKey>,
 }
 
 impl State {
@@ -86,7 +88,12 @@ impl State {
             rename_dialog: DialogState::new(cx),
             remove: None,
             remove_dialog: DialogState::new(cx),
+            detail_for: None,
         }
+    }
+
+    pub(super) fn hide_connection_detail(&mut self) {
+        self.detail_for = None;
     }
 }
 
@@ -209,7 +216,7 @@ pub(crate) fn render(
         .flex()
         .flex_col()
         .child(badges(machine, shell, tokens))
-        .children(unreachable(machine, shell, tokens))
+        .children(unreachable(machine, shell, tokens, compact, cx))
         .child(settings::section(
             words.appearance,
             settings::card(tokens).child(name_row(machine, shell, tokens, cx)),
@@ -224,24 +231,6 @@ pub(crate) fn render(
             tokens,
         ))
         .into_any_element()
-}
-
-/// Paseo's `HostConnectionError`, on the Overview and Connections pages:
-/// while the machine does not answer, an alert in the app's words (Paseo
-/// shows the connection's last error there).
-pub(super) fn unreachable(machine: &Machine, shell: &Shell, tokens: &Tokens) -> Option<Div> {
-    matches!(machine.reach, Reach::Unreachable(_)).then(|| {
-        div().mb(px(spacing::S6)).child(alert::alert(
-            Content {
-                title: Some(shell.t.lang.overview().unreachable.into()),
-                description: Some(shell.t.unreachable_hint.into_any_element()),
-                action: None,
-            },
-            alert::Variant::Error,
-            alert::Size::Small,
-            tokens,
-        ))
-    })
 }
 
 /// Paseo's `HostStatusBadges`: the status with its dot, how the book

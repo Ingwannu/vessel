@@ -72,6 +72,7 @@ async fn at_start_the_run_under_a_skip_is_settled() {
     let (store, data) = store().await;
     let making = ScheduleRun {
         archive: None,
+        output: None,
         number: RunNumber::FIRST,
         due_at: at("2026-01-01T10:10:00Z"),
         at: at("2026-01-01T10:10:00Z"),
@@ -80,6 +81,7 @@ async fn at_start_the_run_under_a_skip_is_settled() {
     };
     let skip = ScheduleRun {
         archive: None,
+        output: None,
         number: RunNumber::FIRST.next().unwrap(),
         due_at: at("2026-01-01T10:20:00Z"),
         at: at("2026-01-01T10:20:00Z"),

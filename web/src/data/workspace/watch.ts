@@ -23,7 +23,7 @@ import type { ContentHash, ObservedFile } from "../../wire/proto";
 
 /** Whether `now` is a change the page must read: `before` is the last
  * answer (null: the first), `shown` the hash of what the page shows
- * (null: not known, as for a file over 8 MiB). */
+ * (null when the node did not supply a hash). */
 export function changed(
   before: ObservedFile | null,
   now: ObservedFile,

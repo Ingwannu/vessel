@@ -31,7 +31,8 @@ use self::sections::{
 };
 use super::lenient::{Blank, Entries, Field};
 use crate::wire::{
-    ActionId, AgentDefaults, AgentKind, Bindings, PreferenceChange, Preferences, ShortcutTarget,
+    ActionId, AgentDefaults, AgentKind, Bindings, PreferenceChange, Preferences, ShortcutEdits,
+    ShortcutTarget,
 };
 
 /// The file's format.
@@ -85,6 +86,22 @@ struct Written<'a> {
 struct Head {
     #[serde(default)]
     version: Option<u64>,
+}
+
+impl Body {
+    // Shortcut changes are a batch of per-action edits. Keeping the batch
+    // here keeps the dispatcher focused on which stored field each change owns.
+    fn apply_shortcuts(&mut self, edits: &ShortcutEdits) {
+        let shortcuts = self.shortcuts.make_read();
+        for edit in edits.items() {
+            match &edit.to {
+                ShortcutTarget::Bindings { keys } => {
+                    shortcuts.insert(edit.action.clone(), keys.clone());
+                }
+                ShortcutTarget::Default => shortcuts.remove(&edit.action),
+            }
+        }
+    }
 }
 
 /// The preferences document: the values this build reads and everything
@@ -320,17 +337,11 @@ impl PrefsDoc {
             }
             PreferenceChange::UsageHost(host) => body.usage.make_read().host.set(*host),
             PreferenceChange::UsagePins(pins) => body.usage.make_read().pins.set(pins.clone()),
-            PreferenceChange::Shortcuts { edits } => {
-                let shortcuts = body.shortcuts.make_read();
-                for edit in edits.items() {
-                    match &edit.to {
-                        ShortcutTarget::Bindings { keys } => {
-                            shortcuts.insert(edit.action.clone(), keys.clone());
-                        }
-                        ShortcutTarget::Default => shortcuts.remove(&edit.action),
-                    }
-                }
+            PreferenceChange::UsageCardVisibility { id, visible } => {
+                body.usage.make_read().set_card_visibility(id, *visible);
             }
+            PreferenceChange::UsageCardFirst(id) => body.usage.make_read().move_card_first(id),
+            PreferenceChange::Shortcuts { edits } => body.apply_shortcuts(edits),
             PreferenceChange::ResetShortcuts => body.shortcuts = Field::default(),
             PreferenceChange::DefaultAgent { node, agent } => {
                 let machines = body.defaults.make_read();

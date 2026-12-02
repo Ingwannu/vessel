@@ -1,6 +1,6 @@
 """Make every icon the packages need from the mark, at build time.
 
-    python3 -I make-icons.py MARK_SVG OUT_DIR
+    python3 -I make-icons.py MARK_SVG OUT_DIR [--tiles-only|--ico-only]
 
 MARK_SVG is docs/design/brand/vessel-mark.svg (the owner's paths on a
 square view box; its README says how the mark is used). Nothing made here
@@ -16,6 +16,10 @@ Writes into OUT_DIR:
                              brand colour on white, as on light surfaces
   installer-side.bmp         NSIS's finish page (164 x 314): the white mark
                              on the brand colour
+
+The GPUI Linux-only package consumes the tiles; --tiles-only skips Windows
+assets and the ImageMagick conversion needed by NSIS. The GPUI Windows
+fixture uses --ico-only because its installer has no custom banners.
 
 Each size is rasterised from the vector at that size (not scaled down
 from a large bitmap), by resvg: ImageMagick 6's own SVG renderer (MSVG,
@@ -131,8 +135,8 @@ def to_bmp(png_path, bmp_path):
 
 
 def main():
-    if len(sys.argv) != 3:
-        raise SystemExit("usage: python3 -I make-icons.py MARK_SVG OUT_DIR")
+    if len(sys.argv) not in (3, 4) or sys.argv[3:] not in ([], ["--tiles-only"], ["--ico-only"]):
+        raise SystemExit("usage: python3 -I make-icons.py MARK_SVG OUT_DIR [--tiles-only|--ico-only]")
     mark_path, out = sys.argv[1], sys.argv[2]
     os.makedirs(out, exist_ok=True)
     text = open(mark_path, encoding="utf-8").read()
@@ -142,8 +146,14 @@ def main():
     open(tile, "w", encoding="utf-8").write(tile_svg(paths, box))
     for size in TILE_SIZES:
         render(tile, os.path.join(out, f"tile-{size}.png"), size, size)
+    if sys.argv[3:] == ["--tiles-only"]:
+        print(f"icons in {out}: tiles")
+        return
+
     frames = [open(os.path.join(out, f"tile-{size}.png"), "rb").read() for size in ICO_SIZES]
     write_ico(frames, os.path.join(out, "vessel.ico"))
+    if sys.argv[3:] == ["--ico-only"]:
+        return
 
     for name, width, height, background, mark, mark_height, right in (
         ("installer-header", 150, 57, "#ffffff", BRAND, 45, True),

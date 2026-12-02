@@ -1,27 +1,39 @@
 //! Real isolated editors prove that a scoped draft never aliases global New.
 use super::*;
-use crate::shell::language_tests;
+use crate::{areas::labels::fixtures, shell::language_tests};
 use gpui::TestAppContext;
+use vessel_app_link::Link;
 use vessel_app_view::composer::context::{ContextProblem, ContextText};
+use vessel_app_view::connection::{ConnectionEpochs, MachineKey};
 use vessel_app_view::machine_book::Name;
-use vessel_app_view::{Machine, Reach};
 use vessel_proto::{NodeId, WorkspaceId};
 
-fn connect(shell: &mut Shell, node: NodeId) -> DraftDestination {
-    shell.fleet.machines.push(Machine {
-        connection_epoch: None,
-        name: "fixture".to_owned(),
-        reach: Reach::Online,
-        sessions: Vec::new(),
-        agents: Vec::new(),
-        protocol: None,
-        version: None,
-        node: Some(node),
-    });
-    DraftDestination {
-        machine: Name::parse("fixture").unwrap(),
-        node,
-    }
+mod admission;
+
+fn connect(
+    shell: &mut Shell,
+    commands: &mut fixtures::Sent,
+    node: NodeId,
+    workspace: WorkspaceId,
+    cx: &mut Context<'_, Shell>,
+) -> (DraftDestination, ConnectionContext) {
+    let connection = ConnectionEpochs::default()
+        .admit(MachineKey::from_book("fixture"), node)
+        .unwrap();
+    let request = fixtures::bind_registry(shell, commands, &connection, cx);
+    fixtures::answer_registry(
+        shell,
+        request,
+        fixtures::active_registry(node, workspace),
+        cx,
+    );
+    (
+        DraftDestination {
+            machine: Name::parse("fixture").unwrap(),
+            node,
+        },
+        connection,
+    )
 }
 fn seed(destination: DraftDestination, workspace: WorkspaceId, text: &str) -> DraftSeed {
     DraftSeed {
@@ -37,12 +49,13 @@ fn exact_workspace_and_draft_are_required_and_busy_reseed_preserves_the_editor(
     cx: &mut TestAppContext,
 ) {
     language_tests::init(cx);
-    let (shell, cx) = cx.add_window_view(Shell::without_io);
+    let (link, mut commands) = Link::detached(8).unwrap();
+    let (shell, cx) = cx.add_window_view(move |window, cx| Shell::with_test_link(window, cx, link));
     shell.update_in(cx, |shell, window, cx| {
         let node = NodeId::random();
         let workspace = WorkspaceId::random();
         let draft = DraftId::random();
-        let destination = connect(shell, node);
+        let (destination, connection) = connect(shell, &mut commands, node, workspace, cx);
         let key = LayoutKey::Workspace { node, workspace };
         shell
             .areas
@@ -53,6 +66,7 @@ fn exact_workspace_and_draft_are_required_and_busy_reseed_preserves_the_editor(
             .seed_draft(
                 draft,
                 seed(destination.clone(), workspace, "scoped text"),
+                &connection,
                 window,
                 cx,
             )
@@ -94,6 +108,7 @@ fn exact_workspace_and_draft_are_required_and_busy_reseed_preserves_the_editor(
             shell.seed_draft(
                 draft,
                 seed(destination, workspace, "replacement"),
+                &connection,
                 window,
                 cx
             ),
@@ -113,16 +128,18 @@ fn exact_workspace_and_draft_are_required_and_busy_reseed_preserves_the_editor(
 #[gpui::test]
 fn bounded_intake_refuses_new_drafts_without_evicting_existing_content(cx: &mut TestAppContext) {
     language_tests::init(cx);
-    let (shell, cx) = cx.add_window_view(Shell::without_io);
+    let (link, mut commands) = Link::detached(8).unwrap();
+    let (shell, cx) = cx.add_window_view(move |window, cx| Shell::with_test_link(window, cx, link));
     shell.update_in(cx, |shell, window, cx| {
         let node = NodeId::random();
         let workspace = WorkspaceId::random();
-        let destination = connect(shell, node);
+        let (destination, connection) = connect(shell, &mut commands, node, workspace, cx);
         let retained = DraftId::random();
         shell
             .seed_draft(
                 retained,
                 seed(destination.clone(), workspace, "retain"),
+                &connection,
                 window,
                 cx,
             )
@@ -132,6 +149,7 @@ fn bounded_intake_refuses_new_drafts_without_evicting_existing_content(cx: &mut 
                 .seed_draft(
                     DraftId::random(),
                     seed(destination.clone(), workspace, ""),
+                    &connection,
                     window,
                     cx,
                 )
@@ -141,6 +159,7 @@ fn bounded_intake_refuses_new_drafts_without_evicting_existing_content(cx: &mut 
             shell.seed_draft(
                 DraftId::random(),
                 seed(destination, workspace, "overflow"),
+                &connection,
                 window,
                 cx
             ),
@@ -159,11 +178,12 @@ fn bounded_intake_refuses_new_drafts_without_evicting_existing_content(cx: &mut 
 #[gpui::test]
 fn mode_comes_only_from_the_exact_drafts_retained_launch(cx: &mut TestAppContext) {
     language_tests::init(cx);
-    let (shell, cx) = cx.add_window_view(Shell::without_io);
+    let (link, mut commands) = Link::detached(8).unwrap();
+    let (shell, cx) = cx.add_window_view(move |window, cx| Shell::with_test_link(window, cx, link));
     shell.update_in(cx, |shell, window, cx| {
         let node = NodeId::random();
         let workspace = WorkspaceId::random();
-        let destination = connect(shell, node);
+        let (destination, connection) = connect(shell, &mut commands, node, workspace, cx);
         let key = LayoutKey::Workspace { node, workspace };
         for (launch, expected) in [
             (Launch::Chat, Mode::Chat),
@@ -176,7 +196,9 @@ fn mode_comes_only_from_the_exact_drafts_retained_launch(cx: &mut TestAppContext
             let draft = DraftId::random();
             let mut input = seed(destination.clone(), workspace, "");
             input.launch = launch;
-            shell.seed_draft(draft, input, window, cx).unwrap();
+            shell
+                .seed_draft(draft, input, &connection, window, cx)
+                .unwrap();
             assert_eq!(shell.workspace_draft_mode(&key, draft), Some(expected));
             assert_eq!(
                 shell.workspace_draft_mode(
@@ -196,7 +218,8 @@ fn mode_comes_only_from_the_exact_drafts_retained_launch(cx: &mut TestAppContext
 #[gpui::test]
 fn scoped_field_edits_keep_their_seed_and_never_overwrite_siblings(cx: &mut TestAppContext) {
     language_tests::init(cx);
-    let (shell, cx) = cx.add_window_view(Shell::without_io);
+    let (link, mut commands) = Link::detached(8).unwrap();
+    let (shell, cx) = cx.add_window_view(move |window, cx| Shell::with_test_link(window, cx, link));
     let node = NodeId::random();
     let workspace = WorkspaceId::random();
     let first = DraftId::random();
@@ -208,7 +231,7 @@ fn scoped_field_edits_keep_their_seed_and_never_overwrite_siblings(cx: &mut Test
         draft,
     };
     shell.update_in(cx, |shell, window, cx| {
-        let destination = connect(shell, node);
+        let (destination, connection) = connect(shell, &mut commands, node, workspace, cx);
         shell.areas.draft.composer.set_text("global", window, cx);
         shell.new_chat_kept(cx);
         for (draft, text) in [(first, "first"), (sibling, "sibling")] {
@@ -216,6 +239,7 @@ fn scoped_field_edits_keep_their_seed_and_never_overwrite_siblings(cx: &mut Test
                 .seed_draft(
                     draft,
                     seed(destination.clone(), workspace, text),
+                    &connection,
                     window,
                     cx,
                 )

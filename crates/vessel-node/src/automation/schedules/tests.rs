@@ -426,8 +426,8 @@ async fn ends_at_ends_it_and_resume_counts_from_now() {
 async fn a_definer_gone_ends_the_schedule_and_an_agents_goes_with_its_session() {
     let clock = HandClock::at("2026-01-01T10:00:00Z");
     let gone = Made {
-        outcome: RunOutcome::Interrupted,
         end: Some(EndReason::CreatorGone),
+        ..Made::outcome(RunOutcome::Interrupted)
     };
     let (runner, _jobs) = FakeRunner::answering(gone);
     let node = scheduler(runner, clock.clone()).await;
@@ -486,6 +486,7 @@ async fn at_start_a_run_being_made_is_interrupted_and_agents_schedules_go() {
         last_due: Some(at("2026-01-01T10:10:00Z")),
         last_run: Some(ScheduleRun {
             archive: None,
+            output: None,
             number: RunNumber::FIRST,
             due_at: at("2026-01-01T10:10:00Z"),
             at: at("2026-01-01T10:10:00Z"),

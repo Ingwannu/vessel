@@ -85,8 +85,8 @@ pub(crate) use projection::{
     ProjectionError, finish as finish_status, read as read_status, role as read_role,
 };
 pub(crate) use published::read as read_published;
-pub(crate) use secrets::secret_value;
 pub use secrets::{SecretsError, delete_secret, secret_names, set_secret};
+pub(crate) use secrets::{reply_clear_of_credentials, secret_value};
 pub use state::{ConflictEntry, ConflictWhy, FailureEntry, FleetState, FleetStatus, Role, status};
 pub(crate) use vessel_client::FetchError;
 /// A `skip` pattern of `fleet.toml` (`vessel fleet init --skip`).

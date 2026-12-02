@@ -152,7 +152,7 @@ impl NodeService {
             .await?;
         if release_keep {
             // The exact Automatic claim observes other members in the workspace.
-            self.unwatch_session(session);
+            self.unwatch_session(session).await;
         } else {
             self.release_archived_session(session).await;
         }
@@ -160,7 +160,7 @@ impl NodeService {
     }
 
     pub(super) async fn release_archived_session(&self, session: SessionId) {
-        self.unwatch_session(session);
+        self.unwatch_session(session).await;
         self.terminals.end_beside(session).await;
     }
 
@@ -176,7 +176,7 @@ impl NodeService {
             .delete(request.session)
             .await
             .map_err(|error| wire(&error))?;
-        self.unwatch_session(request.session);
+        self.unwatch_session(request.session).await;
         Ok(deleted)
     }
 

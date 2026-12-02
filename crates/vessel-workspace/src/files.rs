@@ -7,23 +7,24 @@
 //!   bound for the editor), written to a temporary file beside the target
 //!   and renamed over it, so a reader never sees half a file; the old
 //!   file's permissions are kept. A write states what it expects to find
-//!   ([`WriteExpect`]): nothing, or the SHA-256 of the content it read
-//!   (files of at most 8 MiB carry one), never a time: a coarse clock
+//!   ([`WriteExpect`]): nothing, or the SHA-256 of the content it read,
+//!   never a time: a coarse clock
 //!   (FAT's 2 s, HFS+'s 1 s) keeps size and time across an edit, and a
 //!   page cannot hold a time in nanoseconds exactly (protocol 11, the
 //!   `FileVersion` Decision Log in `vessel-proto`).
-//! - Reads are pages of at most 1 MiB from an offset, never the whole file;
-//!   binary files are recognised (a NUL byte in the first 8 KiB, or bytes
-//!   that are not UTF-8) and not sent.
+//! - Reads send at most 1 MiB from an offset. The whole checked file is
+//!   classified and hashed before exposing text so later binary data has
+//!   the same outcome on every page.
 //! - Everything here blocks on the disk; each public call runs on the
 //!   blocking pool.
 
-use std::fs::{self, File};
+use std::fs::{self, File, Metadata};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use sha2::{Digest, Sha256};
+use tokio_util::sync::CancellationToken;
 use vessel_proto::workspace::{
     ContentHash, DirEntry, DirListing, EntryKind, FileRead, FileVersion, RelPath, WriteExpect,
 };
@@ -31,12 +32,15 @@ use vessel_proto::workspace::{
 use crate::paths::{PathError, Root, Target};
 
 pub mod binary;
+mod classified;
 pub mod duplicate;
 pub mod host_folders;
 pub mod inspect;
 pub mod observe;
 pub mod project_icon;
+mod rename;
 pub mod suggestions;
+pub use rename::{RenameGit, rename};
 
 /// The most entries a listing holds.
 pub const MAX_ENTRIES: usize = 5000;
@@ -46,9 +50,9 @@ pub const MAX_PAGE: u32 = 1024 * 1024;
 pub const DEFAULT_PAGE: u32 = 256 * 1024;
 /// The largest text written.
 pub const MAX_WRITE: usize = 1024 * 1024;
-/// Files up to this size get a content hash in their version.
+/// Largest existing source a guarded write rehashes.
 pub const MAX_HASHED: u64 = 8 * 1024 * 1024;
-/// How much of the start is read to tell text from binary.
+/// How much of the start is read to tell a Git blob from binary.
 const SNIFF: usize = 8 * 1024;
 
 /// Why a file call failed.
@@ -81,8 +85,11 @@ pub enum FileError {
     /// A byte position is beyond the source's end.
     #[error("the requested byte offset is beyond the file")]
     Offset,
-    /// A copy cannot traverse links, special files, git metadata or an unbounded tree.
-    #[error("copy refused: links, special files, git metadata or copy limits")]
+    /// The requested window cannot yield a nonempty, valid UTF-8 page.
+    #[error("the requested file page cannot advance at a UTF-8 boundary")]
+    TextPage,
+    /// A copy cannot traverse unsafe links, special files, git metadata or an unbounded tree.
+    #[error("copy refused: unsafe links, special files, git metadata or copy limits")]
     CopyLimit,
     /// An actual filesystem name cannot be represented by the portable path contract.
     #[error("a directory entry has an invalid portable path")]
@@ -90,6 +97,9 @@ pub enum FileError {
     /// The disk refused.
     #[error("the disk refused")]
     Io(#[source] io::Error),
+    /// The checkout's tracked rename did not succeed.
+    #[error(transparent)]
+    Git(#[from] crate::git::GitError),
     /// The blocking task did not finish.
     #[error("the file task stopped")]
     Task,
@@ -201,23 +211,33 @@ pub async fn read(
     offset: u64,
     limit: Option<u32>,
 ) -> Result<FileRead, FileError> {
+    let cancel = CancellationToken::new();
+    let _cancel_on_drop = cancel.clone().drop_guard();
+    read_cancellable(root, path, offset, limit, &cancel).await
+}
+
+/// A page whose scan stops when its owning RPC is cancelled, even when
+/// the worker must retain its permit until the blocking read exits.
+///
+/// # Errors
+/// As [`read`], or [`FileError::Task`] when cancelled.
+pub async fn read_cancellable(
+    root: &Root,
+    path: &RelPath,
+    offset: u64,
+    limit: Option<u32>,
+    cancel: &CancellationToken,
+) -> Result<FileRead, FileError> {
     let (root, path) = (root.clone(), path.clone());
     let limit = limit.unwrap_or(DEFAULT_PAGE).clamp(1, MAX_PAGE);
+    let cancel = cancel.clone();
     blocking(move || {
+        if cancel.is_cancelled() {
+            return Err(FileError::Task);
+        }
         let file = root.existing(&path)?;
         let mut handle = open_file(&file, &path)?;
-        let version = version_of(&mut handle)?;
-        let mut start = vec![0_u8; SNIFF];
-        let sniffed = read_up_to(&mut handle, &mut start)?;
-        start.truncate(sniffed);
-        let _at = handle
-            .seek(SeekFrom::Start(offset))
-            .map_err(FileError::Io)?;
-        let mut page = vec![0_u8; usize::try_from(limit).unwrap_or(usize::MAX)];
-        let read = read_up_to(&mut handle, &mut page)?;
-        page.truncate(read);
-        let content = crate::text::page(&start, &page, offset, version.size);
-        Ok(FileRead { version, content })
+        classified::read(&mut handle, &path, &file, offset, limit, &cancel)
     })
     .await
 }
@@ -250,7 +270,7 @@ pub fn blob_page(bytes: &[u8], offset: u64, limit: Option<u32>) -> FileRead {
 }
 
 /// Read until `buffer` is full or the file ends; how many bytes were read.
-fn read_up_to(file: &mut File, buffer: &mut [u8]) -> Result<usize, FileError> {
+fn read_up_to(file: &mut impl Read, buffer: &mut [u8]) -> Result<usize, FileError> {
     let mut filled = 0;
     while let Some(rest) = buffer.get_mut(filled..) {
         if rest.is_empty() {
@@ -277,13 +297,8 @@ fn open_file(file: &Path, path: &RelPath) -> Result<File, FileError> {
 /// content's hash when small; read from its start, and left there.
 fn version_of(file: &mut File) -> Result<FileVersion, FileError> {
     let metadata = file.metadata().map_err(FileError::Io)?;
-    let modified = metadata
-        .modified()
-        .ok()
-        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-        .and_then(|since| u64::try_from(since.as_millis()).ok())
-        .unwrap_or(0);
-    let hash = if metadata.len() <= MAX_HASHED {
+    let mut version = version_from_metadata(&metadata);
+    if version.size <= MAX_HASHED {
         let mut hasher = Sha256::new();
         let mut chunk = vec![0_u8; 64 * 1024];
         loop {
@@ -294,15 +309,23 @@ fn version_of(file: &mut File) -> Result<FileVersion, FileError> {
             }
         }
         let _start = file.seek(SeekFrom::Start(0)).map_err(FileError::Io)?;
-        Some(ContentHash::from_sha256(hasher.finalize().into()))
-    } else {
-        None
-    };
-    Ok(FileVersion {
+        version.hash = Some(ContentHash::from_sha256(hasher.finalize().into()));
+    }
+    Ok(version)
+}
+
+fn version_from_metadata(metadata: &Metadata) -> FileVersion {
+    let modified = metadata
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+        .and_then(|since| u64::try_from(since.as_millis()).ok())
+        .unwrap_or(0);
+    FileVersion {
         size: metadata.len(),
         modified,
-        hash,
-    })
+        hash: None,
+    }
 }
 
 /// Write `text` to `path` as `expect` allows; the new version.
@@ -341,10 +364,33 @@ pub async fn write(
             }
             (WriteExpect::Absent, false) | (WriteExpect::Any, _) => {}
         }
+        // Files creates an empty entry. Its exclusive open makes a second
+        // create lose even when both requests passed the first path check.
+        if matches!(expect, WriteExpect::Absent) && text.is_empty() {
+            let mut options = File::options();
+            let _exclusive = options.read(true).write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt as _;
+                let _mode = options.mode(0o644);
+            }
+            let mut file = options
+                .open(&target)
+                .map_err(|error| create_error(error, path))?;
+            return version_of(&mut file);
+        }
         replace(&target, text.as_bytes(), exists)?;
         version_of(&mut open_file(&target, &path)?)
     })
     .await
+}
+
+fn create_error(error: io::Error, path: RelPath) -> FileError {
+    if error.kind() == io::ErrorKind::AlreadyExists {
+        FileError::Exists(path)
+    } else {
+        FileError::Io(error)
+    }
 }
 
 /// Write `bytes` beside `target` and rename it over, keeping the old
@@ -395,30 +441,7 @@ pub async fn create_dir(root: &Root, path: &RelPath) -> Result<(), FileError> {
         if target.exists {
             return Err(FileError::Exists(path));
         }
-        fs::create_dir(&target.path).map_err(FileError::Io)
-    })
-    .await
-}
-
-/// Move `from` to `to` within the root; never over something.
-///
-/// # Errors
-/// As [`FileError`] says.
-pub async fn rename(root: &Root, from: &RelPath, to: &RelPath) -> Result<(), FileError> {
-    let (root, from, to) = (root.clone(), from.clone(), to.clone());
-    blocking(move || {
-        let source = root.entry(&from)?;
-        if !source.exists {
-            return Err(FileError::Path(PathError::NotFound(from)));
-        }
-        let target = root.entry(&to)?;
-        if target.exists {
-            return Err(FileError::Exists(to));
-        }
-        if to.starts_with(&from) {
-            return Err(FileError::Kind(to, "place outside what is moved"));
-        }
-        fs::rename(&source.path, &target.path).map_err(FileError::Io)
+        fs::create_dir(&target.path).map_err(|error| create_error(error, path))
     })
     .await
 }

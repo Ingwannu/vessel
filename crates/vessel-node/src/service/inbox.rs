@@ -110,6 +110,24 @@ impl NodeService {
 }
 
 impl NodeService {
+    pub(super) async fn project_agent_buckets(
+        &self,
+        connection: &Connection,
+        sessions: &mut [vessel_proto::SessionInfo],
+    ) -> Result<(), WireError> {
+        if vessel_proto::Method::GetInboxAttention
+            .since()
+            .is_some_and(|since| since <= connection.protocol())
+        {
+            self.sessions
+                .store()
+                .project_agent_buckets(sessions)
+                .await
+                .map_err(|error| wire(&error.into()))?;
+        }
+        Ok(())
+    }
+
     pub(crate) async fn inbox_attention(
         &self,
         _: &Connection,

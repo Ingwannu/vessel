@@ -19,7 +19,8 @@
 
 import "./pull-pane.css";
 
-import { contextOf } from "../../../data/context-tray";
+import { useFleet } from "../../../context";
+import { addSessionContext } from "../../../data/context-tray";
 import {
   type About,
   type Attachment,
@@ -98,10 +99,11 @@ function PullReads({
 }) {
   const words = pullWords(navigator.language);
   const reads = usePull(node, session.id);
+  const fleet = useFleet();
   const add = (attachments: readonly Attachment[]) => {
     if (attachments.length === 0) return;
-    contextOf(session.id).add(attachments.map(pillOf));
-    openChat();
+    if (addSessionContext(fleet, node, session.id, attachments.map(pillOf)))
+      openChat();
   };
   const { view, timeline } = reads;
   if (view === null || timeline === null) {

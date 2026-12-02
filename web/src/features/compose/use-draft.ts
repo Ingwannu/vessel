@@ -1,64 +1,115 @@
-// A composer's text as its draft (data/drafts.ts): what was typed comes
-// back when the composer does, and is saved as it is typed, without a
-// write per key.
+// The displayed history preview is local to this editor. Only user edits
+// and owned ordinary attachments enter the draft checkpoint.
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 
-import { useFleet } from "../../context";
-import type { DraftNote } from "../../data/drafts";
+import { useFleet, useFleetState } from "../../context";
+import {
+  type ComposerDraft,
+  type ComposerDraftKey,
+  composerDraft,
+  unopenedDraft,
+} from "../../data/composer-draft";
+import type { DraftReceipt } from "../../data/composer-draft-view";
+import {
+  appendPills,
+  type ContextPill,
+  type ContextTray,
+} from "../../data/context-tray";
 import { useStore } from "../../data/store";
-import type { DraftKey } from "../../wire/bridge";
-import type { SessionId } from "../../wire/proto";
+import type { Tray } from "../../data/tray";
+import { retainTray } from "../../data/trays";
 
 export interface DraftState {
   text: string;
   setText: (text: string) => void;
-  /** Show text that is not the draft (a recalled prompt): saved only once
-   * it is edited, as agent-orchestrator does. */
+  latest: () => string;
   show: (text: string) => void;
-  /** Empty it, once what it held was sent. */
-  clear: () => void;
-  note: DraftNote;
+  captureSend: (text: string) => (receipt?: DraftReceipt) => void;
+  ready: boolean;
+  note: string | null;
 }
 
-/** The draft of `session`'s composer; `null` is the new-session page's. */
-export function useDraft(session: SessionId | null): DraftState {
+const NO_PILLS: readonly ContextPill[] = [];
+
+export function useDraft(
+  key: ComposerDraftKey | null,
+  tray: Tray,
+  context?: ContextTray,
+): DraftState {
   const fleet = useFleet();
-  const drafts = fleet.drafts;
-  const stable = useMemo(
-    (): DraftKey =>
-      session === null ? { kind: "new" } : { kind: "session", session },
-    [session],
-  );
-  useStore(drafts.version, (count) => count);
-  // A recalled prompt shown in place of the draft, until it is edited.
-  const [shown, setShown] = useState<{ key: DraftKey; text: string } | null>(
-    null,
-  );
+  const link = useFleetState((state) => state.link.kind === "open");
+  const draft = key === null ? null : composerDraft(fleet, key);
+  const [shown, setShown] = useState<{
+    draft: ComposerDraft;
+    text: string;
+  } | null>(null);
+  const state = useStore(draft?.view ?? unopenedDraft, (value) => value);
+
   useEffect(() => {
-    void drafts.readOne(stable);
-    return () => {
-      drafts.flush();
+    if (draft === null) return undefined;
+    const release = retainTray(tray);
+    let stopTray: (() => void) | undefined;
+    let stopContext: (() => void) | undefined;
+    const capture = () => {
+      draft.attachments(tray.items.get(), context?.pills.get() ?? NO_PILLS);
     };
-  }, [drafts, stable]);
-  const setText = useCallback(
-    (next: string) => {
+    const bind = () => {
+      const loaded = draft.view.get();
+      if (stopTray !== undefined || !loaded.ready) return;
+      tray.restore(loaded.files);
+      if (context !== undefined && context.pills.get() !== loaded.context) {
+        const existingPills = context.pills.get();
+        context.pills.set(
+          existingPills.length === 0
+            ? loaded.context
+            : appendPills(loaded.context, existingPills),
+        );
+      }
+      stopTray = tray.items.subscribe(capture);
+      stopContext = context?.pills.subscribe(capture);
+      capture();
+    };
+    const stopView = draft.view.subscribe(bind);
+    bind();
+    const flush = () => {
+      void draft.flush();
+    };
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", flush);
+    return () => {
+      stopView();
+      stopTray?.();
+      stopContext?.();
+      release();
+      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("visibilitychange", flush);
+      flush();
+    };
+  }, [context, draft, tray]);
+
+  useEffect(() => {
+    if (link && draft !== null) void draft.open().then(() => draft.flush());
+  }, [draft, link]);
+
+  return {
+    ...state,
+    note: state.problem ?? (state.saving ? "Saving draft…" : null),
+    text: shown !== null && shown.draft === draft ? shown.text : state.text,
+    latest: () => draft?.view.get().text ?? "",
+    setText: (text) => {
       setShown(null);
-      drafts.type(stable, next);
+      draft?.type(text);
     },
-    [drafts, stable],
-  );
-  const show = useCallback(
-    (next: string) => {
-      setShown({ key: stable, text: next });
+    show: (text) => {
+      if (draft !== null) setShown({ draft, text });
     },
-    [stable],
-  );
-  const clear = useCallback(() => {
-    setShown(null);
-    drafts.clear(stable);
-  }, [drafts, stable]);
-  const text =
-    shown !== null && shown.key === stable ? shown.text : drafts.text(stable);
-  return { text, setText, show, clear, note: drafts.note(stable) };
+    captureSend: (text) => {
+      const revision = draft?.textRevision() ?? 0;
+      return (receipt) => {
+        setShown(null);
+        draft?.sent(text, revision, receipt);
+      };
+    },
+  };
 }

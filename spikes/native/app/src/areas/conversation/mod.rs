@@ -46,6 +46,8 @@
 
 mod actions;
 mod area;
+mod assistant_links;
+mod background;
 mod bar;
 mod bench;
 mod bubbles;
@@ -89,6 +91,7 @@ mod tool;
 mod tool_body;
 #[cfg(test)]
 mod tool_detail;
+mod turns;
 
 pub(crate) use actions::{AgentLog, Confirm, MenuAction};
 pub(crate) use area::ConversationArea;

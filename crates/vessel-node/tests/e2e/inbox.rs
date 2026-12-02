@@ -251,9 +251,14 @@ async fn failed_turns_are_durable_and_agents_cannot_mark_personal_attention() {
         assert_eq!(page.entries.len(), 1);
         assert_eq!(page.entries[0].key, entry.key);
         assert_eq!(page.entries[0].read, InboxRead::Read);
+        assert_eq!(
+            owner.session(parent.id).await.unwrap().state_bucket,
+            Some(vessel_proto::inbox_attention::AgentStateBucket::Failed),
+        );
         node.stop().await.unwrap();
     })
     .await;
 }
 
 mod pruning;
+mod session_buckets;

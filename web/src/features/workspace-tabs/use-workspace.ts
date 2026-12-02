@@ -2,6 +2,7 @@ import { useBlocker, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { useFleetState } from "../../context";
+import type { ComposerDraftKey } from "../../data/composer-draft";
 import { type LinkedFile, linkedFileOf } from "../../data/forge-links";
 import {
   projectAt,
@@ -37,6 +38,7 @@ import type { ProfileGroup } from "./profile-rows";
 import { useOpenLocation } from "./use-open-location";
 import { useTerminalPlace, useTerminals } from "./use-terminals";
 import { useTerminalProfiles } from "./use-terminal-profiles";
+import { useWorkspaceDraft } from "./use-workspace-draft";
 import type { TabWords } from "./words";
 
 const NO_SESSIONS: readonly SessionInfo[] = [];
@@ -62,7 +64,8 @@ interface WorkspaceState {
   location: ReturnType<typeof useOpenLocation>;
   session: (id: SessionId) => SessionInfo | undefined;
   select: (tab: WorkspaceTab) => void;
-  completeDraft: (id: SessionId) => void;
+  draftKey: ComposerDraftKey | null;
+  completeDraft: (id: SessionId, transferred: boolean) => void;
   leave: ReturnType<typeof useLeaveWorkspace>;
   markDirty: (key: string, dirty: boolean) => void;
   lifecycle: ReturnType<typeof useTabLifecycle>;
@@ -87,6 +90,7 @@ export function useWorkspace(
   words: TabWords,
 ): WorkspaceState {
   const navigate = useNavigate();
+  const { draftKey, discard } = useWorkspaceDraft(node, anchor.id, root);
   const protocol = useFleetState((state) => {
     const status = state.statuses[node];
     return state.link.kind === "open" && status?.state === "connected"
@@ -159,7 +163,8 @@ export function useWorkspace(
     }
   }, [anchor.id, navigate, node, routed]);
 
-  const leave = useLeaveWorkspace(node, sessionIds, dirty.size > 0);
+  const dirtyFiles = [...dirty].some((key) => key !== "draft");
+  const leave = useLeaveWorkspace(node, sessionIds, dirtyFiles);
 
   const session = (id: SessionId) =>
     listed.find((item) => item.id === id) ??
@@ -178,7 +183,7 @@ export function useWorkspace(
       return next;
     });
   }, []);
-  const remove = (tab: WorkspaceTab) => {
+  const removeNow = (tab: WorkspaceTab) => {
     const key = tabKey(tab);
     markDirty(key, false);
     location.forget(key);
@@ -186,6 +191,15 @@ export function useWorkspace(
     setVisited(
       (current) => new Set([...current].filter((item) => item !== key)),
     );
+  };
+  const remove = (tab: WorkspaceTab) => {
+    if (tab.kind !== "draft") {
+      removeNow(tab);
+    } else {
+      discard(() => {
+        removeNow(tab);
+      });
+    }
   };
   const lifecycle = useTabLifecycle({
     node,
@@ -248,9 +262,14 @@ export function useWorkspace(
     location,
     session,
     select,
-    completeDraft: (id) => {
-      markDirty("draft", false);
-      update((current) => settleDraft(current, id));
+    draftKey,
+    completeDraft: (id, transferred) => {
+      if (transferred) {
+        markDirty("draft", false);
+        update((current) => settleDraft(current, id));
+      } else {
+        select({ kind: "agent", id });
+      }
     },
     leave,
     markDirty,

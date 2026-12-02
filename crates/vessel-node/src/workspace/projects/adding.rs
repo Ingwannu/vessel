@@ -40,7 +40,7 @@ impl Workspaces {
         };
         policy::check_root(&self.places, &root)?;
         if let Some(known) = self.project_at(&root) {
-            return Ok(known);
+            return Ok(self.reconcile_project_git(&known).await?.unwrap_or(known));
         }
         self.insert_project(root, git, name, ProjectState::Ready)
             .await
@@ -193,7 +193,10 @@ impl Workspaces {
     /// inside one, or a bare repository): ADR 0030, wave 1's review
     /// finding 17. Asked of git when the node has one, and by its files
     /// either way.
-    async fn refuse_git_dir(&self, folder: &Path) -> Result<(), WorkspaceError> {
+    pub(in crate::workspace) async fn refuse_git_dir(
+        &self,
+        folder: &Path,
+    ) -> Result<(), WorkspaceError> {
         let refused = || {
             Err(WorkspaceError::Invalid(
                 "this folder cannot be a project: it is git's own folder (a `.git` folder or a \
@@ -216,9 +219,21 @@ impl Workspaces {
         Ok(())
     }
 
-    pub(super) async fn insert_project(
+    pub(in crate::workspace) async fn insert_project(
         self: &Arc<Self>,
         root: PathBuf,
+        git: bool,
+        name: Option<ProjectName>,
+        state: ProjectState,
+    ) -> Result<ProjectInfo, WorkspaceError> {
+        self.insert_bound_project(root, None, git, name, state)
+            .await
+    }
+
+    pub(in crate::workspace) async fn insert_bound_project(
+        self: &Arc<Self>,
+        root: PathBuf,
+        directory_identity: Option<PathBuf>,
         git: bool,
         name: Option<ProjectName>,
         state: ProjectState,
@@ -229,7 +244,9 @@ impl Workspaces {
         self.tasks
             .spawn(async move {
                 let _capacity = capacity;
-                owner.insert_project_now(root, git, name, state).await
+                owner
+                    .insert_project_now(root, directory_identity, git, name, state)
+                    .await
             })
             .await
             .map_err(WorkspaceError::project_task)?
@@ -238,14 +255,31 @@ impl Workspaces {
     async fn insert_project_now(
         &self,
         root: PathBuf,
+        directory_identity: Option<PathBuf>,
         git: bool,
         name: Option<ProjectName>,
         state: ProjectState,
     ) -> Result<ProjectInfo, WorkspaceError> {
         // Serialize admission through durability/publication; cancelled callers cannot leave ghosts.
         let _serial = self.project_registrations.lock().await;
-        if let Some(known) = self.project_at(&root) {
-            return Ok(known);
+        let known = directory_identity.as_deref().map_or_else(
+            || self.project_at(&root),
+            |directory| {
+                self.project_at_alias(directory)
+                    .or_else(|| self.project_at(directory))
+            },
+        );
+        if let Some(known) = known {
+            if known.root != root {
+                return Err(WorkspaceError::Conflict(
+                    "the directory alias has changed its target".to_owned(),
+                ));
+            }
+            return if git {
+                self.classify_registered_git(known).await
+            } else {
+                Ok(known)
+            };
         }
         if self.state().projects.len() >= MAX_PROJECTS {
             return Err(WorkspaceError::Conflict(format!(
@@ -254,7 +288,9 @@ impl Workspaces {
         }
         let name = match name {
             Some(name) => name,
-            None => root
+            None => directory_identity
+                .as_deref()
+                .unwrap_or(&root)
                 .file_name()
                 .and_then(|name| name.to_str())
                 .and_then(|name| name.parse().ok())
@@ -268,6 +304,7 @@ impl Workspaces {
             id: ProjectId::random(),
             name,
             root,
+            directory_identity,
             git,
             default_branch,
             state,
@@ -292,7 +329,9 @@ impl Workspaces {
 }
 
 /// `path`, resolved, when it is an absolute folder.
-pub(super) async fn existing_folder(path: PathBuf) -> Result<PathBuf, WorkspaceError> {
+pub(in crate::workspace) async fn existing_folder(
+    path: PathBuf,
+) -> Result<PathBuf, WorkspaceError> {
     if !path.is_absolute() {
         return Err(WorkspaceError::Invalid(
             "the folder must be an absolute path".to_owned(),
@@ -349,7 +388,7 @@ fn would_be(path: &Path) -> Result<PathBuf, WorkspaceError> {
     }
 }
 
-async fn canonical(path: PathBuf) -> PathBuf {
+pub(super) async fn canonical(path: PathBuf) -> PathBuf {
     tokio::task::spawn_blocking(move || std::fs::canonicalize(&path).unwrap_or(path))
         .await
         .unwrap_or_default()

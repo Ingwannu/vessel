@@ -17,6 +17,9 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        if self.saving_app_settings() {
+            return;
+        }
         // Prepare before persisting: a catalog failure leaves the displayed
         // choice and the saved choice in agreement, and never occurs in paint.
         let language = if let PreferenceChange::Language(preference) = change {
@@ -49,10 +52,17 @@ impl Shell {
                         crate::areas::session::set_content_width(*width);
                         let list = &self.areas.conversation.list;
                         list.changed(0..list.rows());
+                        self.areas.session.entries.remeasure();
                     }
-                    PreferenceChange::Conversation(display) => {
-                        self.conversation_display(*display);
+                    PreferenceChange::Conversation(_)
+                    | PreferenceChange::AutoExpandReasoning(_) => {
+                        let appearance = self.prefs.settings.appearance;
+                        self.conversation_display(
+                            appearance.conversation,
+                            appearance.auto_expand_reasoning,
+                        );
                     }
+                    PreferenceChange::ChatOutline(_) => self.chat_outline_changed(),
                     PreferenceChange::ExplorerSort(_) => self.explorer_sorted(),
                     PreferenceChange::TerminalScrollback(lines) => {
                         self.terminal_scrollback(*lines, cx);
@@ -69,6 +79,8 @@ impl Shell {
                     // Read where they are drawn, on the next frame.
                     PreferenceChange::UsageDisplay(_)
                     | PreferenceChange::UsagePins(_)
+                    | PreferenceChange::UsageCardVisibility { .. }
+                    | PreferenceChange::UsageCardFirst(_)
                     | PreferenceChange::UsageHost(_)
                     | PreferenceChange::SidebarPanel(_)
                     | PreferenceChange::InspectorPanel(_)

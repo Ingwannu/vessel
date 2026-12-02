@@ -111,6 +111,7 @@ describe("Add Project navigation", () => {
       kind: "host",
       query: "rem",
       activeIndex: 1,
+      selectedId: null,
       error: null,
     });
   });

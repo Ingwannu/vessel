@@ -17,9 +17,9 @@
 //! - Reveal: the view scrolls to the current match when it is out of view;
 //!   the bar moves to the bottom when it would cover it (Paseo's
 //!   `findWidgetCoversSelection`).
-//! - Cost: Paseo's find anchor keeps the inspected line still under new
-//!   output; here a match scrolled out of view by output is brought back
-//!   when the search runs again, a line's movement between.
+//! - Output: existing scrollback already pins its top row. While a match
+//!   is active, hand off the live top row to the same viewport anchor so
+//!   parsing an append does not move the match before the next search.
 
 use std::time::Duration;
 
@@ -181,6 +181,7 @@ impl Shell {
         if pane.find.take().is_none() {
             return;
         }
+        pane.viewport.release_live_pin();
         pane.marked();
         self.terminal_tab_focus(key, window, cx);
         self.terminal_tab_draw(key, cx);
@@ -194,13 +195,10 @@ impl Shell {
         forward: bool,
         cx: &mut Context<'_, Self>,
     ) {
-        let Some(find) = self
-            .areas
-            .terminal_tabs
-            .panes
-            .get_mut(key)
-            .and_then(|pane| pane.find.as_mut())
-        else {
+        let Some(pane) = self.areas.terminal_tabs.panes.get_mut(key) else {
+            return;
+        };
+        let Some(find) = pane.find.as_mut() else {
             return;
         };
         let count = find.matches.len();
@@ -213,6 +211,7 @@ impl Shell {
             None if forward => 0,
             None => count.saturating_sub(1),
         });
+        pane.viewport.release_live_pin();
         self.terminal_find_reveal(key, cx);
     }
 
@@ -256,13 +255,10 @@ impl Shell {
             return;
         };
         let query: String = text.chars().take(MAX_FIND_QUERY).collect();
-        let Some(find) = self
-            .areas
-            .terminal_tabs
-            .panes
-            .get_mut(&key)
-            .and_then(|pane| pane.find.as_mut())
-        else {
+        let Some(pane) = self.areas.terminal_tabs.panes.get_mut(&key) else {
+            return;
+        };
+        let Some(find) = pane.find.as_mut() else {
             return;
         };
         if query == find.query {
@@ -270,6 +266,7 @@ impl Shell {
         }
         find.query = query;
         find.keep = None;
+        pane.viewport.release_live_pin();
         self.terminal_find_search(&key, cx);
     }
 

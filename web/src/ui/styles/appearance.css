@@ -9,8 +9,8 @@
      they are, as GOAT's interface size changes text, not the layout.
    - `data-code-size` (10 to 18 px, 12 by default): `--code-px`, the code
      tokens' size; the terminal reads it too.
-   - `data-content-width`: how wide the conversation and its composer
-     grow (agent-orchestrator's 768px transcript is "comfortable"; GOAT's
+   - `data-content-width`: how wide the conversation, its composer, and
+     Markdown previews grow (agent-orchestrator's 768px transcript is "comfortable"; GOAT's
      wide is 72rem, its full the whole frame). */
 
 :root {

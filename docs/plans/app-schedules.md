@@ -104,6 +104,28 @@ are the CLI and the protocol. ADR 0072 puts the run list on the detail
 because that is the node's `schedule.runs` and the behaviour the screen
 is for, and it does not invent Paseo's output text.
 
+**CLI heartbeat cadence (F-I34, F-I35).** `vessel schedule cadence`
+changes the timing of an existing-session schedule through the same
+revisioned protocol-48 patch the native editor uses. A full edit would
+make the editor the definer. The dedicated command keeps the original
+owner, target, and prompt, while the existing full-definition edit retains
+its prior behavior. The node decides authority and rejects a new-session
+target or stale revision.
+
+**Native run history foundation (F-I27, F-I31).** Added **View runs** to
+the admitted row menu, including read-only and ended rows. Reuse the F1
+history reader, outcome classification and dialog from `c833bec20`,
+`5d64653c2` and `534acb426`; adopt their read through the current
+Schedules request and bounded Link hub. A separate connection lookup or
+run-list copy in the schedule model could outlive the visit. The reader
+uses the same typed request and lease as other reads, validates the node's
+ordering and bound, and clears rows on retirement. The dialog shows times
+in UTC, typed outcomes and any session ID recorded by the node. **Open
+chat** looks up the recorded session on the original admission, including
+sessions absent from the current fleet list. Its first follow uses that
+same admitted connection. A retired connection or unavailable session
+leaves the recorded ID visible in the run history.
+
 Server bounds worth not copying by accident: Paseo keeps every run;
 Vessel keeps 50. Paseo's app derives expired and target-gone; Vessel's
 node records `EndReason`. Paseo's form rewrites `every`.
@@ -118,11 +140,11 @@ ADR 0072 is the contract. These are the places it leaves Paseo, and why.
 144). This screen stores the device zone too: `app` parses the IANA name
 into `TimeZoneName` and the form starts there. There is no UTC default.
 The machine zone is used only when the device name does not parse. An
-existing cron keeps its stored zone. When the device zone and the
-machine zone differ, the field shows the device zone and names both, and
-the preview lists only the instants `schedule.preview` returned. Those
-instants are the node's. Paseo's preview sentence is `describeCron` on
-the device; this screen does not compute one.
+existing cron keeps its stored zone. The form describes the cadence and
+displays the next instant returned by `schedule.preview`. The cron
+forecast uses the rule's zone. An elapsed cadence uses the device zone when
+available. If the client cannot resolve the display zone, the forecast uses
+UTC. The node computes every due instant.
 
 **Heartbeat label.** Paseo calls every existing-agent target a Heartbeat
 (`schedule-format.ts` 31–33). This screen calls it a Heartbeat only when

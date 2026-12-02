@@ -2,7 +2,7 @@
 //!
 //! Each type names the definition it follows in `schema/app-server.json`,
 //! the subset of `codex app-server generate-json-schema --experimental`
-//! (Codex 0.166.0) the driver uses; `contract` checks that every field
+//! (Codex 0.169.0) the driver uses; `contract` checks that every field
 //! read or written here is in that file, and that the file still matches
 //! an installed Codex.
 //!
@@ -38,6 +38,10 @@ pub(super) struct ClientInfo {
 }
 
 /// `InitializeCapabilities`.
+///
+/// The optional `requiredHumanApproval` flag opts into the separate
+/// `humanCommand` approval request. The current handshake uses the
+/// approval methods implemented by this driver.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct InitializeCapabilities {
@@ -52,6 +56,8 @@ pub(super) struct InitializeCapabilities {
 pub(super) struct InitializeResponse {
     #[serde(default)]
     pub(super) user_agent: Option<String>,
+    #[serde(default)]
+    pub(super) codex_home: Option<std::path::PathBuf>,
 }
 
 /// `AskForApproval`: when the agent asks before acting.

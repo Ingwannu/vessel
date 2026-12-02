@@ -15,6 +15,7 @@ import {
 
 import { useFleet, useFleetState } from "../../context";
 import { createSession } from "../../data/calls";
+import { draftConnection, onDraftConnection } from "../../data/draft-session";
 import { labelOf } from "../../data/nodes";
 import type { Outcome } from "../../data/outcome";
 import { useStore } from "../../data/store";
@@ -31,16 +32,19 @@ import {
   type WantedPlace,
   wantedPlace,
 } from "../../data/workspace/wanted-place";
-import { Spinner } from "../../ui/kit";
 import type { NodeKey } from "../../wire/bridge";
-import type { SessionInfo, SessionPlace, SessionSpec } from "../../wire/proto";
-import { ApprovalDialog } from "../projects/approval-dialog";
-import { SetupCard } from "../workspace/setup-card";
+import type {
+  NodeId,
+  SessionInfo,
+  SessionPlace,
+  SessionSpec,
+} from "../../wire/proto";
 import { makeWorktree, type Step } from "./start-worktree";
-
-/** The person's answers to an approval and to a failed setup. */
-type Approval = "approve" | "skip" | "cancel";
-type Failure = "retry" | "start" | "stop";
+import {
+  type Approval,
+  type Failure,
+  StartWorktreeStatus,
+} from "./start-worktree-status";
 
 /** The answers being waited for. */
 interface Asking {
@@ -61,7 +65,10 @@ export interface Starter {
   ready: (ready: Sendable) => Sendable;
   /** Create the session `spec` describes in the place; `null` when the
    * person stopped before it started (or the page said why). */
-  create: (spec: SessionSpec) => Promise<Outcome<SessionInfo> | null>;
+  create: (
+    spec: SessionSpec,
+    owner: NodeId,
+  ) => Promise<Outcome<SessionInfo> | null>;
   /** What the page shows while it starts. */
   view: ReactNode;
 }
@@ -154,14 +161,23 @@ export function useStarter(
   };
 
   const create = useCallback(
-    async (spec: SessionSpec): Promise<Outcome<SessionInfo> | null> => {
+    async (
+      spec: SessionSpec,
+      owner: NodeId,
+    ): Promise<Outcome<SessionInfo> | null> => {
       if (machine === null) {
         return null;
       }
+      const connection = draftConnection(fleet, machine, owner);
+      if (connection === null) return null;
+      const current = () =>
+        draftConnection(fleet, machine, owner) === connection;
+      const create = (request: SessionSpec) =>
+        onDraftConnection(current, () =>
+          createSession(fleet, machine, request),
+        );
       if (workspace !== undefined) {
-        return createSession(
-          fleet,
-          machine,
+        return create(
           workspace === null ? spec : { ...spec, cwd: null, place: workspace },
         );
       }
@@ -171,7 +187,7 @@ export function useStarter(
       setHeld({ machine, place, wanted });
       const part = placeSpec(place);
       if (part !== null) {
-        return createSession(fleet, machine, {
+        return create({
           ...spec,
           ...(place.kind === "project" ? { cwd: null } : {}),
           ...part,
@@ -184,6 +200,9 @@ export function useStarter(
       const controller = new AbortController();
       running.current = controller;
       const { signal } = controller;
+      const unsubscribe = fleet.store.subscribe(() => {
+        if (!current()) controller.abort();
+      });
       const made = await makeWorktree(
         fleet,
         machine,
@@ -210,8 +229,13 @@ export function useStarter(
             }),
         },
         signal,
-      );
+      ).finally(unsubscribe);
       if (signal.aborted) {
+        if (running.current === controller && !current()) {
+          running.current = null;
+          setAsking(NOT_ASKING);
+          setStep({ kind: "idle" });
+        }
         return null;
       }
       running.current = null;
@@ -222,7 +246,7 @@ export function useStarter(
           setStep({ kind: "idle" });
           return { ok: false, problem: made.problem };
         case "ready":
-          return createSession(fleet, machine, {
+          return create({
             ...spec,
             cwd: null,
             place: { kind: "worktree", worktree: made.worktree },
@@ -240,41 +264,6 @@ export function useStarter(
     asking.failure?.(choice);
     setAsking(NOT_ASKING);
   };
-  const view: ReactNode =
-    step.kind === "making" ? (
-      <p className="new-session-note" role="status">
-        <Spinner size={12} /> Making the worktree…
-      </p>
-    ) : step.kind === "refused" ? (
-      <p className="new-session-error" role="alert">
-        {step.message}
-      </p>
-    ) : step.kind === "approval" ? (
-      <ApprovalDialog
-        commands={step.commands}
-        compared={step.compared}
-        where={`in a new worktree of ${project?.name ?? "the project"} on ${label}`}
-        busy={step.busy}
-        onApprove={approve("approve")}
-        onSkip={approve("skip")}
-        onClose={approve("cancel")}
-      />
-    ) : step.kind === "setup" ? (
-      <SetupCard
-        branch={step.branch}
-        setup={step.setup}
-        log={step.log}
-        commands={step.commands}
-        {...(step.setup.state === "failed"
-          ? {
-              onRetry: decide("retry"),
-              onStart: decide("start"),
-              onStop: decide("stop"),
-            }
-          : {})}
-      />
-    ) : null;
-
   return {
     place,
     setPlace: (next) => {
@@ -286,6 +275,14 @@ export function useStarter(
     },
     ready,
     create,
-    view,
+    view: (
+      <StartWorktreeStatus
+        step={step}
+        project={project?.name ?? null}
+        label={label}
+        approve={approve}
+        decide={decide}
+      />
+    ),
   };
 }

@@ -17,6 +17,7 @@ use crate::wire::{
     SidebarTrailing, SidebarView, TerminalPreferences, TerminalScrollback, Theme, TurnDelivery,
     UsageDisplay, UsagePins, UsagePreferences,
 };
+use vessel_proto::usage_reports::{MAX_USAGE_REPORTS, UsageReportId};
 
 /// Declares a section of plain settings: each a [`Field`], the section's
 /// unknown keys kept in `rest`, and its values for the page.
@@ -125,6 +126,27 @@ section! {
         display: UsageDisplay,
         host: Option<NodeId>,
         pins: Option<UsagePins>,
+        card_order: Vec<UsageReportId>,
+        card_visibility: BTreeMap<UsageReportId, bool>,
+    }
+}
+
+impl UsageFile {
+    pub(super) fn set_card_visibility(&mut self, id: &UsageReportId, visible: bool) {
+        let mut next = self.card_visibility.value_or(BTreeMap::new());
+        if next.len() < MAX_USAGE_REPORTS || next.contains_key(id) {
+            let _previous = next.insert(id.clone(), visible);
+            self.card_visibility.set(next);
+        }
+    }
+
+    pub(super) fn move_card_first(&mut self, id: &UsageReportId) {
+        let mut next = self.card_order.value_or(Vec::new());
+        if next.len() < MAX_USAGE_REPORTS || next.contains(id) {
+            next.retain(|earlier| earlier != id);
+            next.insert(0, id.clone());
+            self.card_order.set(next);
+        }
     }
 }
 

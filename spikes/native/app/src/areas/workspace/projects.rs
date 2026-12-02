@@ -15,7 +15,7 @@ use vessel_app_kit::{Tokens, Type, TypeExt as _, button};
 use vessel_app_view::workspace::problem::Problem;
 use vessel_app_view::workspace::projects::ProjectsView;
 use vessel_proto::ProjectId;
-use vessel_proto::workspace::{ProjectInfo, ProjectState};
+use vessel_proto::workspace::{ProjectInfo, ProjectList, ProjectState};
 
 use super::detail::{self, Detail};
 use super::widgets::{Tone, badge, banner, divided, empty, row, rows, section, title};
@@ -39,6 +39,36 @@ impl Page {
 }
 
 impl Shell {
+    /// Apply a project's list before refreshing its sidebar rows and icons.
+    pub(super) fn project_list_answered(
+        &mut self,
+        machine: &str,
+        result: Result<ProjectList, Problem>,
+    ) {
+        let _prior = self
+            .areas
+            .workspace
+            .projects
+            .insert(machine.to_owned(), ProjectsView::listed(result));
+        self.projects_listed(machine);
+        self.ask_project_icons(machine);
+    }
+
+    /// Refresh the project list before settling a completed Add Project clone.
+    pub(super) fn project_clone_updated(
+        &mut self,
+        machine: &str,
+        project: ProjectInfo,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if let Some(view) = self.areas.workspace.projects.get_mut(machine) {
+            view.replace(project.clone());
+        }
+        if !matches!(project.state, ProjectState::Cloning { .. }) {
+            self.add_flow_clone_settled(machine, project.id, Ok(project), cx);
+        }
+    }
+
     /// The machine Settings > Projects shows: the one Settings' machine
     /// picker chose, else the first in the book (Settings' own rule).
     pub(crate) fn projects_machine(&self) -> Option<String> {
@@ -165,12 +195,13 @@ pub(crate) fn render(
         .map(|known| &known.reach)
     {
         return column
-            .child(
-                shell
-                    .areas
-                    .sidebar
-                    .unreachable_on_page(&machine, why, shell.t, tokens, compact),
-            )
+            .child(shell.areas.sidebar.unreachable_on_page(
+                &machine,
+                why,
+                shell.words,
+                tokens,
+                compact,
+            ))
             .into_any_element();
     }
     let view = shell.areas.workspace.projects.get(&machine);
@@ -210,14 +241,30 @@ pub(crate) fn render(
             .into_any_element();
     }
     let mut action = div().flex().flex_row().items_center().gap(px(8.0));
+    if shell.offers_workspace_registry(&machine) {
+        let host = machine.clone();
+        let words = super::directory_entry::Words::for_shell(shell);
+        action = action.child(
+            button(
+                "open-workspace-directory-panel",
+                words.workspaces,
+                false,
+                tokens,
+            )
+            .debug_selector(|| "open-workspace-directory-panel".to_owned())
+            .on_click(cx.listener(move |shell, _, window, cx| {
+                shell.open_workspace_directory_panel(&host, window, cx);
+            })),
+        );
+    }
     if view.and_then(ProjectsView::list).is_some() {
         let target = machine.clone();
         action = action.child(
-            button("add-project", labels.add_project, false, tokens).on_click(cx.listener(
-                move |this, _event, window, cx| {
+            button("add-project", labels.add_project, false, tokens)
+                .debug_selector(|| "settings-add-project".to_owned())
+                .on_click(cx.listener(move |this, _event, window, cx| {
                     this.open_add_flow(Some(target.clone()), window, cx);
-                },
-            )),
+                })),
         );
     }
     let body = list_body(shell, &machine, view, tokens, compact, cx);

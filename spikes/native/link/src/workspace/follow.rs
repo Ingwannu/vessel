@@ -46,10 +46,19 @@ async fn follow(client: &NodeClient, reply: &Reply, project: ProjectInfo) {
             },
         )
         .await;
-        let Ok(now) = read else {
-            // The machine went away or refused: the list's next read shows
-            // the project as it is then.
-            return;
+        let now = match read {
+            Ok(now) => now,
+            Err(problem) => {
+                // A submitted clone may still own a pending form after its
+                // acknowledgement. Settle that form if its read stopped.
+                reply
+                    .send(Answer::CloneWatchFailed {
+                        project: project.id,
+                        problem,
+                    })
+                    .await;
+                return;
+            }
         };
         let cloning = matches!(now.state, ProjectState::Cloning { .. });
         let unchanged = now.revision == revision;

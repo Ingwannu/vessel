@@ -170,6 +170,7 @@ mod tests {
             id: id.parse().unwrap(),
             name: "p".parse().unwrap(),
             root: PathBuf::from(root),
+            directory_identity: None,
             git: true,
             default_branch: None,
             state: ProjectState::Ready,

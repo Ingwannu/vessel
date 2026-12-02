@@ -7,12 +7,32 @@
 use std::path::Path;
 
 use vessel_proto::ProjectId;
-use vessel_proto::workspace::{BranchName, CommitId, PushOutcome, RemoteName, SessionPlace};
+use vessel_proto::forge::{ForgeKind, RepoRef};
+use vessel_proto::workspace::{
+    BranchName, CommitId, PushOutcome, RemoteName, SessionPlace, WorkspaceRoot,
+};
 use vessel_workspace::{Checkout, RemoteAddress};
 
 use super::{WorkspaceError, Workspaces};
 
 impl Workspaces {
+    /// The explicit watch is bound to the authorized checkout's origin.
+    /// Never hand the user's URL to Git or expose a credential in the origin.
+    pub(crate) async fn change_watch_repo(
+        &self,
+        root: WorkspaceRoot,
+    ) -> Result<Option<RepoRef>, WorkspaceError> {
+        let resolved = self.resolve_git(root).await?;
+        let address = self.git()?.origin_address(resolved.root.path()).await?;
+        Ok(address
+            .and_then(|address| vessel_forge::remote::web(address.expose()))
+            .map(|origin| RepoRef {
+                host: origin.host,
+                path: origin.path,
+                kind: ForgeKind::Github,
+            }))
+    }
+
     /// The commit and branch `folder` has checked out.
     pub(crate) async fn checkout(&self, folder: &Path) -> Result<Checkout, WorkspaceError> {
         Ok(self.git()?.checkout(folder).await?)

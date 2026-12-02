@@ -11,13 +11,13 @@ use vessel_app_view::{
 use vessel_proto::{Call, NodeId, SessionId};
 
 fn binding(node: NodeId) -> Binding {
-    Binding {
-        host: Name::parse("renamed").unwrap(),
-        address: SessionAddress {
+    Binding::for_address(
+        Name::parse("renamed").unwrap(),
+        SessionAddress {
             node,
             session: SessionId::random(),
         },
-    }
+    )
 }
 #[tokio::test]
 async fn replaced_alias_refuses_all_passive_access_without_contacting_replacement() {

@@ -425,6 +425,17 @@ struct Slot {
 }
 
 impl Indexes {
+    /// Forget this root after a known path change. A background rebuild of
+    /// the old slot cannot refill the slot used by subsequent searches.
+    pub fn invalidate(&self, root: &Root) {
+        let removed = self
+            .slots
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(root.path());
+        drop(removed);
+    }
+
     /// `root`'s index: the one kept (rebuilt in the background when stale),
     /// or a new one.
     pub async fn get(self: &Arc<Self>, git: Option<&Git>, root: &Root) -> Arc<NameIndex> {

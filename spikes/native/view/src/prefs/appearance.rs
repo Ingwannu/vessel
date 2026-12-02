@@ -3,9 +3,9 @@
 
 use std::fmt;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
-use super::lenient;
+use super::{ContentPixels, Maybe, Panel, lenient};
 
 /// How the app looks.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -24,8 +24,17 @@ pub struct Appearance {
     #[serde(deserialize_with = "lenient")]
     pub content_width: ContentWidth,
     /// How a conversation shows tool calls.
-    #[serde(deserialize_with = "lenient")]
+    #[serde(default = "legacy_display", deserialize_with = "stored_display")]
     pub conversation: ConversationDisplay,
+    /// Open reasoning by default, including in the collapsed-tools display.
+    #[serde(
+        deserialize_with = "lenient",
+        skip_serializing_if = "core::ops::Not::not"
+    )]
+    pub auto_expand_reasoning: bool,
+    /// Whether wide conversations show the prompt navigation rail.
+    #[serde(deserialize_with = "lenient")]
+    pub chat_outline: Panel,
     /// Whether the app moves (Settings › Appearance › Animations).
     #[serde(deserialize_with = "lenient")]
     pub animations: Animations,
@@ -89,6 +98,22 @@ impl Theme {
         Self::Ghostty,
         Self::PureBlack,
     ];
+
+    /// The name shown in the theme picker, shared by Settings and setup.
+    #[must_use]
+    pub fn label(self, catalog: &'static crate::localization::Translator) -> &'static str {
+        let words = catalog.theme_names();
+        match self {
+            Self::System => catalog.meta().system(),
+            Self::Light => words.light(),
+            Self::Dark => words.dark(),
+            Self::Zinc => words.zinc(),
+            Self::Midnight => words.midnight(),
+            Self::Claude => words.claude(),
+            Self::Ghostty => words.ghostty(),
+            Self::PureBlack => words.pure_black(),
+        }
+    }
 
     /// Paseo's shortcut cycles the catalogue, independently of the
     /// System-first picker (`styles/theme.ts`, `getNextThemePreference`).
@@ -197,26 +222,39 @@ impl fmt::Display for OutOfRange {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ContentWidth {
-    /// 768 points.
+    /// Follow the native conversation's current default.
     #[default]
     Comfortable,
-    /// 1152 points.
+    /// 1200 points (the wide preset).
     Wide,
     /// The window's width.
     Full,
+    /// A validated native width in logical pixels.
+    Pixels(ContentPixels),
 }
 
 impl ContentWidth {
     /// Every width, narrowest first.
     pub const ALL: [Self; 3] = [Self::Comfortable, Self::Wide, Self::Full];
 
+    /// Choosing the already effective number preserves the original preference.
+    #[must_use]
+    pub fn commit(self, next: ContentPixels) -> Self {
+        if self.points() == Some(next.get()) {
+            self
+        } else {
+            Self::Pixels(next)
+        }
+    }
+
     /// Its width in points; `None` for the window's.
     #[must_use]
     pub const fn points(self) -> Option<u16> {
         match self {
-            Self::Comfortable => Some(768),
-            Self::Wide => Some(1152),
+            Self::Comfortable => Some(ContentPixels::DEFAULT.get()),
+            Self::Wide => Some(1200),
             Self::Full => None,
+            Self::Pixels(width) => Some(width.get()),
         }
     }
 }
@@ -226,13 +264,27 @@ impl ContentWidth {
 #[serde(rename_all = "snake_case")]
 pub enum ConversationDisplay {
     /// Every tool call open.
-    #[default]
     Full,
     /// Tool calls folded to a line.
     CollapseTools,
+    /// Completed turns show a work summary and their final answer.
+    #[default]
+    CollapseTurns,
 }
 
 impl ConversationDisplay {
-    /// Both, in the order Settings offers them.
-    pub const ALL: [Self; 2] = [Self::Full, Self::CollapseTools];
+    /// In the order Settings offers them.
+    pub const ALL: [Self; 3] = [Self::Full, Self::CollapseTools, Self::CollapseTurns];
+}
+
+const fn legacy_display() -> ConversationDisplay {
+    ConversationDisplay::Full
+}
+
+fn stored_display<'de, D: Deserializer<'de>>(decoder: D) -> Result<ConversationDisplay, D::Error> {
+    // A new profile begins with Collapse turns. An old or unrecognized
+    // saved choice keeps its original Full fallback.
+    Ok(Maybe::<ConversationDisplay>::deserialize(decoder)?
+        .known()
+        .unwrap_or_else(legacy_display))
 }

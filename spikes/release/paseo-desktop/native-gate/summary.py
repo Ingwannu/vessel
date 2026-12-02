@@ -1,0 +1,50 @@
+"""Publish only bounded, fixed-column results to the workflow summary."""
+
+import json
+import os
+from pathlib import Path
+import re
+import sys
+
+WITNESSES = {
+    "ordinary_authenticated_launch": "Installed app displays the authenticated fixture project",
+    "ordinary_project_click": "Native pointer input opens the fixture project's workspace",
+    "portable_authenticated_launch": "Windows portable executable also displays the fixture project",
+    "cold_uri": "OS URI opens the cold fixture agent",
+    "warm_uri": "OS URI reaches the existing foreground window",
+    "ordinary_reopen": "Relaunch returns to the existing window",
+}
+
+
+def main():
+    path = Path(sys.argv[1])
+    if not path.is_file():
+        report = {}
+    else:
+        with path.open("rb") as stream:
+            report = json.loads(stream.read(16_385))
+        if not isinstance(report, dict):
+            report = {}
+    stages = report.get("stages", {})
+    lines = ["## Installed Vessel GPUI", "", "| Witness | Status |", "| --- | --- |"]
+    for key, title in WITNESSES.items():
+        seen = stages.get(key)
+        result = "Passed" if isinstance(seen, dict) else "Unverified"
+        lines.append(f"| {title} | {result} |")
+    lines.append("| Credential-free fixture client was refused | "
+                 + ("Passed |" if report.get("unauthenticatedClientRejected") is True else "Unverified |"))
+    lines.append("| Package removal and fixture cleanup | "
+                 + ("Passed |" if report.get("removed") is True and report.get("daemonCleaned") is True
+                    else "Unverified |"))
+    lines.extend(["", "The ordinary suite leaves cold and warm URI navigation pending the URI-enabled source."])
+    for key, label in (("artifactCommit", "Desktop source"), ("daemonCommit", "Daemon source"),
+                       ("manifestSha256", "Package checksum manifest")):
+        value = report.get(key, "")
+        if isinstance(value, str) and re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}", value):
+            lines.append(f"- {label} `{value}`")
+    with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as out:
+        out.write("\n".join(lines) + "\n")
+
+
+if __name__ == "__main__":
+    main()

@@ -376,7 +376,7 @@ async fn an_agent_on_another_node_drives_only_what_it_started() {
 
 /// An agent's `vessel` tools served on a pipe, the test speaking MCP's
 /// JSON-RPC lines to them as a harness would.
-struct Tools {
+pub(crate) struct Tools {
     lines: tokio::io::Lines<BufReader<tokio::io::ReadHalf<DuplexStream>>>,
     write: tokio::io::WriteHalf<DuplexStream>,
     next: u64,
@@ -386,13 +386,19 @@ impl Tools {
     /// Serve the tools of `agent` (connected with its session's
     /// credential) and initialise them.
     async fn serve(agent: NodeClient) -> Self {
+        Self::serve_for(agent, None).await
+    }
+
+    /// Serve the same MCP connection with its local session identity.
+    pub(crate) async fn serve_for(agent: NodeClient, own: Option<SessionId>) -> Self {
         let (server, client) = tokio::io::duplex(64 * 1024);
         let (read, write) = tokio::io::split(server);
-        drop(tokio::spawn(::vessel_mcp::serve(
-            ::vessel_mcp::VesselTools::new(agent),
-            read,
-            write,
-        )));
+        let tools = ::vessel_mcp::VesselTools::new(agent);
+        let tools = match own {
+            Some(own) => tools.with_own_session(own),
+            None => tools,
+        };
+        drop(tokio::spawn(::vessel_mcp::serve(tools, read, write)));
         let (read, write) = tokio::io::split(client);
         let mut tools = Self {
             lines: BufReader::new(read).lines(),
@@ -439,7 +445,7 @@ impl Tools {
     }
 
     /// A tool's result as JSON, or the text of its failure.
-    async fn call(&mut self, tool: &str, arguments: Value) -> Result<Value, String> {
+    pub(crate) async fn call(&mut self, tool: &str, arguments: Value) -> Result<Value, String> {
         let response = self
             .request(
                 "tools/call",

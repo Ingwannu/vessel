@@ -140,7 +140,7 @@ impl Card {
         let page = summary.url.as_str().trim_end_matches('/');
         Some(match summary.repo.kind {
             ForgeKind::Github => format!("{page}{GITHUB_CHECKS}"),
-            ForgeKind::Unknown => page.to_owned(),
+            ForgeKind::Gitlab | ForgeKind::Unknown => page.to_owned(),
         })
     }
 

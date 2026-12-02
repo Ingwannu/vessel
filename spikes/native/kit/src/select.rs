@@ -31,6 +31,7 @@ use gpui::{Bounds, Div, ElementId, Pixels, SharedString, Stateful, div, point, p
 use crate::assets::Glyph;
 use crate::fonts::Type;
 use crate::picker::{ComboHeader, Side, anchor_probe, glyph};
+use crate::reading_direction::ReadingDirection;
 use crate::theme::Tokens;
 use crate::widgets::TypeExt as _;
 
@@ -46,6 +47,7 @@ pub type Anchor = Rc<Cell<Option<Bounds<Pixels>>>>;
 pub struct Label {
     value: SharedString,
     accessible: SharedString,
+    direction: ReadingDirection,
 }
 
 impl Label {
@@ -55,7 +57,15 @@ impl Label {
         Self {
             value: value.into(),
             accessible: accessible.into(),
+            direction: ReadingDirection::LeftToRight,
         }
+    }
+    /// Apply the UI direction to this localized select, keeping the value's
+    /// text and accessible name in their original logical order.
+    #[must_use]
+    pub const fn in_direction(mut self, direction: ReadingDirection) -> Self {
+        self.direction = direction;
+        self
     }
 }
 
@@ -80,7 +90,7 @@ pub fn trigger(
         .aria_expanded(open)
         .relative()
         .flex()
-        .flex_row()
+        .map(|trigger| label.direction.row(trigger))
         .items_center()
         .flex_shrink_0()
         .max_w_full()
@@ -104,6 +114,7 @@ pub fn trigger(
                 .overflow_hidden()
                 .whitespace_nowrap()
                 .text_ellipsis()
+                .map(|value| label.direction.align(value))
                 .child(label.value),
         )
         .child(glyph(Glyph::ChevronDown, 14.0, neutral.foreground_muted))
@@ -119,6 +130,19 @@ pub fn end_aligned(bounds: Bounds<Pixels>, width: f32) -> Bounds<Pixels> {
     Bounds {
         origin: point(px(left), bounds.origin.y),
         size: bounds.size,
+    }
+}
+
+/// Align the list to the logical end of its trigger.
+#[must_use]
+pub fn align_end(
+    bounds: Bounds<Pixels>,
+    width: f32,
+    direction: ReadingDirection,
+) -> Bounds<Pixels> {
+    match direction {
+        ReadingDirection::LeftToRight => end_aligned(bounds, width),
+        ReadingDirection::RightToLeft => bounds,
     }
 }
 

@@ -5,7 +5,7 @@
 
 import "./files.css";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { useFleet, useFleetState } from "../../context";
 import { prefer, prefs } from "../../data/prefs";
@@ -16,7 +16,8 @@ import { Button, Icon, IconButton, TextField, Tooltip } from "../../ui/kit";
 import type { NodeKey } from "../../wire/bridge";
 import type { RelPath, SessionId, WorkspaceRoot } from "../../wire/proto";
 import { FindResults, GrepResults } from "./file-search";
-import { FileTreeView } from "./file-tree-view";
+import { useExplorerLayout } from "./use-explorer-layout";
+import { FileTreeView, type StartRootEntry } from "./file-tree-view";
 
 /** The file open in the tab, and the line asked for. */
 export interface Opened {
@@ -25,12 +26,14 @@ export interface Opened {
 }
 
 export function FilesTab({
+  scope,
   node,
   root,
   folder,
   session,
   onOpen,
 }: {
+  scope: string;
   node: NodeKey;
   root: WorkspaceRoot;
   /** The root's folder on the node, when known (the Explorer's Copy
@@ -53,10 +56,10 @@ export function FilesTab({
   const [query, setQuery] = useState("");
   const [content, setContent] = useState(false);
   const [ignored, setIgnored] = useState(false);
-  // The tree's open folders, kept here so a file opened and closed comes
-  // back to the tree as it was; `round` reads them all again (Refresh).
-  const [folders, setFolders] = useState<ReadonlySet<RelPath>>(() => new Set());
+  const { folders, changeFolders, showHidden, toggleHidden } =
+    useExplorerLayout(scope);
   const [round, setRound] = useState(0);
+  const startRootEntry = useRef<StartRootEntry>(null);
   const searching = query.trim();
   return (
     <div className="files">
@@ -72,6 +75,32 @@ export function FilesTab({
             role="searchbox"
           />
         </span>
+        {searching === "" ? (
+          <>
+            <Tooltip label="New file">
+              <IconButton
+                label="New file"
+                icon="file"
+                size="xs"
+                variant="ghost"
+                onClick={() => {
+                  startRootEntry.current?.("new-file");
+                }}
+              />
+            </Tooltip>
+            <Tooltip label="New folder">
+              <IconButton
+                label="New folder"
+                icon="folder-plus"
+                size="xs"
+                variant="ghost"
+                onClick={() => {
+                  startRootEntry.current?.("new-folder");
+                }}
+              />
+            </Tooltip>
+          </>
+        ) : null}
         {sortable && searching === "" ? (
           // Paseo's sort trigger: the order's word and a chevron; a press
           // moves to the next order.
@@ -102,6 +131,16 @@ export function FilesTab({
             onClick={() => {
               setContent(!content);
             }}
+          />
+        </Tooltip>
+        <Tooltip label={showHidden ? "Hide hidden files" : "Show hidden files"}>
+          <IconButton
+            label="Show hidden files"
+            icon="dot"
+            size="xs"
+            variant="ghost"
+            aria-pressed={showHidden}
+            onClick={toggleHidden}
           />
         </Tooltip>
         <Tooltip label={ignored ? "Hide ignored files" : "Show ignored files"}>
@@ -137,8 +176,10 @@ export function FilesTab({
           session={session}
           ignored={ignored}
           sort={sort}
+          startRootEntry={startRootEntry}
+          showHidden={showHidden}
           open={folders}
-          onOpenChange={setFolders}
+          onOpenChange={changeFolders}
           onFile={(path) => {
             onOpen(path, null);
           }}

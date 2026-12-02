@@ -1,147 +1,137 @@
-//! A machine's own settings (`node.settings`, `node.set_settings`,
-//! protocol 12): for now how long an idle agent runs before it is parked,
-//! behind Settings › Agents' "Release idle agents".
-//!
-//! [Decision Log]
-//! - Purpose: the app reads and changes what `vessel node settings
-//!   --park-after` does, as Paseo's host card patches its daemon's config.
-//! - Choice: one request type for both (`Ask::change` absent reads),
-//!   answered with the settings in force either way, so the page always
-//!   shows what the node keeps. Failures cross as codes only (the Devices
-//!   page's rule: a node's own error text is not carried to the screen).
-//! - Cost: no retry; the page asks again when the person comes back.
+//! A selected machine's Agents and Terminals settings. Only Edit reads the private prompt.
+//! Connection admission and the UI ticket jointly fence every receipt.
 
-use vessel_app_view::devices::{MachineKey, Ticket};
+use vessel_app_view::connection::ConnectionContext;
+use vessel_app_view::devices::Ticket;
+use vessel_app_view::host_prompt::SavedPrompt;
 use vessel_app_view::idle_release::Problem;
+use vessel_app_view::restart_recovery::Write;
+use vessel_proto::mcp::Injection;
 use vessel_proto::parking::ParkAfter;
-use vessel_proto::settings::NodeSettings;
+use vessel_proto::restart::{RestartRecovery, SetRestartRecovery};
+use vessel_proto::settings::{AppendSystemPrompt, NodeSettings};
 
-/// A read, or a change, of one machine's settings.
+/// The exact admission and ticket that own an Agents settings request.
 #[derive(Debug, Clone)]
 pub struct Ask {
-    /// The machine, by its book name.
-    pub machine: MachineKey,
-    /// The page's identity for this request.
+    /// The chosen machine's original connection.
+    pub context: ConnectionContext,
+    /// The corresponding page or editor request.
     pub ticket: Ticket,
-    /// What to change; `None` reads.
-    pub change: Option<ParkAfter>,
+    /// Only the requested field is read or written.
+    pub request: Request,
 }
 
-/// Its answer: the settings in force, or why not.
+/// Confirmed or requested installation policy for terminal agent hooks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TerminalHooks {
+    /// Install Vessel's hooks in supported agent configuration.
+    Enabled,
+    /// Remove only Vessel's hooks.
+    Disabled,
+}
+
+impl TerminalHooks {
+    /// Whether the peer speaks the existing terminal attention contract.
+    #[must_use]
+    pub fn supported(protocol: vessel_proto::ProtocolVersion) -> bool {
+        vessel_proto::notifications::ATTENTION_NOTIFICATIONS_PROTOCOL
+            .is_some_and(|required| protocol >= required)
+    }
+}
+
+impl From<bool> for TerminalHooks {
+    fn from(value: bool) -> Self {
+        if value { Self::Enabled } else { Self::Disabled }
+    }
+}
+
+/// Independent operations in host settings.
+#[derive(Debug, Clone)]
+pub enum Request {
+    /// Read the ordinary settings, including available controls.
+    Read,
+    /// Change when idle agents are released.
+    SetIdle(ParkAfter),
+    /// Change tool injection on future launches.
+    SetTools(Injection),
+    /// Read the exact saved text through the Admin method.
+    ReadPrompt,
+    /// Patch the private prompt through the Admin settings writer.
+    SavePrompt(AppendSystemPrompt),
+    /// Explicitly negotiate and read the startup recovery policy.
+    ReadRecovery,
+    /// Change one startup recovery field.
+    SaveRecovery(SetRestartRecovery),
+    /// Read or change the terminal agent hook policy. Absent means read.
+    TerminalHooks(Option<TerminalHooks>),
+}
+
+/// A settings result carries only its operation's value and safe failure.
+#[derive(Debug, Clone)]
+pub enum Reply {
+    /// Ordinary settings read or idle-release write.
+    Settings(Result<NodeSettings, Problem>),
+    /// The switch position the tools writer confirmed.
+    Tools(Result<Injection, Problem>),
+    /// The private text for this editor.
+    Prompt(Result<SavedPrompt, Problem>),
+    /// The prompt writer committed the change.
+    Saved(Result<(), Problem>),
+    /// The startup recovery policy confirmed by the explicit read.
+    Recovery(Result<RestartRecovery, Problem>),
+    /// The result of a recovery write and, on failure, its read-back.
+    RecoverySaved(Write),
+    /// The terminal agent hooks policy in force.
+    TerminalHooks(Result<TerminalHooks, Problem>),
+}
+
+/// A correlated settings receipt, with weak validity for queued replies.
 #[derive(Debug, Clone)]
 pub struct Answer {
-    /// The machine asked.
-    pub machine: MachineKey,
-    /// The request's identity.
+    /// The original admission, never substituted by a later alias lookup.
+    pub context: ConnectionContext,
+    /// The page request that may consume this answer.
     pub ticket: Ticket,
-    /// The settings in force after the request.
-    pub result: Result<NodeSettings, Problem>,
+    guard: Option<crate::DeliveryGuard>,
+    reply: Reply,
 }
 
 impl Ask {
-    /// Its answer when it was not asked at all.
+    /// Settle a request that never reached the node.
     #[must_use]
-    pub fn refused(self, problem: Problem) -> Answer {
-        Answer {
-            machine: self.machine,
-            ticket: self.ticket,
-            result: Err(problem),
-        }
-    }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-impl crate::State {
-    /// Ask the machine on a task of its own; the answer comes back as an
-    /// event.
-    pub(crate) async fn node_settings(&self, ask: Ask) {
-        let Ok(client) = self.client(ask.machine.as_str()).cloned() else {
-            self.emit(crate::Event::NodeSettings(ask.refused(Problem::Offline)))
-                .await;
-            return;
-        };
-        let events = self.events.clone();
-        drop(tokio::spawn(async move {
-            let result = tokio::time::timeout(
-                std::time::Duration::from_secs(15),
-                call(&client, ask.change),
-            )
-            .await
-            .unwrap_or(Err(Problem::Refused(vessel_proto::ErrorCode::Unavailable)));
-            let answer = Answer {
-                machine: ask.machine,
-                ticket: ask.ticket,
-                result,
-            };
-            let _closed = events.send(crate::Event::NodeSettings(answer)).await;
-        }));
-    }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-async fn call(
-    client: &vessel_client::NodeClient,
-    change: Option<ParkAfter>,
-) -> Result<NodeSettings, Problem> {
-    use vessel_proto::settings::{GetNodeSettings, SetNodeSettings};
-    let answer = match change {
-        None => client.call(GetNodeSettings::default()).await,
-        Some(park_after) => {
-            client
-                .call(SetNodeSettings {
-                    park_after: Some(park_after),
-                    ..SetNodeSettings::default()
-                })
-                .await
-        }
-    };
-    answer.map_err(problem)
-}
-
-/// A call's failure as a code (never the node's text).
-#[cfg(not(target_arch = "wasm32"))]
-fn problem(error: vessel_client::CallError) -> Problem {
-    use vessel_proto::ErrorCode;
-    match error {
-        vessel_client::CallError::Disconnected => Problem::Offline,
-        vessel_client::CallError::Remote(error) => Problem::Refused(error.code),
-        vessel_client::CallError::NotInProtocol { .. }
-        | vessel_client::CallError::UnassignedProtocol { .. } => {
-            Problem::Refused(ErrorCode::Unsupported)
-        }
-        vessel_client::CallError::UnexpectedReply(_)
-        | vessel_client::CallError::RequestIdsExhausted => Problem::Refused(ErrorCode::Internal),
-    }
-}
-
-#[cfg(all(test, not(target_arch = "wasm32")))]
-mod tests {
-    use super::problem;
-    use vessel_app_view::idle_release::Problem;
-    use vessel_proto::ErrorCode;
-
-    #[test]
-    fn an_unassigned_call_is_unsupported() {
-        assert_eq!(
-            problem(vessel_client::CallError::UnassignedProtocol {
-                method: vessel_proto::Method::NodeInfo,
+    pub fn refused(&self, problem: Problem) -> Answer {
+        let reply = match self.request {
+            Request::Read | Request::SetIdle(_) => Reply::Settings(Err(problem)),
+            Request::SetTools(_) => Reply::Tools(Err(problem)),
+            Request::ReadPrompt => Reply::Prompt(Err(problem)),
+            Request::SavePrompt(_) => Reply::Saved(Err(problem)),
+            Request::TerminalHooks(_) => Reply::TerminalHooks(Err(problem)),
+            Request::ReadRecovery => Reply::Recovery(Err(problem)),
+            Request::SaveRecovery(_) => Reply::RecoverySaved(Write::Refused {
+                problem,
+                observed: None,
             }),
-            Problem::Refused(ErrorCode::Unsupported)
-        );
-    }
-    #[test]
-    fn a_refusal_crosses_as_its_code_only() {
-        let raw = "a node's own words that may not reach the screen";
-        let error = vessel_client::CallError::Remote(vessel_proto::WireError::new(
-            ErrorCode::Forbidden,
-            raw,
-        ));
-        let safe = problem(error);
-        assert_eq!(safe, Problem::Refused(ErrorCode::Forbidden));
-        assert!(!format!("{safe:?}").contains(raw));
-        assert_eq!(
-            problem(vessel_client::CallError::Disconnected),
-            Problem::Offline
-        );
+        };
+        Answer {
+            context: self.context.clone(),
+            ticket: self.ticket,
+            guard: None,
+            reply,
+        }
     }
 }
+
+impl Answer {
+    /// Consume the receipt only while its original lease is valid.
+    #[must_use]
+    pub fn into_reply(self) -> Option<Reply> {
+        if let Some(guard) = self.guard {
+            guard.validate(&self.context).ok()?;
+        }
+        Some(self.reply)
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+mod native;

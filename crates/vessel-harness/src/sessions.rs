@@ -37,6 +37,12 @@ use vessel_proto::{HarnessKind, HarnessRef, HarnessSessionId};
 
 use crate::harnesses::descriptor;
 
+mod history;
+
+pub use history::{
+    SavedMessage, SavedRole, codex_history_command, saved_messages, supports_saved_messages,
+};
+
 /// The files of one harness session, relative to its home. The first is
 /// the transcript; the rest are directories or files that belong to the
 /// same session and exist.

@@ -1,20 +1,17 @@
 //! Schedule admission and run identity. Workspace effects stay in its lifecycle
 //! module so other callers can use the same producer and archive claims.
 
-use vessel_proto::automation::{AfterRun, RunOutcome};
+use vessel_proto::automation::AfterRun;
 use vessel_proto::registry::{
     WorkspaceAutomation, WorkspaceIsolation, WorkspaceResource, WorkspaceVisibility,
 };
 use vessel_proto::workspace::SessionPlace;
-use vessel_proto::{
-    ContentBlock, Delivery, ErrorCode, Method, ProjectId, SessionId, SessionSpec, WireError,
-    WorkspaceId,
-};
+use vessel_proto::{ErrorCode, Method, ProjectId, SessionId, SessionSpec, WireError, WorkspaceId};
 use vessel_store::{RunBindingStage, ScheduleRunBinding, WorkspaceProvision};
 
 use super::scheduled::failed;
 use super::{NodeService, wire};
-use crate::automation::schedules::{Job, Made};
+use crate::automation::schedules::{Job, Made, RunTurn};
 use crate::principal::Principal;
 use crate::profiles::launch::creator;
 use crate::workspace::Provisioned;
@@ -74,7 +71,7 @@ impl NodeService {
             .start_isolated(job, principal, spec, after, isolation, notice)
             .await
         {
-            Ok(session) => Made::outcome(RunOutcome::Started { session }),
+            Ok((session, turn)) => Made::started(session, turn),
             Err((error, binding)) => {
                 if let Some(binding) = binding
                     && let Err(settle) = self.cleanup_isolation(binding).await
@@ -94,7 +91,7 @@ impl NodeService {
         after: AfterRun,
         isolation: WorkspaceIsolation,
         notice: String,
-    ) -> Result<SessionId, (WireError, Option<ScheduleRunBinding>)> {
+    ) -> Result<(SessionId, Option<RunTurn>), (WireError, Option<ScheduleRunBinding>)> {
         let prepared = self
             .prepare_isolated(principal, &spec, isolation)
             .await
@@ -121,23 +118,15 @@ impl NodeService {
                 .map_err(|error| error.wire())?;
             self.launch_isolated(principal, spec, &workplace, binding.session, notice)
                 .await?;
-            let _accepted = self
-                .sessions
-                .prompt(
-                    binding.session,
-                    vec![ContentBlock::Text {
-                        text: job.definition.prompt.as_str().to_owned(),
-                    }],
-                    Delivery::Queue,
-                    creator(principal),
-                )
+            let turn = self
+                .prompt_scheduled_session(binding.session, job, creator(principal))
                 .await
                 .map_err(|error| wire(&error))?;
             store
                 .advance_schedule_run_binding(binding, RunBindingStage::Started)
                 .await
                 .map_err(|error| WireError::new(error.code(), error.to_string()))?;
-            Ok(binding.session)
+            Ok((binding.session, turn))
         }
         .await;
         started.map_err(|error| (error, Some(binding)))

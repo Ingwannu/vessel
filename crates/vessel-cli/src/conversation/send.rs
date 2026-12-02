@@ -20,7 +20,8 @@ use std::ffi::OsStr;
 use std::path::Path;
 
 use bytes::Bytes;
-use vessel_client::NodeClient;
+use vessel_client::{CallError, NodeClient};
+use vessel_proto::automation::PromptText;
 use vessel_proto::conversation::Upload;
 use vessel_proto::{
     AttachmentRef, ContentBlock, Delivery, SessionId, SessionInput, SessionMode, TerminalBytes,
@@ -53,10 +54,7 @@ pub(crate) async fn send(target: &Target, args: Send) -> Result<(), CliError> {
             Ok(client.send(info.id, input).await?)
         }
         SessionMode::Structured { .. } if !protocol_10 => {
-            let content = vec![ContentBlock::Text { text: args.text }];
-            Ok(client
-                .send(info.id, SessionInput::Prompt { content })
-                .await?)
+            Ok(text_prompt(&client, info.id, args.text).await?)
         }
         SessionMode::Structured { .. } => {
             let mut content = Vec::with_capacity(args.attach.len().saturating_add(1));
@@ -74,6 +72,26 @@ pub(crate) async fn send(target: &Target, args: Send) -> Result<(), CliError> {
             Ok(io::out(line.as_bytes()).await?)
         }
     }
+}
+
+/// Use the plain-send contract once after creation, retaining the known session on failure.
+pub(crate) async fn initial_prompt(
+    client: &NodeClient,
+    session: SessionId,
+    prompt: PromptText,
+) -> Result<(), CliError> {
+    text_prompt(client, session, prompt.as_str().to_owned())
+        .await
+        .map_err(|source| CliError::InitialPrompt { session, source })
+}
+
+async fn text_prompt(
+    client: &NodeClient,
+    session: SessionId,
+    text: String,
+) -> Result<(), CallError> {
+    let content = vec![ContentBlock::Text { text }];
+    client.send(session, SessionInput::Prompt { content }).await
 }
 
 /// Upload the file at `path` as an attachment of `session`, a piece at a

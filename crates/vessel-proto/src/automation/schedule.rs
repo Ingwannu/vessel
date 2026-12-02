@@ -376,7 +376,7 @@ pub struct UpdateSchedule {
 pub const HEARTBEAT_CADENCE_PROTOCOL: Option<ProtocolVersion> = Some(ProtocolVersion::new(48));
 
 /// Per-run workspace isolation. Integration assigns the protocol when consumers land.
-pub const SCHEDULE_ISOLATION_PROTOCOL: Option<ProtocolVersion> = None;
+pub const SCHEDULE_ISOLATION_PROTOCOL: Option<ProtocolVersion> = Some(ProtocolVersion::new(50));
 
 /// Whether all hops on a schedule route can carry the isolation policy.
 #[must_use]
@@ -445,6 +445,11 @@ pub struct DeleteSchedule {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn schedule_isolation_keeps_its_assigned_protocol() {
+        assert_eq!(SCHEDULE_ISOLATION_PROTOCOL, Some(ProtocolVersion::new(50)));
+    }
 
     #[test]
     fn heartbeat_cadence_keeps_its_assigned_protocol() {

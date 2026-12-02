@@ -118,7 +118,10 @@ fn puts_every_section_under_exactly_one_heading_in_the_lists_order() {
 
 #[test]
 fn names_every_section_of_a_group_each_differently() {
-    for lang in [Lang::En, Lang::Ko] {
+    use crate::localization::{LANGUAGES, Translator};
+
+    for locale in LANGUAGES.iter().copied() {
+        let words = Translator::get(locale).unwrap();
         for group in Group::ALL {
             let sections: Vec<Section> = Section::ALL
                 .into_iter()
@@ -126,35 +129,20 @@ fn names_every_section_of_a_group_each_differently() {
                 .collect();
             let labels: BTreeSet<&str> = sections
                 .iter()
-                .map(|section| lang.settings().section(*section, catalog(lang)))
+                .map(|section| section.title(words))
                 .collect();
-            assert_eq!(labels.len(), sections.len(), "{lang:?} {group:?}");
+            assert_eq!(labels.len(), sections.len(), "{locale:?} {group:?}");
         }
         let groups: BTreeSet<&str> = Group::ALL
             .into_iter()
-            .map(|group| lang.settings().group(group))
+            .map(|group| group.heading(words))
             .collect();
         assert_eq!(groups.len(), Group::ALL.len());
     }
     assert!(Section::ALL.contains(&Section::DEFAULT));
-    assert_eq!(
-        Lang::En
-            .settings()
-            .section(Section::DEFAULT, catalog(Lang::En)),
-        "General"
-    );
-    assert_eq!(
-        Lang::En
-            .settings()
-            .section(Section::Devices, catalog(Lang::En)),
-        "Pair device"
-    );
-    assert_eq!(
-        Lang::Ko
-            .settings()
-            .section(Section::Overview, catalog(Lang::Ko)),
-        "개요"
-    );
+    assert_eq!(Section::DEFAULT.title(catalog(Lang::En)), "General");
+    assert_eq!(Section::Devices.title(catalog(Lang::En)), "Pair device");
+    assert_eq!(Section::Overview.title(catalog(Lang::Ko)), "개요");
 }
 
 #[test]

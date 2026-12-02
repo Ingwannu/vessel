@@ -9,18 +9,24 @@
 
 import "./prompt-files.css";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useFleet } from "../../context";
 import { sizeLabel } from "../../data/attach";
-import { type KeptImage, keptImage, loadImage } from "../../data/images";
-import { dataAddress } from "../../data/thumbnail";
-import { Dialog, Icon } from "../../ui/kit";
+import {
+  type KeptImage,
+  keptImage,
+  loadImage,
+  readImage,
+} from "../../data/images";
+import { Icon } from "../../ui/kit";
 import type { AttachmentRef } from "../../wire/proto";
+import { AttachmentImageDialog } from "../compose/attachment-image-dialog";
 import { whenNear } from "./near-view";
-import { useTimelineSource } from "./timeline-source";
+import { type TimelineSource, useTimelineSource } from "./timeline-source";
 
 export function PromptFiles({ files }: { files: readonly AttachmentRef[] }) {
+  const source = useTimelineSource();
   if (files.length === 0) {
     return null;
   }
@@ -29,7 +35,15 @@ export function PromptFiles({ files }: { files: readonly AttachmentRef[] }) {
       {files.map((file) => (
         <li key={file.id}>
           {file.kind === "image" ? (
-            <ImageTile file={file} />
+            <ImageTile
+              key={
+                source === null
+                  ? file.id
+                  : `${source.node}\u0000${source.session}\u0000${file.id}\u0000${file.mime}`
+              }
+              file={file}
+              source={source}
+            />
           ) : (
             <FileTile file={file} />
           )}
@@ -57,7 +71,7 @@ function FileTile({ file }: { file: AttachmentRef }) {
 
 type Shown =
   | { kind: "waiting" }
-  | { kind: "shown"; image: KeptImage; thumb: string }
+  | { kind: "shown"; thumb: string }
   | { kind: "unreadable" };
 
 function shownOf(image: KeptImage | null): Shown {
@@ -66,12 +80,20 @@ function shownOf(image: KeptImage | null): Shown {
   }
   return image.thumb === null
     ? { kind: "unreadable" }
-    : { kind: "shown", image, thumb: image.thumb };
+    : { kind: "shown", thumb: image.thumb };
 }
 
-function ImageTile({ file }: { file: AttachmentRef }) {
+function ImageTile({
+  file,
+  source,
+}: {
+  file: AttachmentRef;
+  source: TimelineSource | null;
+}) {
   const fleet = useFleet();
-  const source = useTimelineSource();
+  const { id, mime, name } = file;
+  const node = source?.node;
+  const session = source?.session;
   const tile = useRef<HTMLButtonElement>(null);
   const [shown, setShown] = useState<Shown>(() => {
     const image =
@@ -80,6 +102,13 @@ function ImageTile({ file }: { file: AttachmentRef }) {
   });
   const [open, setOpen] = useState(false);
   const waiting = shown.kind === "waiting";
+  const read = useCallback(
+    () =>
+      node === undefined || session === undefined
+        ? Promise.resolve(null)
+        : readImage(fleet, node, session, id, mime),
+    [fleet, node, session, id, mime],
+  );
   useEffect(() => {
     const element = tile.current;
     if (!waiting || source === null || element === null) {
@@ -110,10 +139,11 @@ function ImageTile({ file }: { file: AttachmentRef }) {
         ref={tile}
         type="button"
         className="image-tile"
-        aria-label={`Open ${file.name}`}
-        disabled={shown.kind !== "shown"}
+        aria-label={`Open ${name}`}
+        disabled={source === null}
         onClick={() => {
           setOpen(true);
+          if (shown.kind === "unreadable") setShown({ kind: "waiting" });
         }}
       >
         {shown.kind === "shown" ? (
@@ -124,48 +154,15 @@ function ImageTile({ file }: { file: AttachmentRef }) {
           </span>
         )}
       </button>
-      {open && shown.kind === "shown" ? (
-        <FullImage
-          name={file.name}
-          image={shown.image}
+      {open ? (
+        <AttachmentImageDialog
+          name={name}
+          read={read}
           onClose={() => {
             setOpen(false);
           }}
         />
       ) : null}
     </>
-  );
-}
-
-/** The image at full size, read from its bytes when opened. */
-function FullImage({
-  name,
-  image,
-  onClose,
-}: {
-  name: string;
-  image: KeptImage;
-  onClose: () => void;
-}) {
-  const [address, setAddress] = useState<string | null>(null);
-  useEffect(() => {
-    let current = true;
-    void dataAddress(image.blob).then((read) => {
-      if (current) {
-        setAddress(read);
-      }
-    });
-    return () => {
-      current = false;
-    };
-  }, [image]);
-  return (
-    <Dialog title={name} size="lg" onClose={onClose}>
-      {address === null ? (
-        <span className="image-full-note">Reading the image</span>
-      ) : (
-        <img className="image-full" src={address} alt={name} />
-      )}
-    </Dialog>
   );
 }

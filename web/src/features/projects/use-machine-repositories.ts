@@ -15,7 +15,7 @@ import {
   type RepositoryAnswer,
   repositoryAnswer,
 } from "../../data/workspace/add-project/repositories";
-import type { NodeKey } from "../../wire/bridge";
+import type { NodeKey, NodeStatus } from "../../wire/bridge";
 
 export function useMachineRepositories(
   fleet: Fleet,
@@ -23,6 +23,7 @@ export function useMachineRepositories(
   query: string,
   /** The GitHub search page is shown and its machine searches. */
   searches: boolean,
+  status: NodeStatus | undefined,
 ): MachineRepositories {
   const [debounced, setDebounced] = useState(query);
   useEffect(() => {
@@ -33,18 +34,28 @@ export function useMachineRepositories(
       clearTimeout(timer);
     };
   }, [query]);
-  const asks = searches && node !== null;
-  const [answer, setAnswer] = useState<RepositoryAnswer | null>(null);
+  const asks = searches && node !== null && status?.state === "connected";
+  const [answer, setAnswer] = useState<{
+    status: NodeStatus;
+    value: RepositoryAnswer;
+  } | null>(null);
   useEffect(() => {
-    if (!asks) return;
-    const asked: NodeKey = node;
+    if (!asks || debounced !== query) return;
+    const asked = node;
     let current = true;
-    void askRepositories(fleet, asked, debounced).then((outcome) => {
-      if (current) setAnswer(repositoryAnswer(asked, debounced, outcome));
+    void askRepositories(fleet, asked, query).then((outcome) => {
+      if (current && fleet.store.get().statuses[asked] === status) {
+        setAnswer({ status, value: repositoryAnswer(asked, query, outcome) });
+      }
     });
     return () => {
       current = false;
     };
-  }, [fleet, node, debounced, asks]);
-  return machineRepositories(answer, node, query, asks);
+  }, [fleet, node, status, debounced, query, asks]);
+  return machineRepositories(
+    answer?.status === status ? (answer?.value ?? null) : null,
+    node,
+    query,
+    asks,
+  );
 }

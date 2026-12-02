@@ -85,6 +85,7 @@ mod side_context;
 mod store;
 pub use store::{DiagnosticReadAdmission, DiagnosticSnapshotError};
 mod subagents;
+mod timeline_admission;
 mod token;
 mod usage;
 mod usage_lookup;
@@ -99,7 +100,10 @@ pub use agents_file::AgentsFileError;
 pub use attachments::files::{AttachmentFileError, FileIdentity, ReadBack};
 pub use attachments::{AttachmentUsage, KeptAttachment};
 pub use automation::binding::{RunBindingStage, ScheduleRunBinding};
-pub use automation::{DELIVERIES_KEPT, RUNS_KEPT, StoredAutomation};
+pub use automation::{
+    CapturedRunReply, DELIVERIES_KEPT, OwnedRunOutput, RUNS_KEPT, RetainedRun, RunReplySpan,
+    StoredAutomation,
+};
 pub use config::{ByteCount, Retention, StoreConfig};
 pub use data_dir::{DataDir, ProfilesFile, SERVICE_LOG_FILE, Space};
 pub use devices::{CredentialHash, DeviceWindow, StoredDevice};
@@ -113,6 +117,7 @@ pub use restart::{Eligibility as RestartEligibility, RestartCandidate};
 pub use settings_file::{SetAside, SettingsDecodeFailure, SettingsFileError};
 pub use side_context::{LatestPlan, SideContext};
 pub use store::{Opened, Store};
+pub use timeline_admission::{ReceiptAdmission, ReceiptBindingToken, ReceiptToken};
 pub use token::{InvalidToken, NodeToken};
 pub use workspace::{ApprovalChange, MAX_APPROVED_SETS, StoredWorkspace};
 pub use workspace_labels::{LabelRow, WorkspaceLabelCommit};

@@ -39,6 +39,15 @@ describe("a session's context pills (TRACKER 833)", () => {
     expect(tray.pills.get()).toEqual([]);
   });
 
+  it("keeps a replacement of a submitted context pill", () => {
+    const tray = new ContextTray();
+    tray.add([pill("file", "same", "older")]);
+    const carried = tray.pills.get();
+    tray.add([pill("file", "same", "newer")]);
+    tray.sent(carried);
+    expect(tray.pills.get().map((item) => item.text)).toEqual(["newer"]);
+  });
+
   it("keeps one tray per session", () => {
     expect(contextOf("s1")).toBe(contextOf("s1"));
     expect(contextOf("s1")).not.toBe(contextOf("s2"));

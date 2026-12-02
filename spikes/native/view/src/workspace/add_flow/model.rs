@@ -174,6 +174,8 @@ pub struct Page {
     pub field: String,
     /// The active row.
     pub active: usize,
+    /// Explicit selection, retained by identity when search results change.
+    pub selected: Option<String>,
     /// The last call's failure, in the node's words.
     pub error: Option<String>,
     /// A call of this page is running.
@@ -186,6 +188,7 @@ impl Page {
             kind,
             field: String::new(),
             active: 0,
+            selected: None,
             error: None,
             submitting: false,
         }
@@ -372,6 +375,7 @@ impl Flow {
         }
         self.shown.field = value.into();
         self.shown.active = 0;
+        self.shown.selected = None;
         self.shown.error = None;
         self.keep_location_draft();
         if let PageKind::NewDirectoryName { machine, parent } = &self.shown.kind {
@@ -384,6 +388,26 @@ impl Flow {
     pub fn set_active(&mut self, active: usize) {
         self.shown.active = active;
         self.keep_location_draft();
+    }
+
+    /// Lose a selection when the physical admission changes.
+    pub fn clear_selection(&mut self) {
+        self.shown.active = 0;
+        self.shown.selected = None;
+    }
+
+    /// Change the destination of the current New folder form.
+    pub fn set_directory_parent(&mut self, path: String) {
+        if let PageKind::NewDirectoryName { parent, .. } = &mut self.shown.kind {
+            *parent = path;
+            self.shown.error = None;
+        }
+    }
+
+    /// Select a visible search result by stable row identity.
+    pub fn select_row(&mut self, active: usize, id: String) {
+        self.set_active(active);
+        self.shown.selected = Some(id);
     }
 
     /// A call of the page `id` started, when it is still the page shown.

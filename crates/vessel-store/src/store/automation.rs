@@ -12,7 +12,7 @@ use super::Store;
 use crate::automation::{self, AutomationWrite, StoredAutomation};
 use crate::error::StoreError;
 use crate::writer::Write;
-use crate::{RunBindingStage, ScheduleRunBinding};
+use crate::{CapturedRunReply, RetainedRun, RunBindingStage, RunReplySpan, ScheduleRunBinding};
 
 impl Store {
     /// Pin the run's exact future workspace and actor before either can be created.
@@ -134,6 +134,61 @@ impl Store {
             schedule,
             run: Box::new(run),
         }])
+        .await
+    }
+
+    /// Record a followed run and its private reply provenance in one write.
+    /// The caller provides the updated schedule summary only for its latest run.
+    /// A reply for a trimmed run cannot create a new history row.
+    ///
+    /// # Errors
+    /// The write failed.
+    pub async fn put_run_reply(
+        &self,
+        schedule: ScheduleId,
+        run: ScheduleRun,
+        latest: Option<ScheduleInfo>,
+        reply: CapturedRunReply,
+    ) -> Result<(), StoreError> {
+        let mut writes = Vec::with_capacity(2);
+        if let Some(latest) = latest {
+            writes.push(AutomationWrite::Schedule(Box::new(latest)));
+        }
+        writes.push(AutomationWrite::RunReply {
+            schedule,
+            run: Box::new(run),
+            reply,
+        });
+        self.automation_write(writes).await
+    }
+
+    /// Read retained runs and their private output in the same snapshot.
+    ///
+    /// # Errors
+    /// The read failed.
+    pub async fn runs_with_output(
+        &self,
+        schedule: ScheduleId,
+    ) -> Result<Vec<RetainedRun>, StoreError> {
+        self.read(move |reader| {
+            reader.with(|connection| automation::runs_with_output(connection, schedule))
+        })
+        .await
+    }
+
+    /// Read a run's private reply provenance. The service authorizes any
+    /// access to the original session contents separately.
+    ///
+    /// # Errors
+    /// The read failed.
+    pub async fn run_reply_span(
+        &self,
+        schedule: ScheduleId,
+        number: RunNumber,
+    ) -> Result<Option<RunReplySpan>, StoreError> {
+        self.read(move |reader| {
+            reader.with(|connection| automation::run_reply_span(connection, schedule, number))
+        })
         .await
     }
 

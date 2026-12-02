@@ -5,17 +5,20 @@ use super::{Connection, NodeService};
 use crate::{
     principal::Principal,
     waits::Waiter,
-    workspace::{MAX_WAIT_SECS, should_wait},
+    workspace::{DirectoryOpen, MAX_WAIT_SECS, WorkspaceError, should_wait},
 };
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use vessel_proto::registry::{
-    DiffStat, DiffStatRevision, GetRegistry, GetWorkspace, ListWorkspaces, PinWorkspace,
-    RegistrySnapshot, RenameWorkspace, ServedWorkspace, WorkspaceDescriptor, WorkspaceLifecycle,
-    WorkspaceList, WorkspaceVisibility, WorkspaceVisibilityFilter, serves_diff_stat,
+    DiffStat, DiffStatRevision, GetRegistry, GetWorkspace, ListWorkspaces, OpenProjectWorkspace,
+    PinWorkspace, RegistrySnapshot, RenameWorkspace, RestoreWorkspace, ServedWorkspace,
+    WorkspaceDescriptor, WorkspaceLifecycle, WorkspaceList, WorkspaceVisibility,
+    WorkspaceVisibilityFilter, serves_diff_stat,
 };
-use vessel_proto::{ErrorCode, WireError, WorkspaceId};
+use vessel_proto::{Ack, ErrorCode, WireError, WorkspaceId};
 use vessel_store::{RegistryRecord, StoreError};
+
+mod start;
 
 fn wire(error: &StoreError) -> WireError {
     WireError::new(error.code(), error.to_string())
@@ -185,6 +188,121 @@ impl NodeService {
         })
     }
 
+    pub(crate) async fn open_project_workspace(
+        &self,
+        connection: &Connection,
+        request: OpenProjectWorkspace,
+    ) -> Result<WorkspaceDescriptor, WireError> {
+        if request.node != self.links.node() {
+            return Err(WireError::new(
+                ErrorCode::Conflict,
+                "open project target is on a different node",
+            ));
+        }
+        let found = self
+            .workspaces
+            .open_project_workspace(request.path)
+            .await
+            .map_err(|error| {
+                if let WorkspaceError::Store(error) = error {
+                    wire(&error)
+                } else {
+                    error.wire()
+                }
+            })?;
+        let descriptor = match found {
+            DirectoryOpen::Active(descriptor) => descriptor,
+            DirectoryOpen::Retained(archived) => {
+                self.reopen_retained_directory(connection, request.node, archived)
+                    .await?
+            }
+        };
+        let _observed = self
+            .diff_stats
+            .note(&[(descriptor.path.clone(), descriptor.root())])
+            .await;
+        Ok(descriptor)
+    }
+
+    async fn reopen_retained_directory(
+        &self,
+        connection: &Connection,
+        node: vessel_proto::NodeId,
+        archived: WorkspaceDescriptor,
+    ) -> Result<WorkspaceDescriptor, WireError> {
+        let restored = self
+            .restore_ordinary_workspace(
+                connection,
+                RestoreWorkspace {
+                    node,
+                    workspace: archived.id,
+                    expected: archived.revision,
+                },
+            )
+            .await;
+        let current = self.registry_record(archived.id).await?.descriptor;
+        // Two opens can observe the same archive. A matching completed
+        // CAS is the same open, even if the second restore observed Active.
+        let same_open = current.project == archived.project
+            && current.path == archived.path
+            && current.backing == archived.backing
+            && current.visibility == archived.visibility
+            && current.lifecycle == WorkspaceLifecycle::Active
+            && Some(current.revision) == archived.revision.next();
+        match (restored, same_open) {
+            (_, true) => Ok(current),
+            (Err(error), false) => Err(error),
+            (Ok(_), false) => Err(WireError::new(
+                ErrorCode::Conflict,
+                "workspace changed; retry open",
+            )),
+        }
+    }
+
+    pub(crate) async fn restore_ordinary_workspace(
+        &self,
+        _: &Connection,
+        request: RestoreWorkspace,
+    ) -> Result<Ack, WireError> {
+        if request.node != self.links.node() {
+            return Err(WireError::new(
+                ErrorCode::Conflict,
+                "restore target is on a different node",
+            ));
+        }
+        let archived = self.registry_record(request.workspace).await?.descriptor;
+        // Only a revision we observed in Archived may enter the retained CAS.
+        // Its one-step retry rule is intended for already admitted transitions.
+        if archived.revision != request.expected
+            || !matches!(archived.lifecycle, WorkspaceLifecycle::Archived { .. })
+        {
+            return Err(WireError::new(
+                ErrorCode::Conflict,
+                "workspace is no longer archived at the supplied revision; inspect it again",
+            ));
+        }
+        self.workspaces
+            .restore_retained_workspace(request.workspace, request.expected, self)
+            .await
+            .map_err(|error| {
+                if let WorkspaceError::Store(StoreError::RegistryConflict) = &error {
+                    return WireError::new(
+                        ErrorCode::Conflict,
+                        "workspace state or checkout ownership prevents restoring it",
+                    );
+                }
+                if let WorkspaceError::Store(
+                    store
+                    @ (StoreError::RegistryMissing(_) | StoreError::RegistryRevisionExhausted),
+                ) = &error
+                {
+                    return wire(store);
+                }
+                error.wire()
+            })?;
+        Ok(Ack)
+    }
+
     pub(crate) async fn rename_workspace(
         &self,
         _: &Connection,
@@ -318,6 +436,12 @@ fn missing_stat() -> WireError {
         "the workspace diff stat was not attached",
     )
 }
+
+#[cfg(test)]
+mod open_tests;
+
+#[cfg(test)]
+pub(super) mod restore_tests;
 
 #[cfg(test)]
 mod tests {

@@ -7,13 +7,14 @@ use vessel_app_kit::chat_markdown::{Options, actions::Actions, chat_markdown_wit
 use vessel_app_kit::segmented::{SegmentSize, segment, segmented};
 use vessel_app_kit::theme::{radius, spacing};
 use vessel_app_kit::ui::{
-    AnyElement, Context, FluentBuilder as _, InteractiveElement as _, IntoElement as _,
+    AnyElement, App, Context, FluentBuilder as _, InteractiveElement as _, IntoElement as _,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, px, relative,
 };
-use vessel_app_kit::{Tokens, Type, TypeExt as _};
+use vessel_app_kit::{Tokens, Type, TypeExt as _, plain_text, version_of};
 use vessel_app_view::workspace::front_matter::FrontMatterRow;
 use vessel_app_view::workspace::markdown_paths::{self, Target};
 use vessel_app_view::workspace::viewers::Side;
+use vessel_proto::workspace::RelPath;
 
 use super::frame::note;
 use super::panels::PreviewKey;
@@ -42,6 +43,7 @@ pub(super) fn side_control(
     let chosen = viewer.look.side;
     let one = |id: &'static str, side: Side, label: &'static str, cx: &mut Context<'_, Shell>| {
         segment(id, label, chosen == side, true, SegmentSize::Small, tokens)
+            .debug_selector(move || id.to_owned())
             .role(gpui::Role::RadioButton)
             .aria_label(label)
             .on_click(cx.listener(move |shell, _event, _window, cx| shell.code_side(side, cx)))
@@ -118,20 +120,26 @@ pub(super) fn markdown(
         cx,
     );
     cx.defer_in(window, Shell::preview_pictures);
+    let metadata = front_matter(&document.front_matter, &viewer.path, tokens, window, cx);
+    let width = shell.prefs.settings.appearance.content_width.points();
     div()
         .id("code-markdown-scroll")
+        .debug_selector(|| "code-markdown-scroll".to_owned())
         .size_full()
         .overflow_y_scroll()
+        .track_scroll(&viewer.look.preview_scroll)
         .child(
             div()
-                .max_w(px(MARKDOWN_COLUMN))
+                .debug_selector(|| "code-markdown-column".to_owned())
+                .w_full()
+                .when_some(width, |column, width| column.max_w(px(f32::from(width))))
                 .mx_auto()
                 .px(px(spacing::S6))
                 .py(px(spacing::S4))
                 // The document's ink: the kit's Markdown draws in the
                 // colour it is given (the conversation's bubbles set theirs).
                 .text_color(tokens.neutral.foreground)
-                .children(front_matter(&document.front_matter, tokens))
+                .children(metadata)
                 .child(body),
         )
         .into_any_element()
@@ -142,11 +150,20 @@ pub(super) fn markdown(
 /// width, at most 180, on the second surface, the key mono in the muted
 /// ink) and a value cell, both 12 across and 8 down, 14/20 text alike; a
 /// hairline between rows.
-fn front_matter(rows: &[FrontMatterRow], tokens: &Tokens) -> Option<AnyElement> {
+fn front_matter(
+    rows: &[FrontMatterRow],
+    path: &RelPath,
+    tokens: &Tokens,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<AnyElement> {
     if rows.is_empty() {
         return None;
     }
     let neutral = tokens.neutral;
+    // Cell content also participates in keyed state, so an updated YAML
+    // value replaces the old selection text even when the body is unchanged.
+    let source = version_of(path);
     let table = div()
         .flex()
         .flex_col()
@@ -165,6 +182,7 @@ fn front_matter(rows: &[FrontMatterRow], tokens: &Tokens) -> Option<AnyElement> 
                 })
                 .child(
                     div()
+                        .debug_selector(move || format!("code-front-matter-key-{index}"))
                         // A fixed share, as Paseo's basis: every key
                         // column the same width, a long key wrapping.
                         .w(relative(KEY_SHARE))
@@ -176,10 +194,17 @@ fn front_matter(rows: &[FrontMatterRow], tokens: &Tokens) -> Option<AnyElement> 
                         .bg(neutral.surface2)
                         .type_(Type::MonoBody)
                         .text_color(neutral.foreground_muted)
-                        .child(row.key.clone()),
+                        .child(plain_text(
+                            ("code-front-matter-key", index),
+                            &row.key,
+                            source,
+                            window,
+                            cx,
+                        )),
                 )
                 .child(
                     div()
+                        .debug_selector(move || format!("code-front-matter-value-{index}"))
                         .flex_1()
                         .min_w(px(spacing::S0))
                         .px(px(spacing::S3))
@@ -187,7 +212,13 @@ fn front_matter(rows: &[FrontMatterRow], tokens: &Tokens) -> Option<AnyElement> 
                         .type_(Type::Label)
                         .font_weight(gpui::FontWeight::NORMAL)
                         .text_color(neutral.foreground)
-                        .child(row.value.clone()),
+                        .child(plain_text(
+                            ("code-front-matter-value", index),
+                            &row.value,
+                            source,
+                            window,
+                            cx,
+                        )),
                 )
         }));
     Some(table.into_any_element())
@@ -198,5 +229,6 @@ const KEY_SHARE: f32 = 0.3;
 /// The key cell's widest (Paseo's `maxWidth: 180`).
 const KEY_MAX: f32 = 180.0;
 
-/// The reading column's width (the page's 78ch at its 14px body).
-const MARKDOWN_COLUMN: f32 = 760.0;
+#[cfg(test)]
+#[cfg(not(target_arch = "wasm32"))]
+mod front_matter_tests;

@@ -3,11 +3,16 @@
 //! session, the session in front left alone, and the title's count.
 
 use gpui::{Entity, SystemNotificationResponse, TestAppContext, VisualTestContext};
+use tokio::sync::mpsc;
+use vessel_app_link::{Command, Link};
+use vessel_app_view::localization::{Locale, Translator};
+use vessel_app_view::notices::{Announce, notices};
 use vessel_app_view::prefs::Alerts;
+use vessel_app_view::sessions::{NavigationTarget, SessionAddress};
 use vessel_app_view::{Card, Fleet, Machine, Reach};
 use vessel_proto::{
-    Activity, DisplayStatus, HarnessKind, KanbanColumn, SessionBoard, SessionId, SessionInfo,
-    SessionMode, SessionSpec, SessionStatus,
+    Activity, DisplayStatus, HarnessKind, KanbanColumn, NodeId, SessionBoard, SessionId,
+    SessionInfo, SessionMode, SessionSpec, SessionStatus,
 };
 
 use super::{Readiness, Unavailable, reach};
@@ -92,6 +97,27 @@ fn change(shell: &Entity<Shell>, cx: &mut VisualTestContext, before: &Fleet, aft
         shell.notify_fleet(before, cx);
     });
     cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_session_notification_uses_the_active_locale_and_keeps_the_session_name(
+    cx: &mut TestAppContext,
+) {
+    let (shell, cx) = opened(cx, Alerts::System);
+    cx.deactivate_window();
+    shell.update_in(cx, |shell, window, cx| {
+        let words = Translator::get(Locale::from_tag("fr").unwrap()).unwrap();
+        shell.apply_language(words, window, cx);
+    });
+    assert!(cx.shown_system_notifications().is_empty());
+    let id = SessionId::random();
+    let mut after = ended(id);
+    after.title = "synthetic-build".to_owned();
+    change(&shell, cx, &fleet(vec![running(id)]), fleet(vec![after]));
+    let shown = cx.shown_system_notifications();
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].title, "Session terminée");
+    assert_eq!(shown[0].body, "synthetic-build");
 }
 
 #[gpui::test]
@@ -221,4 +247,138 @@ fn the_test_fails_only_for_what_is_known_before_sending() {
     assert_eq!(reach(system(false, false)), Err(Unavailable::Build));
     assert_eq!(reach(system(true, false)), Err(Unavailable::NoBus));
     assert_eq!(reach(system(true, true)), Ok(()));
+}
+
+#[gpui::test]
+fn a_session_notification_waits_for_its_original_node_to_reconnect(cx: &mut TestAppContext) {
+    let (shell, cx, mut commands) = ready_for_a_click(cx);
+    let address = SessionAddress {
+        node: NodeId::random(),
+        session: SessionId::random(),
+    };
+    let before = at_alias(address.node, "lab", running(address.session));
+    let sender = at_alias(address.node, "lab", ended(address.session));
+    change(&shell, cx, &before, sender);
+    let notice = cx.shown_system_notifications().pop().unwrap();
+    shell.update(cx, |shell, _| {
+        shell.fleet.machines[0].reach = Reach::Unreachable("offline fixture".to_owned());
+        shell.fleet.machines[0].node = None;
+        shell.fleet.machines[0].sessions.clear();
+    });
+    cx.simulate_system_notification_response(SystemNotificationResponse {
+        tag: notice.tag,
+        action_id: None,
+    });
+    cx.run_until_parked();
+    assert!(targets(&mut commands).is_empty());
+
+    let mut current = at_alias(NodeId::random(), "lab", ended(address.session));
+    shell.update(cx, |shell, cx| {
+        shell.fleet = current.clone();
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(targets(&mut commands).is_empty());
+
+    let mut reconnected = at_alias(address.node, "backup", ended(address.session));
+    current.machines.append(&mut reconnected.machines);
+    shell.update(cx, |shell, cx| {
+        shell.fleet = current;
+        cx.notify();
+    });
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.run_until_parked();
+    assert_eq!(targets(&mut commands), [NavigationTarget::Address(address)]);
+    shell.read_with(cx, |shell, _| {
+        assert!(
+            shell.areas.session.open.is_none(),
+            "wait for authenticated metadata"
+        );
+    });
+}
+
+#[gpui::test]
+fn a_delayed_notification_with_two_saved_aliases_resolves_the_original_node(
+    cx: &mut TestAppContext,
+) {
+    let (shell, cx, mut commands) = ready_for_a_click(cx);
+    let address = SessionAddress {
+        node: NodeId::random(),
+        session: SessionId::random(),
+    };
+    let before = at_alias(address.node, "lab", running(address.session));
+    let after = at_alias(address.node, "lab", ended(address.session));
+    let notice = notices(&before, &after).pop().unwrap();
+
+    // By delivery time the old alias points elsewhere. The two aliases of
+    // the original node both have a cached card for the same session.
+    let mut current = at_alias(NodeId::random(), "lab", ended(address.session));
+    for alias in ["backup", "mirror"] {
+        current
+            .machines
+            .append(&mut at_alias(address.node, alias, ended(address.session)).machines);
+    }
+    shell.update(cx, |shell, cx| {
+        shell.fleet = current;
+        shell.tell(
+            &[Announce {
+                notice,
+                system: true,
+                sound: false,
+            }],
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    let shown = cx.shown_system_notifications();
+    assert_eq!(shown.len(), 1);
+    cx.simulate_system_notification_response(SystemNotificationResponse {
+        tag: shown[0].tag.clone(),
+        action_id: None,
+    });
+    cx.run_until_parked();
+    assert_eq!(targets(&mut commands), [NavigationTarget::Address(address)]);
+    shell.read_with(cx, |shell, _| {
+        assert!(
+            shell.areas.session.open.is_none(),
+            "a cached card cannot open directly"
+        );
+    });
+}
+
+fn ready_for_a_click(
+    cx: &mut TestAppContext,
+) -> (
+    Entity<Shell>,
+    &mut VisualTestContext,
+    mpsc::Receiver<Command>,
+) {
+    language_tests::init(cx);
+    cx.update(|cx| cx.set_app_identity("Vessel.App.Test", "Vessel"));
+    let (link, commands) = Link::detached(64).unwrap();
+    let (shell, cx) = cx.add_window_view(move |window, cx| Shell::with_test_link(window, cx, link));
+    shell.update(cx, |shell, _| {
+        shell.prefs.settings.notifications.alerts = Alerts::System;
+    });
+    cx.deactivate_window();
+    cx.run_until_parked();
+    (shell, cx, commands)
+}
+
+fn at_alias(node: NodeId, alias: &str, mut card: Card) -> Fleet {
+    card.machine = alias.to_owned();
+    let mut fleet = fleet(vec![card]);
+    fleet.machines[0].name = alias.to_owned();
+    fleet.machines[0].node = Some(node);
+    fleet
+}
+
+fn targets(commands: &mut mpsc::Receiver<Command>) -> Vec<NavigationTarget> {
+    let mut targets = Vec::new();
+    while let Ok(command) = commands.try_recv() {
+        if let Command::Sessions(ask) = command {
+            targets.push(ask.target);
+        }
+    }
+    targets
 }

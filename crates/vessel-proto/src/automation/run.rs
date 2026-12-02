@@ -96,6 +96,10 @@ pub struct ScheduleRun {
     /// Workspace cleanup is independent of the turn result.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub archive: Option<RunArchive>,
+    /// This run's retained reply, on an authorized output-bearing history read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub output: Option<super::RunOutput>,
 }
 
 /// The disposition of an isolated workspace after a scheduled turn.
@@ -350,6 +354,34 @@ pub enum SkipReason {
 pub struct ListRuns {
     /// Which schedule.
     pub schedule: ScheduleId,
+    /// Include retained replies from this exact authenticated host.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub output_for: Option<crate::NodeId>,
+}
+
+impl ListRuns {
+    /// The existing metadata-only history request.
+    #[must_use]
+    pub const fn metadata(schedule: ScheduleId) -> Self {
+        Self {
+            schedule,
+            output_for: None,
+        }
+    }
+
+    /// An output request only when that peer negotiated the feature.
+    #[must_use]
+    pub fn for_peer(
+        schedule: ScheduleId,
+        protocol: crate::ProtocolVersion,
+        node: crate::NodeId,
+    ) -> Self {
+        Self {
+            schedule,
+            output_for: super::serves_schedule_run_output(protocol).then_some(node),
+        }
+    }
 }
 
 /// Reply to `schedule.runs`: at most [`RunList::MAX`], newest first.

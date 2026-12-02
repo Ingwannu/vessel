@@ -92,6 +92,9 @@ fn a_failure_says_how_it_may_be_tried_again() {
         Again::Restart,
         "nothing begun yet"
     );
+    let closed = RequestFailure::Refused(vessel_app_view::connection::Refusal::Closed);
+    assert_eq!(node(&closed, Some(at)).1, Again::Resume(at));
+    assert_eq!(node(&closed, None).1, Again::Restart);
     assert!(matches!(
         node(&remote(ErrorCode::Unavailable), Some(at)).0,
         Problem::Node(_)
@@ -99,7 +102,7 @@ fn a_failure_says_how_it_may_be_tried_again() {
 }
 
 #[test]
-fn retired_admission_is_never_retryable_and_peer_text_is_redacted() {
+fn changed_admission_is_never_retryable_and_peer_text_is_redacted() {
     let failure = RequestFailure::Refused(vessel_app_view::connection::Refusal::Changed);
     assert_eq!(node(&failure, Some(begun())).1, Again::Never);
     let secret = "synthetic-private-peer-diagnostic";

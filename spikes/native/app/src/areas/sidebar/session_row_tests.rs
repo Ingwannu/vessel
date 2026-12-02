@@ -7,6 +7,7 @@
 use gpui::{TestAppContext, point};
 use vessel_app_kit::assets::Glyph;
 use vessel_app_kit::ui::px;
+use vessel_app_view::localization::{Locale, Translator};
 use vessel_app_view::prefs::Grouping;
 use vessel_app_view::workspace::pull::CardChecks;
 use vessel_app_view::{Attention, Lang};
@@ -14,6 +15,7 @@ use vessel_proto::forge::{
     CheckTally, ChecksState, ForgeAccess, ForgeKind, Mergeable, PullNumber, PullState, PullSummary,
     PullTitle, RepoRef, ReviewDecision, SessionPullRequest,
 };
+use vessel_proto::inbox_attention::AgentStateBucket;
 
 use super::projects_tests::{named, setup, snapshot};
 use super::row_meta::indicator;
@@ -78,6 +80,57 @@ fn a_row_is_a_button_named_by_its_title_with_its_status_and_menu(cx: &mut TestAp
             "Working",
             "Working"
         ]
+    );
+}
+
+#[gpui::test]
+fn the_status_sidebar_draws_the_nodes_five_buckets_and_updates_the_row(cx: &mut TestAppContext) {
+    let (shell, cx) = setup(cx, 2);
+    shell.update(cx, |shell, cx| {
+        shell.prefs.settings.sidebar.group = Grouping::Status;
+        let cards = &mut shell.fleet.machines[0].sessions;
+        let states = [
+            AgentStateBucket::Working,
+            AgentStateBucket::Review,
+            AgentStateBucket::NeedsInput,
+            AgentStateBucket::Failed,
+        ];
+        for ((card, title), bucket) in cards.iter_mut().zip(TITLES).zip(states) {
+            title.clone_into(&mut card.title);
+            card.detail.state_bucket = Some(bucket);
+        }
+        let mut done = cards[0].clone();
+        done.session = vessel_proto::SessionId::random();
+        "Seen fixture".clone_into(&mut done.title);
+        done.detail.state_bucket = Some(AgentStateBucket::Done);
+        cards.push(done);
+        cx.notify();
+    });
+    let arias = snapshot(&shell, cx);
+    for (title, status) in [
+        (TITLES[0], ", Working"),
+        (TITLES[1], ", Ready to review"),
+        (TITLES[2], ", Needs input"),
+        (TITLES[3], ", Failed"),
+        ("Seen fixture", ""),
+    ] {
+        let name = format!("{title}, fixture{status}");
+        assert_eq!(named(&arias, "Button", &name).len(), 1, "{arias:#?}");
+    }
+    shell.update(cx, |shell, cx| {
+        shell.fleet.machines[0].sessions[0].detail.state_bucket = Some(AgentStateBucket::Review);
+        cx.notify();
+    });
+    let arias = snapshot(&shell, cx);
+    assert!(named(&arias, "Button", "Fix the cart total, fixture, Working").is_empty());
+    assert_eq!(
+        named(
+            &arias,
+            "Button",
+            "Fix the cart total, fixture, Ready to review"
+        )
+        .len(),
+        1,
     );
 }
 
@@ -161,8 +214,13 @@ fn the_ring_says_the_outcome_or_fills_by_quarters() {
 /// `lang`: the snapshot's nodes.
 fn row_in(cx: &mut TestAppContext, lang: Lang) -> Vec<String> {
     let (shell, cx) = setup(cx, 2);
-    shell.update(cx, |shell, cx| {
-        shell.t = lang.text();
+    shell.update_in(cx, |shell, window, cx| {
+        let locale = match lang {
+            Lang::En => "en",
+            Lang::Ko => "ko",
+        };
+        let words = Translator::get(Locale::from_tag(locale).unwrap()).unwrap();
+        shell.apply_language(words, window, cx);
         shell.prefs.settings.sidebar.group = Grouping::Status;
         let card = &mut shell.fleet.machines[0].sessions[0];
         "Fix the cart total".clone_into(&mut card.title);

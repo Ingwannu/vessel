@@ -142,6 +142,129 @@ string appears.
 - Translators need to see the screens. Captures per area in both
   themes are already made for review; they are kept for this too.
 
+### Additional native catalogs
+
+Settings → General → Language selects Español through the existing client
+preference. System selects it for Spanish regional tags and skips unsupported
+tags in the system's preference order. The explicit choice uses the same
+preference document and is applied before the first frame on reopen. Missing
+or unusable messages use the English bundle's formatting and plural rules.
+When a whole catalog fails at startup, the host prepares English without
+rewriting the preference. A newly chosen locale must prepare before Settings
+saves it. An unknown saved locale follows System.
+
+The catalog maps the first-party literal Spanish strings from Paseo 0.18.1
+(`57bdc689cc2db3b310e3588cf535137114a317d4`,
+`packages/app/src/i18n/resources/es.ts`). Its English sibling identifies
+potential equivalent messages. The
+[source map](../../spikes/native/view/locales/es/PASEO-SOURCES.tsv) names the
+matching literal keys and distinguishes retained from adapted text. Imported
+spreads, indirect English fallbacks, and third-party resources were excluded.
+Vessel-specific messages and grammar were written in Spanish, with the
+original Fluent arguments preserved. The
+[upstream license and copyright](../../spikes/native/view/locales/es/PASEO-LICENSE.txt)
+travel with the translated resources.
+
+Reuse the existing typed catalog and prepared labels. Loading the full upstream
+TypeScript resource at runtime would mix web-only copy, untyped nested
+placeholders and English-substituted messages into the native app. Settings
+navigation and the theme picker now read the same cached labels during setup
+and after a language change. Existing English and Korean presentation keeps
+its text. In areas that still use old Rust tables, additional locales use the
+existing English fallback until each area migrates. This boundary is separate
+from full Fluent catalog coverage.
+
+The ordinary native suite checks the translated key and variable contracts,
+system aliases, keyboard selection through General, the Spanish save/reopen
+path, representative plural and number output, and fallback across catalog
+versions.
+
+French uses the same path and its own [source map](../../spikes/native/view/locales/fr/PASEO-SOURCES.tsv)
+from the pinned `packages/app/src/i18n/resources/fr.ts`. Brazilian Portuguese
+uses the pinned `pt-BR.ts` [literals](../../spikes/native/view/locales/pt-BR/PASEO-SOURCES.tsv).
+Japanese uses the pinned `ja.ts` [literals](../../spikes/native/view/locales/ja/PASEO-SOURCES.tsv)
+and supplies its own date order and counters. Its intentionally partial test
+fixture still checks English fallback independently.
+Simplified Chinese uses the pinned `zh-CN.ts`
+[literals](../../spikes/native/view/locales/zh-CN/PASEO-SOURCES.tsv). Bare
+Chinese and explicit Simplified script tags select it. A Traditional Chinese
+preference leaves the next system choice eligible.
+Russian uses the pinned `ru.ts`
+[literals](../../spikes/native/view/locales/ru/PASEO-SOURCES.tsv). Its catalog
+distinguishes the one, few, many and fractional cardinal forms.
+Arabic uses the pinned `ar.ts`
+[literals](../../spikes/native/view/locales/ar/PASEO-SOURCES.tsv). It
+supplies Arabic-Indic digits and the six cardinal forms. Interpolated names
+remain isolated through Fluent. Arabic text rendering and direction need
+the same visual review as the rest of the locale pack.
+Shared navigation,
+connection status, and setup actions read the active Fluent bundle at their
+entry points, so a fresh launch and a live switch display the same labels.
+The picker uses the pinned built-in labels from `packages/app/src/i18n/locales.ts`
+to keep the native name visible beside its translated name. Additional
+catalog tags can still supply their own name without editing the chooser.
+Restore defaults applies System only after the existing preference-store
+acknowledgement. A refusal leaves the current language and its words intact.
+Appearance uses translated labels and pixel values for the theme, font
+sizes, animation switch and width presets. The width hint names the
+conversation, composer and Markdown previews because all three share the
+same preference. The numeric editor and saved preferences still use the
+same integral pixel values.
+Session and terminal notifications choose their title at the existing
+delivery boundary. The original session or terminal name stays as the body,
+and changing language alone does not send a notification.
+New and existing session composers use Fluent for their empty prompts,
+examples and displayed send chord. The existing language refresh updates
+the placeholder without replacing the draft or changing the shortcut.
+Agents projects the confirmed idle delay into a cached message after an
+accepted reply and on language changes. The locale has no effect on a host
+request, the default delay or how ticket ownership decides which reply to
+keep. About obtains the offline label from Fluent and uses machine versions
+and names verbatim. Board and Archive prepare scoped empty text and the
+bounded set of next-page captions at scope, entry and locale events.
+The structured search, identifiers, focus and lifecycle actions stay owned
+by the same surfaces.
+
+The [catalog guide](../../spikes/native/view/locales/README.md) lists
+remaining unmigrated areas. The
+[language review](../../spikes/native/view/locales/REVIEW.md) tracks
+linguistic and rendering coverage separately from the code contract.
+
+### Reading-direction boundary
+
+The active bundle chooses the reading direction for translated controls.
+General's rows and select caret, the logical popup anchor, the option label
+and check, and the setup step selector use GPUI's existing reverse flex
+layout and right-aligned prose for Arabic. Child registration order remains
+logical, so the same vertical arrow traversal and focus return work after
+switching languages. The native names in Arabic's mixed labels use Unicode
+isolates, independent of the preferences' canonical tags.
+
+GPUI exposes alignment and row reversal at the pinned revision, with
+platform text shapers responsible for glyph order. An app-wide transform
+would also mirror terminals, path displays, editors and mixed user content.
+Direction therefore belongs to opted-in chrome, with literal content and
+unmigrated widgets retaining their own handling. Native cross-platform
+shaping and additional RTL surfaces still need the independent review.
+
+### Shared panes and actions
+
+The Explorer applies direction to file viewer and search controls while
+keeping the input engine, path face and source rows intact. The search
+placeholder participates in the existing language-change dispatch. File
+sort and recovery use the catalog at their render or input entry points.
+Diagnostic prose reuses General’s typed storage explanation, while the
+literal file path and copy path remain data.
+
+The command palette prepares Settings and theme captions before ranking
+so localized search terms lead to the same typed targets. Its renderer can
+mirror surrounding controls without rearranging path fragments or key
+chords. The sidebar uses the typed status bucket in its headings, badges
+and row accessibility. Permission buttons localize the one-time action
+labels and keep the provider’s named scopes, option IDs and ordering.
+The command preview and retry reason remain separate from localized
+permission prompts.
+
 ## Checks before this is final
 
 Track L reports, with numbers: the app's size and time to first frame

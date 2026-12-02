@@ -4,7 +4,7 @@
 //! [Decision Log]
 //! - Purpose: Settings' "Sound only" and "Notifications with sound". The
 //!   system's notification is silent on Linux and Windows (the GPUI
-//!   patches send no sound hint and mark the toast's audio silent), and
+//!   patches suppress daemon audio and mark the toast's audio silent), and
 //!   "Sound only" shows no notification at all.
 //! - Existing assets: the voice track's `cpal` 0.16 in link (ADR 0080),
 //!   with the same exact pin. Link owns the machine's audio there too. The

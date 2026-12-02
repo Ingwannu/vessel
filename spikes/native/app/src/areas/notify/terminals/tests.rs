@@ -10,10 +10,11 @@ use vessel_app_link::Command;
 use vessel_app_link::Link;
 use vessel_app_link::claims::TerminalAnswer;
 use vessel_app_link::terminal_holder::Located;
+use vessel_app_view::localization::{Locale, Translator};
 use vessel_app_view::notices::NoticeKind;
 use vessel_app_view::notices::claims::Asked;
 use vessel_app_view::notices::terminals::{TerminalAnnounce, TerminalNotice};
-use vessel_app_view::prefs::Alerts;
+use vessel_app_view::prefs::{Alerts, PreferenceChange};
 use vessel_app_view::{Fleet, Machine, Reach};
 use vessel_proto::notifications::{
     ATTENTION_NOTIFICATIONS_PROTOCOL, ClearTerminalAttention, NotificationClaim, TerminalActivity,
@@ -43,6 +44,31 @@ fn told(kind: NoticeKind, title: &str) -> TerminalAnnounce {
         system: true,
         sound: false,
     }
+}
+
+#[gpui::test]
+fn notification_audio_uses_current_setting_after_a_terminal_claim(cx: &mut TestAppContext) {
+    language_tests::init(cx);
+    cx.update(|cx| cx.set_app_identity("Vessel.App.Test", "Vessel"));
+    let (shell, cx) = cx.add_window_view(Shell::without_io);
+    shell.update_in(cx, |shell, window, cx| {
+        shell.prefer(
+            &PreferenceChange::Alerts(Alerts::SystemAndSound),
+            window,
+            cx,
+        );
+        let mut completed = told(NoticeKind::Finished, "build");
+        completed.sound = true;
+        let answer = TerminalAnswer {
+            machine: "lab".to_owned(),
+            asked: vec![(completed, Asked::Answered(NotificationClaim::Admitted))],
+        };
+        shell.prefer(&PreferenceChange::Alerts(Alerts::System), window, cx);
+        shell.terminal_notices_claimed(answer, cx);
+        assert!(shell.areas.notify.audio.played().is_empty());
+    });
+    cx.run_until_parked();
+    assert_eq!(cx.shown_system_notifications().len(), 1);
 }
 
 #[gpui::test]
@@ -93,6 +119,25 @@ fn only_an_admitted_terminal_notice_is_shown_with_its_title(cx: &mut TestAppCont
             ("Terminal needs input".to_owned(), "Terminal".to_owned()),
         ]
     );
+    shell.update_in(cx, |shell, window, cx| {
+        let words = Translator::get(Locale::from_tag("ar").unwrap()).unwrap();
+        shell.apply_language(words, window, cx);
+        shell.terminal_notices_claimed(
+            TerminalAnswer {
+                machine: "lab".to_owned(),
+                asked: vec![(
+                    told(NoticeKind::NeedsYou, "synthetic-terminal"),
+                    Asked::Answered(NotificationClaim::Admitted),
+                )],
+            },
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    let shown = cx.shown_system_notifications();
+    assert_eq!(shown.len(), 3);
+    assert_eq!(shown[2].title, "الطرفية تنتظر إدخالًا");
+    assert_eq!(shown[2].body, "synthetic-terminal");
 }
 
 /// Only a window that shows the system's notifications claims (ADR 0089,

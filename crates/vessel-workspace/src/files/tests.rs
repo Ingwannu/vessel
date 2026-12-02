@@ -71,6 +71,44 @@ async fn reads_are_pages_and_binary_files_are_not_sent() {
 }
 
 #[tokio::test]
+async fn workspace_read_classifies_late_binary_and_preserves_utf8_pages() {
+    let (_temp, root, _) = setup();
+    let prefix = "a".repeat(64 * 1024 - 1);
+    for (name, tail) in [("late-nul.txt", 0), ("late-invalid.txt", 0xff)] {
+        let bytes = [prefix.as_bytes(), b"aaa", &[tail]].concat();
+        fs::write(root.path().join(name), &bytes).unwrap();
+        let first = read(&root, &rel(name), 0, Some(4)).await.unwrap();
+        assert_eq!(first.content, FileContent::Binary, "{name}");
+        assert_eq!(
+            first.version.hash,
+            Some(ContentHash::from_sha256(Sha256::digest(&bytes).into()))
+        );
+    }
+
+    let path = rel("ordinary.txt");
+    let text = format!("{prefix}가끝");
+    fs::write(root.path().join(path.as_str()), &text).unwrap();
+    let first = read(&root, &path, 0, Some(4)).await.unwrap();
+    assert_eq!(
+        first.content,
+        FileContent::Text {
+            text: "aaaa".to_owned(),
+            next: Some(4),
+        }
+    );
+    let offset = u64::try_from(prefix.len()).unwrap();
+    let across = read(&root, &path, offset, Some(4)).await.unwrap();
+    assert_eq!(across.version, first.version);
+    assert_eq!(
+        across.content,
+        FileContent::Text {
+            text: "가".to_owned(),
+            next: Some(offset.checked_add(3).unwrap()),
+        }
+    );
+}
+
+#[tokio::test]
 async fn a_write_holds_to_what_it_expects() {
     let (_temp, root, _) = setup();
     let created = write(
@@ -243,7 +281,7 @@ async fn writes_keep_permissions_and_never_leave_through_a_link() {
     }
     assert!(create_dir(&root, &rel("out/dir")).await.is_err());
     assert!(
-        rename(&root, &rel("b.txt"), &rel("out/b.txt"))
+        rename(RenameGit::Plain, &root, &rel("b.txt"), &rel("out/b.txt"))
             .await
             .is_err()
     );
@@ -277,6 +315,21 @@ async fn writes_keep_permissions_and_never_leave_through_a_link() {
 }
 
 #[tokio::test]
+async fn simultaneous_empty_file_creates_have_one_winner_and_one_conflict() {
+    let (_temp, root, _) = setup();
+    let path = rel("new.txt");
+    let (first, second) = tokio::join!(
+        write(&root, &path, String::new(), WriteExpect::Absent),
+        write(&root, &path, String::new(), WriteExpect::Absent),
+    );
+    assert!(matches!(
+        (first, second),
+        (Ok(_), Err(FileError::Exists(_))) | (Err(FileError::Exists(_)), Ok(_))
+    ));
+    assert_eq!(fs::read(path.under(root.path())).unwrap(), b"");
+}
+
+#[tokio::test]
 async fn create_rename_and_delete() {
     let (_temp, root, _) = setup();
     create_dir(&root, &rel("docs")).await.unwrap();
@@ -284,17 +337,17 @@ async fn create_rename_and_delete() {
         create_dir(&root, &rel("docs")).await,
         Err(FileError::Exists(_))
     ));
-    rename(&root, &rel("b.txt"), &rel("docs/b.txt"))
+    rename(RenameGit::Plain, &root, &rel("b.txt"), &rel("docs/b.txt"))
         .await
         .unwrap();
     assert!(root.path().join("docs/b.txt").exists());
     Sandbox::write(root.path(), "c.txt", "c");
     assert!(matches!(
-        rename(&root, &rel("c.txt"), &rel("docs/b.txt")).await,
+        rename(RenameGit::Plain, &root, &rel("c.txt"), &rel("docs/b.txt")).await,
         Err(FileError::Exists(_))
     ));
     assert!(
-        rename(&root, &rel("docs"), &rel("docs/inner"))
+        rename(RenameGit::Plain, &root, &rel("docs"), &rel("docs/inner"))
             .await
             .is_err()
     );

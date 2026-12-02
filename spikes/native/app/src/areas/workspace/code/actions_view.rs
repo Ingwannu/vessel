@@ -232,5 +232,6 @@ pub(super) fn refused_note(shell: &Shell, tokens: &Tokens) -> Option<Div> {
         reason,
         12.0,
         tokens,
+        shell.reading_direction(),
     ))
 }

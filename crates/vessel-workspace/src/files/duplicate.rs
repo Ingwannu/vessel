@@ -1,7 +1,7 @@
 //! Exclusive sibling copies. The destination is reserved before any
 //! content is copied; failure removes only the destination we created.
-//! Directory copies refuse links/special files instead of importing data
-//! from a different root or blocking on a FIFO.
+//! Scoped links keep the link itself. Refuse a link leading out, a
+//! dangling link or a special file such as a FIFO.
 
 use std::fs::{self, File, FileTimes, OpenOptions};
 use std::io::{self, Read as _, Write as _};
@@ -23,7 +23,7 @@ pub const MAX_COPY_NAMES: usize = 10_000;
 /// Copy to `name copy.ext`, then `name copy 2.ext`, without overwriting.
 ///
 /// # Errors
-/// Refuses roots, symlinks, special files, oversized trees and disk failures.
+/// Refuses roots, out-of-scope links, special files, oversized trees and disk failures.
 pub async fn duplicate(root: &Root, path: &RelPath) -> Result<RelPath, FileError> {
     let (root, path) = (root.clone(), path.clone());
     blocking(move || copy_sibling(&root, &path)).await
@@ -32,8 +32,12 @@ pub async fn duplicate(root: &Root, path: &RelPath) -> Result<RelPath, FileError
 fn copy_sibling(root: &Root, path: &RelPath) -> Result<RelPath, FileError> {
     let source = root.entry(path)?;
     let metadata = fs::symlink_metadata(&source.path).map_err(FileError::Io)?;
-    if metadata.file_type().is_symlink() || !(metadata.is_dir() || metadata.is_file()) {
-        return Err(FileError::Kind(path.clone(), "regular file or directory"));
+    let link = metadata.file_type().is_symlink();
+    if !(link || metadata.is_dir() || metadata.is_file()) {
+        return Err(FileError::Kind(
+            path.clone(),
+            "regular file, directory or scoped link",
+        ));
     }
     let parent = path.parent().ok_or(crate::paths::PathError::Root)?;
     let name = path.file_name().ok_or(crate::paths::PathError::Root)?;
@@ -43,13 +47,21 @@ fn copy_sibling(root: &Root, path: &RelPath) -> Result<RelPath, FileError> {
             .child(&name)
             .map_err(|_invalid| FileError::CopyLimit)?;
         let target = root.entry(&candidate)?;
+        if link {
+            match copy_link(root, &source.path, &target.path) {
+                Err(FileError::Io(error)) if error.kind() == io::ErrorKind::AlreadyExists => {
+                    continue;
+                }
+                result => return result.map(|()| candidate),
+            }
+        }
         let reserved = reserve(&target.path, metadata.is_dir());
         match reserved {
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
             Err(error) => return Err(FileError::Io(error)),
             Ok(file) => {
                 let mut budget = Budget::default();
-                let result = copy_reserved(&source.path, &target.path, file, &mut budget, 0);
+                let result = copy_reserved(root, &source.path, &target.path, file, &mut budget, 0);
                 if let Err(error) = result {
                     // Cleanup failure is itself material: report the disk
                     // error rather than claiming the incomplete copy is gone.
@@ -110,17 +122,25 @@ struct Budget {
     bytes: u64,
 }
 
+impl Budget {
+    fn entry(&mut self, depth: usize) -> Result<(), FileError> {
+        self.entries = self.entries.saturating_add(1);
+        if depth > MAX_COPY_DEPTH || self.entries > MAX_COPY_ENTRIES {
+            return Err(FileError::CopyLimit);
+        }
+        Ok(())
+    }
+}
+
 fn copy_reserved(
+    root: &Root,
     source: &Path,
     target: &Path,
     reserved: Option<File>,
     budget: &mut Budget,
     depth: usize,
 ) -> Result<(), FileError> {
-    budget.entries = budget.entries.saturating_add(1);
-    if depth > MAX_COPY_DEPTH || budget.entries > MAX_COPY_ENTRIES {
-        return Err(FileError::CopyLimit);
-    }
+    budget.entry(depth)?;
     let metadata = fs::symlink_metadata(source).map_err(FileError::Io)?;
     if metadata.file_type().is_symlink() {
         return Err(FileError::CopyLimit);
@@ -136,18 +156,18 @@ fn copy_reserved(
                 return Err(FileError::CopyLimit);
             }
             let kind = child.file_type().map_err(FileError::Io)?;
-            if kind.is_symlink() || !(kind.is_file() || kind.is_dir()) {
+            let destination = target.join(name);
+            let child_depth = depth.saturating_add(1);
+            if kind.is_symlink() {
+                budget.entry(child_depth)?;
+                copy_link(root, &child.path(), &destination)?;
+                continue;
+            }
+            if !(kind.is_file() || kind.is_dir()) {
                 return Err(FileError::CopyLimit);
             }
-            let destination = target.join(name);
             let file = reserve(&destination, kind.is_dir()).map_err(FileError::Io)?;
-            copy_reserved(
-                &child.path(),
-                &destination,
-                file,
-                budget,
-                depth.saturating_add(1),
-            )?;
+            copy_reserved(root, &child.path(), &destination, file, budget, child_depth)?;
         }
     } else {
         let mut input = crate::regular::open(source)
@@ -181,6 +201,31 @@ fn copy_reserved(
         output.set_times(times).map_err(FileError::Io)?;
     }
     fs::set_permissions(target, metadata.permissions()).map_err(FileError::Io)
+}
+
+fn copy_link(root: &Root, source: &Path, target: &Path) -> Result<(), FileError> {
+    let link = fs::read_link(source).map_err(FileError::Io)?;
+    // Verify the source link against the scope without opening its
+    // referent for copying. Keep the original link spelling in the result.
+    let resolved = fs::canonicalize(source).map_err(|_unresolved| FileError::CopyLimit)?;
+    root.inside(&RelPath::root(), &resolved)
+        .map_err(|_outside| FileError::CopyLimit)?;
+    create_link(&link, source, target).map_err(FileError::Io)
+}
+
+#[cfg(unix)]
+fn create_link(link: &Path, _source: &Path, target: &Path) -> io::Result<()> {
+    std::os::unix::fs::symlink(link, target)
+}
+
+#[cfg(windows)]
+fn create_link(link: &Path, source: &Path, target: &Path) -> io::Result<()> {
+    use std::os::windows::fs::{FileTypeExt as _, symlink_dir, symlink_file};
+    if fs::symlink_metadata(source)?.file_type().is_symlink_dir() {
+        symlink_dir(link, target)
+    } else {
+        symlink_file(link, target)
+    }
 }
 
 fn remove_created(path: &Path, directory: bool) -> io::Result<()> {
@@ -234,6 +279,30 @@ mod tests {
             b"\0\xfftest"
         );
         assert!(duplicate(&root, &RelPath::root()).await.is_err());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn copies_scoped_links_verbatim_inside_a_sibling_tree() {
+        let temp = tempfile::tempdir().unwrap();
+        fs::create_dir(temp.path().join("tree")).unwrap();
+        fs::write(temp.path().join("tree/source.txt"), "content").unwrap();
+        std::os::unix::fs::symlink("source.txt", temp.path().join("tree/alias.txt")).unwrap();
+        let root = Root::open(temp.path()).unwrap();
+        let direct = duplicate(&root, &"tree/alias.txt".parse().unwrap())
+            .await
+            .unwrap();
+        assert_eq!(direct.as_str(), "tree/alias copy.txt");
+        assert_eq!(
+            fs::read_link(direct.under(root.path())).unwrap(),
+            Path::new("source.txt")
+        );
+        let copy = duplicate(&root, &"tree".parse().unwrap()).await.unwrap();
+        assert_eq!(copy.as_str(), "tree copy");
+        assert_eq!(
+            fs::read_link(copy.under(root.path()).join("alias.txt")).unwrap(),
+            Path::new("source.txt")
+        );
     }
 
     #[cfg(unix)]

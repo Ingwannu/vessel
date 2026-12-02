@@ -273,3 +273,123 @@ async fn switch_rename_and_the_stash() {
         "stash me\n"
     );
 }
+
+#[tokio::test]
+async fn stash_and_switch_preserves_tracked_and_untracked_edits_for_manual_restore() {
+    let sandbox = Sandbox::new();
+    let repo = sandbox.repo("r");
+    let git = sandbox.git().await;
+    let main = "main".parse().unwrap();
+    let topic = "topic".parse().unwrap();
+    let path = "notes.txt";
+    sandbox.run(&repo, &["switch", "-qc", "topic"]);
+    Sandbox::write(&repo, path, "tracked on topic\n");
+    sandbox.run(&repo, &["add", path]);
+    sandbox.run(&repo, &["commit", "-qm", "track notes on topic"]);
+    sandbox.run(&repo, &["switch", "-q", "main"]);
+    Sandbox::write(&repo, "README.md", "tracked edit\n");
+    Sandbox::write(&repo, path, "untracked edit\n");
+
+    let blocked = git.switch(&repo, &topic, None).await.unwrap();
+    assert!(matches!(
+        blocked,
+        SwitchOutcome::Refused { refusal: GitRefusal::WouldOverwrite { paths } }
+            if paths.iter().any(|found| found.as_str() == path)
+    ));
+    let saved = git
+        .stash(
+            &repo,
+            &StashAction::Save {
+                message: None,
+                untracked: true,
+            },
+        )
+        .await
+        .unwrap();
+    let StashOutcome::Done { stashes } = saved else {
+        panic!("stash before switching: {saved:?}");
+    };
+    let original = stashes.entries.first().unwrap();
+    assert!(
+        !repo.join(path).exists(),
+        "the saved untracked path was cleared"
+    );
+    assert_eq!(
+        std::fs::read_to_string(repo.join("README.md")).unwrap(),
+        "hello\n"
+    );
+    assert_eq!(
+        git.switch(&repo, &topic, None).await.unwrap(),
+        SwitchOutcome::Switched { branch: topic }
+    );
+    assert_eq!(
+        std::fs::read_to_string(repo.join(path)).unwrap(),
+        "tracked on topic\n"
+    );
+    assert_eq!(
+        git.switch(&repo, &main, None).await.unwrap(),
+        SwitchOutcome::Switched { branch: main }
+    );
+    assert!(!repo.join(path).exists());
+    assert_eq!(
+        std::fs::read_to_string(repo.join("README.md")).unwrap(),
+        "hello\n"
+    );
+
+    let visible = git.stashes(&repo).await.unwrap();
+    let selected = visible.entries.first().unwrap();
+    assert_eq!(selected.commit, original.commit);
+    let restored = git
+        .stash(
+            &repo,
+            &StashAction::Pop {
+                index: selected.index,
+                commit: selected.commit.clone(),
+            },
+        )
+        .await
+        .unwrap();
+    assert!(matches!(restored, StashOutcome::Done { stashes } if stashes.entries.is_empty()));
+    assert_eq!(
+        std::fs::read_to_string(repo.join(path)).unwrap(),
+        "untracked edit\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(repo.join("README.md")).unwrap(),
+        "tracked edit\n"
+    );
+}
+
+#[tokio::test]
+async fn stash_with_untracked_refuses_when_the_index_is_locked() {
+    let sandbox = Sandbox::new();
+    let repo = sandbox.repo("r");
+    let git = sandbox.git().await;
+    Sandbox::write(&repo, "README.md", "tracked edit\n");
+    Sandbox::write(&repo, "notes.txt", "untracked edit\n");
+    Sandbox::write(&repo, ".git/index.lock", "held by another writer");
+
+    let outcome = git
+        .stash(
+            &repo,
+            &StashAction::Save {
+                message: None,
+                untracked: true,
+            },
+        )
+        .await
+        .unwrap();
+    assert!(
+        matches!(outcome, StashOutcome::Refused { .. }),
+        "{outcome:?}"
+    );
+    assert!(git.stashes(&repo).await.unwrap().entries.is_empty());
+    assert_eq!(
+        std::fs::read_to_string(repo.join("README.md")).unwrap(),
+        "tracked edit\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(repo.join("notes.txt")).unwrap(),
+        "untracked edit\n"
+    );
+}

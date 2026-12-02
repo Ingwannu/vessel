@@ -1,7 +1,7 @@
 //! A session row's menu in the sidebar, as Paseo's
 //! (`components/sidebar/sidebar-workspace-menu.tsx`): opened from the
 //! row's dots (shown while the row is hovered, always on touch) or a right
-//! press on the row; Copy path, Mark as read or unread, Pin or Unpin,
+//! press on the row; Copy path or branch, Mark as read or unread, Pin or Unpin,
 //! Archive, in Paseo's order.
 //!
 //! [Decision Log]
@@ -22,8 +22,8 @@
 //!   does. Marking unread tells the conversation (track C's seam), so an
 //!   open session does not mark itself read again at once.
 //! - Differences, named: the dots are the kit's horizontal ones (Paseo's
-//!   are vertical; the kit has no vertical mark); no Rename or Copy branch
-//!   name (no native seam yet); Open in file manager only for a machine
+//!   are vertical; the kit has no vertical mark); no Rename;
+//!   Open in file manager only for a machine
 //!   whose node runs on this computer (Paseo's desktop offers it for any
 //!   host's path; TRACKER 467, ADR 0123); the menu's
 //!   rows have no leading glyphs (the kit's menu has none). Labels is a
@@ -43,6 +43,7 @@ use vessel_app_kit::submenu::{Submenus, flyout};
 use vessel_app_kit::ui::{AnyElement, App, Context, Pixels, Point, Window};
 use vessel_app_link::Act;
 use vessel_app_view::Card;
+use vessel_app_view::connection::ConnectionContext;
 use vessel_app_view::open_targets::Request;
 use vessel_app_view::session::{CONVERSATION_PROTOCOL, MarkAction};
 use vessel_app_view::toasts::ToastTone;
@@ -55,6 +56,8 @@ use crate::areas::workspace::OpenOrigin;
 use crate::routes::Route;
 use crate::shell::Shell;
 
+mod branch;
+
 /// The Labels page's name among the menu's submenus.
 const LABELS: &str = "labels";
 
@@ -62,6 +65,7 @@ const LABELS: &str = "labels";
 pub(crate) struct RowMenu {
     menu: MenuState,
     target: Option<Target>,
+    branch: branch::CopyBranch,
     /// Its Labels page.
     pages: Submenus,
 }
@@ -70,13 +74,16 @@ pub(crate) struct RowMenu {
 struct Target {
     card: Card,
     acts: Vec<RowAct>,
+    folder_connection: Option<ConnectionContext>,
 }
 
 /// What an item does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum RowAct {
     /// Copy the session's folder.
     CopyPath,
+    /// Read and copy the current branch of this checkout.
+    CopyBranch(vessel_app_view::workspace::file_scope::FileScope),
     /// Change a mark.
     Mark(MarkAction),
     /// Its workspace's labels (the picker).
@@ -90,6 +97,7 @@ impl RowMenu {
         Self {
             menu: MenuState::new(cx),
             target: None,
+            branch: branch::CopyBranch::default(),
             pages: Submenus::new(),
         }
     }
@@ -119,6 +127,9 @@ fn acts(shell: &Shell, card: &Card) -> Vec<RowAct> {
     let mut acts = Vec::new();
     if card.detail.cwd.is_some() {
         acts.push(RowAct::CopyPath);
+    }
+    if marks_taken && let Some(scope) = branch::scope(shell, card) {
+        acts.push(RowAct::CopyBranch(scope));
     }
     if marks_taken {
         let marks = card.detail.marks;
@@ -174,6 +185,7 @@ impl Shell {
         if acts.is_empty() {
             return;
         }
+        let folder_connection = self.card_open_connection(card);
         // The menu takes the row's hover card's place (Paseo's: no card
         // while the context menu is open).
         self.areas.sidebar.cards.close();
@@ -181,6 +193,7 @@ impl Shell {
         rows.target = Some(Target {
             card: card.clone(),
             acts,
+            folder_connection,
         });
         rows.menu.open(at, window, cx);
         cx.notify();
@@ -205,12 +218,13 @@ impl Shell {
         let Some(target) = self.areas.sidebar.rows.target.take() else {
             return;
         };
-        let Some(act) = target.acts.get(index).copied() else {
+        let Some(act) = target.acts.into_iter().nth(index) else {
             return;
         };
         let card = target.card;
         match act {
             RowAct::CopyPath => {
+                self.areas.sidebar.rows.branch.cancel();
                 if let Some(folder) = &card.detail.cwd {
                     cx.write_to_clipboard(vessel_app_kit::ui::ClipboardItem::new_string(
                         folder.clone(),
@@ -218,6 +232,7 @@ impl Shell {
                     self.toast(self.t.lang.sidebar().path_copied, ToastTone::Copied, cx);
                 }
             }
+            RowAct::CopyBranch(scope) => self.copy_sidebar_branch(scope),
             RowAct::Mark(MarkAction::Archive) => self.ask_archive(&card, window, cx),
             RowAct::Mark(MarkAction::MarkRead) => {
                 if let Some(through) = card.detail.next_seq {
@@ -230,7 +245,13 @@ impl Shell {
             }
             RowAct::Mark(MarkAction::Pin) => self.act_on_card(&card, Act::Mark(Mark::Pin)),
             RowAct::Mark(MarkAction::Unpin) => self.act_on_card(&card, Act::Mark(Mark::Unpin)),
-            RowAct::OpenFolder => self.open_card_folder(&card, cx),
+            RowAct::OpenFolder => {
+                if target.folder_connection.is_some()
+                    && self.card_open_connection(&card) == target.folder_connection
+                {
+                    self.open_card_folder(&card, cx);
+                }
+            }
             // Labels is a page of the menu: the menu opens it, never choosing
             // it.
             RowAct::Mark(MarkAction::StartAgain | MarkAction::Unarchive | MarkAction::Delete)
@@ -409,6 +430,7 @@ pub(super) fn render(
                 .iter()
                 .map(|act| match act {
                     RowAct::CopyPath => MenuItem::new(words.copy_path),
+                    RowAct::CopyBranch(_) => MenuItem::new(words.copy_branch_name),
                     RowAct::Mark(action) => MenuItem::new(said.mark_action(*action)),
                     RowAct::Labels => MenuItem::sub(words.labels, LABELS),
                     RowAct::OpenFolder => MenuItem::new(shell.t.lang.open_targets().open_folder),

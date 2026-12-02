@@ -15,7 +15,7 @@ use vessel_app_kit::ui::{
 use vessel_app_kit::{DialogContent, DialogSize, Tokens, Type, TypeExt as _, breakpoint};
 use vessel_app_view::board::{ArchivePage, Board, search_archive};
 
-use super::board::{card, ghost};
+use super::board::{captions, card, ghost};
 use crate::routes::Route;
 use crate::shell::Shell;
 
@@ -40,12 +40,11 @@ impl Shell {
 /// Arriving at the archive: an empty search, the first page, the field
 /// focused.
 pub(crate) fn arrive(shell: &mut Shell, window: &mut Window, cx: &mut Context<'_, Shell>) {
+    captions::refresh_archive(shell, window, cx);
     let area = &mut shell.areas.board;
     area.search.clear();
     area.page = ArchivePage::default();
     area.query.clear(window, cx);
-    area.query
-        .set_placeholder(shell.t.lang.board().archive_search, window, cx);
     area.query.focus(window, cx);
 }
 
@@ -60,7 +59,7 @@ pub(crate) fn dialog(
 ) -> AnyElement {
     let narrow = breakpoint::phone(window);
     let area = &shell.areas.board;
-    let words = shell.t.lang.board();
+    let words = shell.words.board();
     let neutral = tokens.neutral;
     let found = search_archive(&board.archive, &area.search);
     let shown = area.page.visible(found.len());
@@ -75,9 +74,9 @@ pub(crate) fn dialog(
             .type_(Type::Body)
             .text_color(neutral.foreground_muted)
             .child(if board.archive.is_empty() {
-                words.no_archived
+                words.archive_empty()
             } else {
-                words.no_results
+                words.archive_no_results()
             })
             .into_any_element()
     } else {
@@ -105,7 +104,7 @@ pub(crate) fn dialog(
             ghost(
                 ElementId::Name("archive-more".into()),
                 None,
-                words.show_more(count),
+                captions::archive_more(shell, count),
                 true,
                 tokens,
             )
@@ -126,7 +125,7 @@ pub(crate) fn dialog(
     vessel_app_kit::dialog(
         &area.archive,
         DialogContent {
-            title: words.archive.into(),
+            title: shell.words.shell_nav().archive().into(),
             body: body.into_any_element(),
             footer: Vec::new(),
             size: DialogSize::Wide,
@@ -137,4 +136,25 @@ pub(crate) fn dialog(
         Shell::close_archive,
         cx,
     )
+}
+
+#[cfg(test)]
+#[gpui::test]
+fn changing_language_during_archive_search_keeps_the_query_and_focus(
+    cx: &mut gpui::TestAppContext,
+) {
+    crate::shell::language_tests::init(cx);
+    crate::shell::language_tests::preserves(
+        cx,
+        |shell, window, cx| shell.go(Route::Archive, window, cx),
+        |shell| &shell.areas.board.query,
+        |shell| {
+            assert_eq!(shell.route, Route::Archive);
+            assert_eq!(shell.areas.board.search, "typed ABCDE");
+            assert_eq!(
+                captions::archive_more(shell, 1).as_ref(),
+                "\u{2068}1\u{2069}개 더 보기"
+            );
+        },
+    );
 }

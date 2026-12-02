@@ -87,6 +87,11 @@ impl Grid {
         }
     }
 
+    /// Whether an anchored cell's row still exists, including blank rows.
+    pub(crate) fn retains_text_row(&self, at: TextAt) -> bool {
+        self.line_at(at.row).is_some()
+    }
+
     /// The cell a view `scroll` lines back shows at `view_row`, `col`.
     #[must_use]
     pub fn text_at(&self, scroll: Scroll, view_row: u16, col: u16) -> TextAt {

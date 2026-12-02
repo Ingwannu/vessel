@@ -3,6 +3,7 @@ use super::{
     Place, Shell,
     shown_source::{ShownChangesContext, ShownDiffContext},
 };
+use vessel_app_kit::ui::Context;
 use vessel_app_link::{
     DeliveryGuard,
     workspace::code_source::{Answer, Body, Request},
@@ -19,13 +20,27 @@ impl Shell {
             .as_ref()
             .is_some_and(|guard| guard.validate(request.context()).is_ok());
         match body {
+            Body::History(result) => self.commit_history_answer(&request, guard, result),
+            Body::FolderRetry(result) => self.folder_retry_answer(&request, checked(result, live)),
             Body::Root(result) => self.source_root_answer(&request, guard, &checked(result, live)),
             Body::Summary(result) => {
                 self.source_summary_answer(request, guard, checked(result, live));
             }
             Body::Diff(result) => self.source_diff_answer(&request, guard, checked(result, live)),
+            // The workspace event provides the context for clipboard and editor updates.
+            Body::Branch(_) | Body::FileWatch(_) | Body::HeaderStatus(_) => {}
         }
     }
+
+    /// Use the workspace event's context to reconcile the retained editor.
+    pub(crate) fn file_watch_source_answer(&mut self, answer: Answer, cx: &mut Context<'_, Self>) {
+        let live = answer.is_current();
+        let (request, _, body) = answer.into_parts();
+        if let Body::FileWatch(result) = body {
+            self.resumed_file_answer(&request, checked(result, live), cx);
+        }
+    }
+
     fn source_root_answer(
         &mut self,
         request: &Request,
@@ -89,7 +104,7 @@ impl Shell {
         else {
             return;
         };
-        let comparison = panel.changes.scope;
+        let comparison = ask.scope.clone();
         let result = checked(result, origin.current());
         self.install_changes_read(&ask, result);
         let panel = &mut self.areas.workspace.code;
@@ -104,6 +119,11 @@ impl Shell {
                 comparison,
                 guard,
             });
+            // A restored review can have comments below the visible list.
+            // Start their reads only after the visible summary owns them.
+            if self.shown_changes_context().is_some() {
+                self.review_read_commented();
+            }
         }
     }
     fn source_diff_answer(

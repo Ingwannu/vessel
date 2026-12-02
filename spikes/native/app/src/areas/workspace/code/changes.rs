@@ -6,27 +6,30 @@
 //! when its row first comes into view, so a hundred changed files cost
 //! the calls of the ones looked at.
 
-use std::rc::Rc;
-
 use vessel_app_kit::assets::Glyph;
 use vessel_app_kit::ui::{
     AnyElement, Context, Div, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
-use vessel_app_kit::{
-    ComboHandlers, ComboHeader, ComboRow, PillParts, Side, Tokens, Type, TypeExt as _, combobox,
-    glyph,
-};
-use vessel_app_view::workspace::changes::{FileState, ScopeKind, totals};
+use vessel_app_kit::{PillParts, Tokens, Type, TypeExt as _, glyph};
+use vessel_app_view::workspace::changes::{FileState, totals};
 use vessel_app_view::workspace::diff_rows::add_page;
 use vessel_app_view::workspace::problem::Problem;
 use vessel_proto::workspace::{
-    DiffSummary, FileDiff, GetChanges, GetFileDiff, RelPath, WorkspaceRoot,
+    DiffScope, DiffSummary, FileDiff, GetChanges, GetFileDiff, RelPath, WorkspaceRoot,
 };
 
-use super::{Summary, frame::note};
+use super::{Changes, Summary, frame::note};
 use crate::shell::Shell;
 use vessel_app_link::workspace::{Ask, GitAsk};
+
+impl Changes {
+    pub(super) fn close_changes_menus(&mut self) {
+        self.picker.close();
+        self.history = super::history::History::default();
+        self.path_menu.close();
+    }
+}
 
 /// Track G1's slot at the head of the Changes tab: the session's git
 /// actions (commit, push, pull, sync, branch, stash, discard), drawn by
@@ -70,7 +73,7 @@ impl Shell {
             return;
         }
         panel.changes.summary = Summary::Loading;
-        let scope = panel.changes.scope.scope();
+        let scope = panel.changes.scope.clone();
         self.ask(
             &machine,
             Ask::Git(GitAsk::Changes(GetChanges {
@@ -102,7 +105,7 @@ impl Shell {
         else {
             return;
         };
-        let scope = panel.changes.scope.scope();
+        let scope = panel.changes.scope.clone();
         self.ask(
             &machine,
             Ask::Git(GitAsk::Changes(GetChanges {
@@ -138,8 +141,7 @@ impl Shell {
     ) {
         let words = self.words();
         let panel = &mut self.areas.workspace.code;
-        if panel.root().map(|(_, root)| root) != Some(&ask.root)
-            || panel.changes.scope.scope() != ask.scope
+        if panel.root().map(|(_, root)| root) != Some(&ask.root) || panel.changes.scope != ask.scope
         {
             return;
         }
@@ -177,8 +179,7 @@ impl Shell {
     ) {
         let words = self.words();
         let panel = &mut self.areas.workspace.code;
-        if panel.root().map(|(_, root)| root) != Some(&ask.root)
-            || panel.changes.scope.scope() != ask.scope
+        if panel.root().map(|(_, root)| root) != Some(&ask.root) || panel.changes.scope != ask.scope
         {
             return;
         }
@@ -225,7 +226,7 @@ impl Shell {
         let _was = changes
             .states
             .insert(path.clone(), FileState::Loading(before));
-        let scope = changes.scope.scope();
+        let scope = changes.scope.clone();
         self.ask(
             &machine,
             Ask::Git(GitAsk::Diff(GetFileDiff {
@@ -247,16 +248,17 @@ impl Shell {
         cx.notify();
     }
 
-    fn choose_scope(&mut self, kind: ScopeKind, cx: &mut Context<'_, Self>) {
+    pub(super) fn choose_scope(&mut self, scope: DiffScope, cx: &mut Context<'_, Self>) {
         let changes = &mut self.areas.workspace.code.changes;
-        changes.picker.close();
-        if changes.scope != kind {
+        changes.close_changes_menus();
+        if changes.scope != scope {
             changes.sources.invalidate();
-            changes.scope = kind;
+            changes.scope = scope;
             changes.summary = Summary::Loading;
             changes.closed.clear();
             changes.states.clear();
             changes.relist();
+            self.review_offer_sync();
             self.read_changes();
         }
         cx.notify();
@@ -278,7 +280,7 @@ pub(super) fn render(
         Summary::Loading => note(labels.loading, tokens).into_any_element(),
         Summary::Failed(why) => note(why.clone(), tokens).into_any_element(),
         Summary::Ready(summary) if summary.files.is_empty() => {
-            note(words.scope_empty(&changes.scope.scope()), tokens).into_any_element()
+            note(words.scope_empty(&changes.scope), tokens).into_any_element()
         }
         Summary::Ready(_) => changes
             .list
@@ -302,7 +304,8 @@ pub(super) fn render(
                 .child(body)
                 .children(super::review::feedback::surface(shell, tokens, window, cx)),
         )
-        .children(scope_list(shell, tokens, window, cx))
+        .children(super::history::picker(shell, tokens, window, cx))
+        .children(super::change_path::menu(shell, tokens, window, cx))
         .children(super::review::rows::sheet(shell, tokens, window, cx))
         .into_any_element()
 }
@@ -325,7 +328,7 @@ fn toolbar(
         "code-scope",
         &changes.picker,
         PillParts {
-            label: Some(words.scope_label(&changes.scope.scope()).into()),
+            label: Some(words.scope_label(&changes.scope).into()),
             caret: true,
             ..PillParts::default()
         },
@@ -333,13 +336,7 @@ fn toolbar(
         tokens,
     )
     .on_click(cx.listener(|this, _event, window, cx| {
-        let picker = &mut this.areas.workspace.code.changes.picker;
-        if picker.is_open() {
-            picker.close();
-        } else {
-            picker.open(None, window, cx);
-        }
-        cx.notify();
+        this.toggle_comparison_picker(window, cx);
     }));
     let counts = match &changes.summary {
         Summary::Ready(summary) if !summary.files.is_empty() => {
@@ -407,57 +404,4 @@ fn toolbar(
                     }
                 })),
         )
-}
-
-/// The comparison's list (Paseo's diff mode menu, the kit's list).
-fn scope_list(
-    shell: &Shell,
-    tokens: &Tokens,
-    window: &mut Window,
-    cx: &mut Context<'_, Shell>,
-) -> Option<AnyElement> {
-    let changes = &shell.areas.workspace.code.changes;
-    if !changes.picker.is_open() {
-        return None;
-    }
-    let words = shell.words();
-    let rows: Vec<ComboRow> = ScopeKind::ALL
-        .into_iter()
-        .map(|kind| {
-            let mut row = ComboRow::new(words.scope_label(&kind.scope()));
-            row.detail = Some(words.scope_detail(kind).into());
-            row.checked = kind == changes.scope;
-            row
-        })
-        .collect();
-    let header = ComboHeader {
-        title: None,
-        back: false,
-        search: false,
-        empty: SharedString::default(),
-        note: None,
-        side: Side::Below,
-    };
-    let handlers = ComboHandlers {
-        state: |shell: &mut Shell| &mut shell.areas.workspace.code.changes.picker,
-        chose: Rc::new(
-            |shell: &mut Shell, index, _window: &mut Window, cx: &mut Context<'_, Shell>| {
-                if let Some(kind) = ScopeKind::ALL.get(index).copied() {
-                    shell.choose_scope(kind, cx);
-                }
-            },
-        ),
-        back: None,
-    };
-    combobox(
-        "code-scope-list",
-        &changes.picker,
-        &header,
-        &rows,
-        &handlers,
-        300.0,
-        tokens,
-        window,
-        cx,
-    )
 }

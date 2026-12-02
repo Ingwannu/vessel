@@ -103,6 +103,8 @@ impl Method {
             | Self::SetSessionOption
             | Self::RenameSession
             | Self::PromptSession
+            | Self::SubmitPrompt
+            | Self::ObservePromptReceipt
             | Self::ChangeQueue
             | Self::GetConversation
             | Self::ResumeSession
@@ -120,6 +122,9 @@ impl Method {
             | Self::DeleteWorkspaceLabel
             | Self::ListWorkspaces
             | Self::GetWorkspace
+            | Self::OpenProjectWorkspace
+            | Self::CreateWorkspaceSession
+            | Self::RestoreWorkspace
             | Self::RenameWorkspace
             | Self::PinWorkspace
             | Self::ReleaseWorkspaceAutomation
@@ -267,6 +272,12 @@ impl Method {
             | Self::Diagnostics
             // ADR 0111: a node's log is its administration, done there.
             | Self::ReadNodeLog
+            // Watch admission and monitor actions use the connection
+            // directly authenticated on the checkout's node.
+            | Self::StartChangeWatch
+            | Self::StopOwnChangeWatch
+            | Self::ListBackgroundWork
+            | Self::StopBackgroundWork
             | Self::GetPushKey
             | Self::SubscribePush
             | Self::UnsubscribePush

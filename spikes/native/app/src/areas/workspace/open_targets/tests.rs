@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use gpui::{Entity, TestAppContext, VisualTestContext};
+use gpui::{Context, Entity, TestAppContext, VisualTestContext, Window};
 use vessel_app_link::testing::Scenario;
 use vessel_app_view::machine_book::Name;
 use vessel_app_view::open_targets::{Env, Platform, Request, TargetId};
@@ -17,10 +17,10 @@ use super::system::Computer;
 use crate::shell::Shell;
 
 /// A scratch folder, removed when dropped.
-struct Scratch(PathBuf);
+pub(in crate::areas) struct Scratch(pub(in crate::areas) PathBuf);
 
 impl Scratch {
-    fn new(name: &str) -> Self {
+    pub(in crate::areas) fn new(name: &str) -> Self {
         let dir = std::env::temp_dir().join(format!(
             "vessel-open-{name}-{}-{}",
             std::process::id(),
@@ -31,7 +31,7 @@ impl Scratch {
     }
 
     /// An empty file at `path` under it (a stub: never run).
-    fn file(&self, path: &str) -> PathBuf {
+    pub(in crate::areas::workspace) fn file(&self, path: &str) -> PathBuf {
         let at = self.0.join(path);
         std::fs::create_dir_all(at.parent().unwrap()).unwrap();
         std::fs::write(&at, b"").unwrap();
@@ -56,24 +56,50 @@ struct Fixture<'a> {
     launched: Arc<Recording>,
 }
 
+/// Install the fixture's deterministic PATH and the existing launcher recorder.
+pub(in crate::areas) fn record_launches(shell: &mut Shell, bin: &Path) -> Arc<Recording> {
+    record_launches_with_home(shell, bin, None)
+}
+
+/// Record native dispatch with a synthetic host home and PATH.
+pub(in crate::areas) fn record_launches_with_home(
+    shell: &mut Shell,
+    bin: &Path,
+    home: Option<&Path>,
+) -> Arc<Recording> {
+    let computer = Arc::new(Computer::with(
+        Platform::Other,
+        Env {
+            path: Some(bin.display().to_string()),
+            home: home.map(|home| home.display().to_string()),
+            ..Env::default()
+        },
+    ));
+    let launched = Arc::new(Recording::default());
+    let seam: Arc<dyn super::Launcher> = Arc::<Recording>::clone(&launched);
+    shell.areas.workspace.open.set_computer(computer, seam);
+    launched
+}
+
+/// Put the keys on the rendered primary button.
+pub(in crate::areas::workspace) fn focus_primary(
+    shell: &Shell,
+    window: &mut Window,
+    cx: &mut Context<'_, Shell>,
+) {
+    shell.areas.workspace.open.primary_focus.focus(window, cx);
+}
+
 /// The fixture's machine on this computer, a session open in `root`, and
 /// a PATH of `bin`.
 fn setup<'a>(cx: &'a mut TestAppContext, root: &Path, bin: &Path) -> Fixture<'a> {
     crate::shell::language_tests::init(cx);
     let (link, scene) = Scenario::start(&Name::parse("fixture").unwrap()).unwrap();
     let (shell, cx) = cx.add_window_view(move |window, cx| Shell::with_test_link(window, cx, link));
-    let launched = Arc::new(Recording::default());
     let project = ProjectId::random();
     let context = scene.context();
     let machine = context.machine().as_str().to_owned();
-    let computer = Arc::new(Computer::with(
-        Platform::Other,
-        Env {
-            path: Some(bin.display().to_string()),
-            ..Env::default()
-        },
-    ));
-    shell.update_in(cx, |shell, _window, cx| {
+    let launched = shell.update_in(cx, |shell, _window, cx| {
         let session = SessionId::random();
         let mode = SessionMode::Structured {
             model: None,
@@ -104,8 +130,7 @@ fn setup<'a>(cx: &'a mut TestAppContext, root: &Path, bin: &Path) -> Fixture<'a>
             binding: None,
         });
         shell.add_flow_this_computer(vec![context.node()], cx);
-        let seam: Arc<dyn super::Launcher> = Arc::<Recording>::clone(&launched);
-        shell.areas.workspace.open.set_computer(computer, seam);
+        record_launches(shell, bin)
     });
     Fixture {
         shell,
@@ -374,15 +399,91 @@ fn the_header_s_open_and_its_caret_are_named_buttons(cx: &mut TestAppContext) {
     let caret = node(&arias(fixture.cx), "Choose editor");
     assert!(caret.contains(r#""expanded": true"#), "{caret}");
     // With a file shown in Files, the primary names the file.
-    let file = super::header::Shown {
-        machine: fixture.machine.clone(),
-        project: Some(fixture.project),
-        root: root.clone(),
-        file: Some((root.join("src/main.rs"), Some(3))),
-    };
+    let file = fixture.shell.update(fixture.cx, |shell, _| {
+        let mut shown = shell.shown_workspace().unwrap();
+        shown.file = Some((root.join("src/main.rs"), Some(3)));
+        shown
+    });
     let words = vessel_app_view::Lang::En.open_targets();
     assert_eq!(
         super::header::primary_name(&file, TargetId::Zed, words),
         "Open main.rs in Zed"
     );
+}
+
+#[gpui::test]
+fn keyboard_editor_chooser_keeps_preference_for_only_the_shown_host_and_project(
+    cx: &mut TestAppContext,
+) {
+    let (bin, work) = (Scratch::new("keys-bin"), Scratch::new("keys-work"));
+    let _code = bin.file("code");
+    let zed = bin.file("zed");
+    let root = work.0.clone();
+    let mut fixture = setup(cx, &root, &bin.0);
+    fixture.shell.update_in(fixture.cx, |shell, window, cx| {
+        window.activate_window();
+        shell.route = crate::routes::Route::Session;
+        cx.notify();
+    });
+    let handle = fixture.cx.update(|window, _| window.window_handle());
+    assert!(fixture.cx.simulate_accessibility_activation(handle));
+    let targets = listed(&mut fixture, &root).unwrap();
+    fixture.shell.update_in(fixture.cx, |shell, window, cx| {
+        shell.areas.workspace.open.caret_focus.focus(window, cx);
+    });
+    fixture.cx.simulate_keystrokes("enter");
+    fixture.cx.run_until_parked();
+    assert!(node(&arias(fixture.cx), "Choose editor").contains(r#""expanded": true"#));
+    fixture.cx.simulate_keystrokes("down down enter");
+    fixture.cx.run_until_parked();
+    assert!(fixture.launched.asked().is_empty());
+    fixture.shell.update_in(fixture.cx, |shell, window, cx| {
+        assert_eq!(
+            shell.preferred_target(&fixture.machine, Some(fixture.project), &targets),
+            Some(TargetId::Zed)
+        );
+        assert_eq!(
+            shell.preferred_target("other-host", Some(fixture.project), &targets),
+            Some(TargetId::VsCode)
+        );
+        assert_eq!(
+            shell.preferred_target(&fixture.machine, Some(ProjectId::random()), &targets),
+            Some(TargetId::VsCode)
+        );
+        focus_primary(shell, window, cx);
+    });
+    fixture.cx.simulate_keystrokes("space");
+    fixture.cx.run_until_parked();
+    assert_eq!(
+        fixture.launched.asked(),
+        [Launched::Start(zed, vec![root.into_os_string()])]
+    );
+}
+
+#[gpui::test]
+fn pressing_the_header_for_a_missing_workspace_shows_the_error_without_launching(
+    cx: &mut TestAppContext,
+) {
+    let (bin, work) = (Scratch::new("error-bin"), Scratch::new("error-work"));
+    let _code = bin.file("code");
+    let missing = work.0.join("gone");
+    let mut fixture = setup(cx, &missing, &bin.0);
+    fixture.shell.update_in(fixture.cx, |shell, window, cx| {
+        window.activate_window();
+        shell.route = crate::routes::Route::Session;
+        cx.notify();
+    });
+    assert!(listed(&mut fixture, &missing).is_some());
+    let primary = fixture.cx.debug_bounds("open-in-editor-primary").unwrap();
+    fixture
+        .cx
+        .simulate_click(primary.center(), gpui::Modifiers::none());
+    fixture.cx.run_until_parked();
+    fixture.shell.update(fixture.cx, |shell, _| {
+        assert_eq!(
+            shell.areas.toasts.shown().unwrap().text,
+            format!("Path does not exist: {}", missing.display())
+        );
+    });
+    assert!(fixture.launched.asked().is_empty());
 }

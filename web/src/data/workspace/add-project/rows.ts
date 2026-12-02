@@ -1,8 +1,4 @@
-// What each page of the Add project sheet lists and says, Paseo's
-// `add-project-flow.tsx` rows, titles, placeholders and state words
-// (pinned 0.15.4), host as machine. Pure: the sheet
-// (`features/projects/add-project-flow.tsx`) feeds it what it read and
-// acts on the chosen row's action.
+// Builds the visible rows and labels shared by rendering and keyboard selection.
 
 import type {
   AddProjectMachine,
@@ -52,6 +48,7 @@ export interface FlowRow {
   subtitle: string | null;
   mark: RowMark;
   disabled: boolean;
+  typed?: boolean;
   action: RowAction;
 }
 
@@ -153,6 +150,7 @@ export function buildRows(input: RowInputs): FlowRow[] {
                 : option.path,
           mark: "folder",
           disabled: false,
+          typed: option.kind === "path",
           action: { kind: "add-path", path: option.path },
         };
       });
@@ -167,6 +165,7 @@ export function buildRows(input: RowInputs): FlowRow[] {
           subtitle: repository.description,
           mark: "github",
           disabled: false,
+          typed: repository.updatedAt === null,
           action: { kind: "repository", repository },
         }),
       );
@@ -201,7 +200,7 @@ export function buildRows(input: RowInputs): FlowRow[] {
     case "new-directory-parent":
       return usable(
         buildDirectoryOptions({
-          recentPaths: input.recentPaths,
+          recentPaths: buildSuggestedParentDirectories(input.recentPaths),
           machinePaths: input.machinePaths,
           query: page.query,
         }),
@@ -274,7 +273,8 @@ export function pageInput(page: AddProjectPage): string {
 
 /** The words while the page's action runs. */
 export function progressText(page: AddProjectPage): string {
-  if (page.kind === "github-location") return "Cloning project...";
+  if (page.kind === "github-location" || page.kind === "github-search")
+    return "Cloning project...";
   if (page.kind === "new-directory-name") return "Creating directory...";
   return "Adding project...";
 }
@@ -285,7 +285,16 @@ export function emptyText(
   machine: AddProjectMachine | null,
 ): string {
   if (page.kind === "host") return "No connected machines";
-  if (page.kind === "github-search") return "Enter a GitHub URL or owner/repo";
+  if (page.kind === "github-search") {
+    if (machine?.canSearchGithubRepositories !== true)
+      return "Enter a GitHub URL or owner/repo";
+    return page.query.trim() === ""
+      ? "No repositories yet"
+      : "No matching repositories";
+  }
+  if (page.kind === "directory-search") {
+    return page.query.trim() === "" ? "No folders yet" : "No matching folders";
+  }
   if (page.kind === "method") return addProjectMethodEmptyText(machine);
   return "No matching options";
 }

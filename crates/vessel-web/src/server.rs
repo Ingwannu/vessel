@@ -24,7 +24,7 @@ use crate::registry::{Registry, chain};
 use crate::source::NodeSource;
 use crate::token::LaunchToken;
 use crate::wire::Status;
-use crate::{files, preview, socket};
+use crate::{composer_drafts, files, preview, socket};
 
 /// How `vessel ui` serves.
 #[derive(Debug, Clone)]
@@ -92,6 +92,7 @@ pub(crate) struct Ui<S> {
     pub(crate) registry: Arc<Registry<S>>,
     /// The page's preferences and drafts.
     pub(crate) keeper: Keeper,
+    pub(crate) composer_drafts: composer_drafts::Repository,
     /// The HTML previews' documents (ADR 0122).
     pub(crate) previews: preview::Previews,
 }
@@ -130,6 +131,12 @@ pub async fn serve<S: NodeSource>(
         tracing::warn!(%message, "the page's preferences and drafts are kept until vessel ui stops");
         message
     });
+    let composer_drafts = composer_drafts::Repository::new(
+        files
+            .as_ref()
+            .ok()
+            .and_then(|paths| paths.drafts.as_deref()),
+    );
     let (keeper, kept) = Keeper::start(files, connections.child_token()).await;
     let ui = Arc::new(Ui {
         auth,
@@ -137,12 +144,18 @@ pub async fn serve<S: NodeSource>(
         hello_deadline: config.hello_deadline,
         registry: Registry::new(source, config.backoff, connections),
         keeper,
+        composer_drafts,
         previews: preview::Previews::default(),
     });
     let app = Router::new()
         .route("/api/status", get(status::<S>))
         .route("/api/ws", get(socket::upgrade::<S>))
         .route("/api/preview", post(preview::put::<S>))
+        .route("/api/composer-drafts", post(composer_drafts::record::<S>))
+        .route(
+            "/api/composer-drafts/stage",
+            post(composer_drafts::stage::<S>),
+        )
         .route("/preview/{id}", get(preview::show::<S>))
         .fallback(page::<S>)
         .with_state(ui)

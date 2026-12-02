@@ -36,6 +36,7 @@ fn grouped_counts_and_dates_use_the_language_inside_messages() {
 fn local_time_and_timestamp_use_folder_patterns_and_english_fallback() {
     let en = Translator::get(ENGLISH).unwrap();
     let ko = Translator::get(Locale::from_tag("ko").unwrap()).unwrap();
+    let es = Translator::get(Locale::from_tag("es").unwrap()).unwrap();
     let day = chrono::NaiveDate::from_ymd_opt(2026, 11, 13).unwrap();
     let time = chrono::NaiveTime::from_hms_opt(15, 4, 0).unwrap();
     let clock = Date::Time {
@@ -70,6 +71,10 @@ fn local_time_and_timestamp_use_folder_patterns_and_english_fallback() {
     assert_eq!(
         ko.examples().timestamp(&stamp).unwrap(),
         "페어링 일시: \u{2068}2026년 11월 13일 금요일 15:04 UTC\u{2069}"
+    );
+    assert_eq!(
+        es.examples().timestamp(&stamp).unwrap(),
+        "Emparejado el \u{2068}vie, 13 de nov de 2026 a las 15:04 UTC\u{2069}."
     );
     for (count, english, korean) in [
         (1, "in \u{2068}1\u{2069} minute", "\u{2068}1\u{2069}분 후"),

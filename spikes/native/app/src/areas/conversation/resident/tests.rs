@@ -185,7 +185,7 @@ fn scoped_hidden_records_and_effect_settlement_reach_only_the_admitted_timeline(
         );
         let seat = ResidentSeat::main(a.clone());
         let captured = seat.clone();
-        assert!(!seat.get(shell).unwrap().collapse);
+        assert_eq!(seat.get(shell).unwrap().display, ConversationDisplay::Full);
         seat.get_mut(shell).unwrap().list.reveal(0, Reveal::Top);
         assert_eq!(text(captured.get(shell).unwrap()), "A");
         let origin_seat = assert_origin_is_separate(shell, cx, &seat, a.clone());
@@ -314,7 +314,7 @@ fn a_clean_snapshot_moves_the_real_rows_disclosures_and_scroll_while_holds_retur
         };
         let restored = snapshot.restore(token).unwrap();
         assert_eq!(restored.timeline.entries().len(), 2);
-        assert!(restored.toggled.contains(&0));
+        assert!(restored.reasoning_open(0));
         assert_eq!(restored.list.top(), before);
     });
 }
@@ -347,8 +347,7 @@ fn assert_unrelated_origin_closed(shell: &Shell) {
             .origin()
             .get(shell)
             .unwrap()
-            .toggled
-            .contains(&0)
+            .reasoning_open(0)
     );
 }
 
@@ -387,10 +386,10 @@ fn cloned_row_seats_keep_recursive_origin_context_and_refuse_stale_dispatch(
             EntryKind::Thought { text } if text == "A deep origin")
         );
         shell.toggle_entry(&captured, 0, cx);
-        assert!(deep.get(shell).unwrap().toggled.contains(&0));
+        assert!(deep.get(shell).unwrap().reasoning_open(0));
         assert_unrelated_origin_closed(shell);
         shell.toggle_entry(&captured, 0, cx);
-        assert!(!deep.get(shell).unwrap().toggled.contains(&0));
+        assert!(!deep.get(shell).unwrap().reasoning_open(0));
         shell
             .areas
             .session_residents

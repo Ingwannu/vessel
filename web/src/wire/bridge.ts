@@ -2,7 +2,7 @@
 // `VESSEL_WRITE_TS=1 cargo test --features ts typescript` in the crate that
 // generates this file rewrites it, and CI fails while it differs.
 
-import type { Call, EventRecord, EventSeq, HarnessKind, LimitKey, Method, NodeId, NodeInfo, OptionId, OptionValueId, PairingOffer, ProfileName, ProtocolVersion, Reply, SessionId, TerminalId, UsageSourceId, WireError } from "./proto";
+import type { Call, EventRecord, EventSeq, HarnessKind, LimitKey, Method, NodeId, NodeInfo, OptionId, OptionValueId, PairingOffer, ProfileName, ProtocolVersion, Reply, SessionId, TerminalId, UsageReportId, UsageSourceId, WireError } from "./proto";
 
 /**
  * One of the page's actions: 1 to 48 characters of `a-z`, `0-9` and `-`,
@@ -154,7 +154,11 @@ node: NodeKey,
  * `Call`, so that a call this bridge cannot read is still
  * answered, by id.
  */
-call: Call, } | { "type": "follow", 
+call: Call, } | { "type": "cancel_observation", 
+/**
+ * The exact observation call id on this socket.
+ */
+id: CallId, } | { "type": "follow", 
 /**
  * The browser's id for the stream.
  */
@@ -671,7 +675,15 @@ destination: OpenLocationDestination, } } | { "set": "pull_request_location", "v
 /**
  * The names picked; `""` is Unlabelled.
  */
-picks: Array<string>, } } | { "set": "sidebar_usage", "value": boolean } | { "set": "sidebar_trailing", "value": SidebarTrailing } | { "set": "usage_display", "value": UsageDisplay } | { "set": "usage_host", "value": NodeId | null } | { "set": "usage_pins", "value": Array<UsagePin> | null } | { "set": "shortcuts", "value": { 
+picks: Array<string>, } } | { "set": "sidebar_usage", "value": boolean } | { "set": "sidebar_trailing", "value": SidebarTrailing } | { "set": "usage_display", "value": UsageDisplay } | { "set": "usage_host", "value": NodeId | null } | { "set": "usage_pins", "value": Array<UsagePin> | null } | { "set": "usage_card_visibility", "value": { 
+/**
+ * Exact report identity.
+ */
+id: UsageReportId, 
+/**
+ * Whether the card and its pinned windows show.
+ */
+visible: boolean, } } | { "set": "usage_card_first", "value": UsageReportId } | { "set": "shortcuts", "value": { 
 /**
  * At most [`MAX_EDITS`].
  */
@@ -946,7 +958,7 @@ ended: boolean,
 labels: Array<string>, 
 /**
  * Whether the footer shows the usage summary (Paseo's footer item,
- * off by default; ADR 0107).
+ * on by default; ADR 0107).
  */
 usage: boolean, 
 /**
@@ -1087,4 +1099,12 @@ host: NodeId | null,
 /**
  * None follows the sources' defaults; a list pins exactly those.
  */
-pins: Array<UsagePin> | null, };
+pins: Array<UsagePin> | null, 
+/**
+ * Explicitly arranged report cards, before the natural order.
+ */
+card_order: Array<UsageReportId>, 
+/**
+ * Local visibility choices by exact report identity.
+ */
+card_visibility: { [key in UsageReportId]: boolean }, };

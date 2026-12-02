@@ -10,6 +10,7 @@ use vessel_app_view::terminal::{Focus, Others, QueryDuty, TerminalModel, query_d
 use vessel_app_view::terminal_tabs::{Failure, Trouble};
 use vessel_proto::{EventRecord, TerminalId};
 
+use super::find::PaneFind;
 use super::{PaneKey, Stage};
 use crate::areas::terminal::replay::{refit, replay_all};
 use crate::shell::Shell;
@@ -235,6 +236,10 @@ impl Shell {
         let Some(mut model) = pane.model.take() else {
             return;
         };
+        super::select::discard_stale_selection(pane, model.grid());
+        if pane.find.as_ref().is_some_and(PaneFind::can_move) {
+            pane.viewport.pin_live_for_output(model.grid());
+        }
         let history = std::mem::take(&mut pane.history);
         let live = std::mem::take(&mut pane.live);
         let duty = query_duty(pane.origin, focused, pane.typed, Others::NoneQualify);
@@ -282,6 +287,7 @@ impl Shell {
         refit(&mut model, pane.fit);
         // The scrollback setting may have changed while the model was away.
         model.set_scrollback(pane.scrollback);
+        super::select::copy_after_parse(pane, &model, cx);
         pane.model = Some(model);
         if let Ok(replies) = std::str::from_utf8(replies)
             && !replies.is_empty()

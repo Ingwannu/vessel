@@ -121,6 +121,11 @@ Paseo 0.15.4 paths are relative to `packages/`.
   devices edit one machine's list, the later save wins. A move made from a stale list after another device's edit
   overwrites that edit; a page or window reads the list again when it is shown or comes back to the front (P5w node
   review note 2, P5n app review note).
+- **Native Settings host changes.** Changing the selected host closes its
+  editor and remove dialog. Save checks both the selected host and the input
+  identity, since two hosts can have a profile with the same ID and writes
+  replace the whole list. A write already submitted settles in its original
+  host's listing. Returning to Terminals uses the existing host read.
 - **Not here:**
   - the "Terminal agents" hooks card (ADR 0089, P6);
   - the New-workspace launch picker (TRACKER 493 and 14), for which `ProfileLaunch.prompt` is the wire.

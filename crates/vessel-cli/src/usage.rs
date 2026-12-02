@@ -2,14 +2,22 @@
 use crate::args::{LookupChoice, Period};
 mod limits;
 mod limits_render;
-use crate::args::{Target, UsageCommand};
+mod reports;
+use crate::args::{Target, UsageCommand, parity::Presentation};
 use crate::{connect::connect, error::CliError, io};
 use std::fmt::Write as _;
 use vessel_proto::usage::{QueryUsage, UsagePeriod, UsageSampleKind, UsageScope, UsageTotals};
 
-pub(crate) async fn run(target: &Target, command: UsageCommand) -> Result<(), CliError> {
+pub(crate) async fn run(
+    target: &Target,
+    command: UsageCommand,
+    presentation: Presentation,
+) -> Result<(), CliError> {
     let client = connect(target).await?.client;
     let (scope, period, after) = match command {
+        UsageCommand::Report(report) => {
+            return reports::run(&client, report, presentation).await;
+        }
         UsageCommand::Limits {
             harness,
             profile,

@@ -28,6 +28,10 @@ use super::frame::note;
 use super::panels::{ImagePanel, ImageState};
 use crate::shell::Shell;
 
+#[cfg(test)]
+#[cfg(not(target_arch = "wasm32"))]
+mod tests;
+
 /// The image panel: Loading, the error's words, or the image zoomable.
 pub(super) fn image(
     shell: &Shell,
@@ -39,25 +43,30 @@ pub(super) fn image(
     let words = shell.t.lang.viewers();
     let picture = match &image.state {
         ImageState::Loading => return note(words.loading_file, tokens).into_any_element(),
-        ImageState::Failed(why) => {
-            return div()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .p(px(spacing::S4))
-                .text_color(tokens.danger)
-                .child(why.clone())
-                .into_any_element();
-        }
+        ImageState::Failed(why) => return failed(why, tokens),
         ImageState::Ready(picture) => picture,
     };
+    // The SDK verified the transferred bytes. Their image format is only
+    // known once the shared decoder settles for this exact asset.
+    let decoded = match crate::areas::composer::decode_image(
+        gpui::ImageSource::Image(std::sync::Arc::clone(picture)),
+        window,
+        cx,
+    ) {
+        None => return note(words.loading_file, tokens).into_any_element(),
+        Some(Err(_)) => return failed(shell.words.composer().image_failed(), tokens),
+        Some(Ok(decoded)) => decoded,
+    };
+    let Some(content) = image_extent(&decoded) else {
+        return failed(shell.words.composer().image_failed(), tokens);
+    };
     let probe = Rc::clone(&image.canvas);
-    let drawn = probe
-        .get()
-        .and_then(|bounds| decoded(picture, bounds, window, cx));
+    let canvas_size = probe.get().and_then(|bounds| {
+        Extent::new(f32::from(bounds.size.width), f32::from(bounds.size.height))
+    });
     let mut element = div()
         .id("code-image")
+        .debug_selector(|| "code-image-ready".to_owned())
         .size_full()
         .relative()
         .overflow_hidden()
@@ -75,7 +84,7 @@ pub(super) fn image(
             .absolute()
             .size_full(),
         );
-    if let Some((content, canvas_size, decoded)) = drawn {
+    if let Some(canvas_size) = canvas_size {
         let viewport = image
             .viewport
             .filter(|viewport| viewport.canvas() == canvas_size)
@@ -98,27 +107,25 @@ pub(super) fn image(
         .into_any_element()
 }
 
-/// The image's decoded pixels and size, and the panel's, once both are
-/// known: GPUI decodes asynchronously, its asset cache keyed by the image.
-fn decoded(
-    picture: &std::sync::Arc<gpui::Image>,
-    bounds: Bounds<Pixels>,
-    window: &mut Window,
-    cx: &mut Context<'_, Shell>,
-) -> Option<(Extent, Extent, std::sync::Arc<gpui::RenderImage>)> {
-    let canvas = Extent::new(f32::from(bounds.size.width), f32::from(bounds.size.height))?;
-    let decoded = crate::areas::composer::decode_image(
-        gpui::ImageSource::Image(std::sync::Arc::clone(picture)),
-        window,
-        cx,
-    )?
-    .ok()?;
+fn failed(why: &str, tokens: &Tokens) -> AnyElement {
+    div()
+        .debug_selector(|| "code-image-failed".to_owned())
+        .size_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .p(px(spacing::S4))
+        .text_color(tokens.danger)
+        .child(why.to_owned())
+        .into_any_element()
+}
+
+fn image_extent(decoded: &gpui::RenderImage) -> Option<Extent> {
     let pixels = decoded.size(0);
-    let content = Extent::new(
+    Extent::new(
         f32::from(Pixels::from(u32::from(pixels.width))),
         f32::from(Pixels::from(u32::from(pixels.height))),
-    )?;
-    Some((content, canvas, decoded))
+    )
 }
 
 /// The pointer's input over the image: hover shows the toolbar, a drag

@@ -1,4 +1,5 @@
-//! Settings › Agents' "Release idle agents", as Paseo's
+//! The ordinary settings and confirmed switches for Settings › Agents.
+//! "Release idle agents" follows Paseo's
 //! `IdleRuntimeCleanupCard` (`screens/settings/idle-runtime-cleanup-card.tsx`),
 //! over the node's own setting: how long an idle session's agent runs
 //! before it is parked (`node.settings`, `node.set_settings`, protocol 12;
@@ -21,8 +22,9 @@
 //! - Cost: minutes other than 60 are kept only until the switch is turned
 //!   off and on again; the command line still sets any number.
 
+use vessel_proto::mcp::{Injection, VESSEL_TOOLS_PROTOCOL};
 use vessel_proto::parking::ParkAfter;
-use vessel_proto::settings::NodeSettings;
+use vessel_proto::settings::{APPEND_SYSTEM_PROMPT_PROTOCOL, AppendPromptTransport, NodeSettings};
 use vessel_proto::{ErrorCode, ProtocolVersion};
 
 use crate::devices::{MachineKey, Ticket};
@@ -70,6 +72,17 @@ pub struct Switch {
     pub refused: Option<Problem>,
 }
 
+/// The confirmed tools choice and the status of a separate tools write.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ToolsSwitch {
+    /// What the machine confirmed.
+    pub injection: Injection,
+    /// The control waits for this write to settle.
+    pub pending: bool,
+    /// Why the last write failed, when it did.
+    pub refused: Option<Problem>,
+}
+
 /// One machine's setting as the page knows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Page {
@@ -78,6 +91,8 @@ pub struct Page {
     read: Option<Result<NodeSettings, Problem>>,
     pending: bool,
     refused: Option<Problem>,
+    tools_pending: Option<Ticket>,
+    tools_refused: Option<Problem>,
 }
 
 impl Page {
@@ -90,6 +105,8 @@ impl Page {
             read: None,
             pending: false,
             refused: None,
+            tools_pending: None,
+            tools_refused: None,
         }
     }
 
@@ -107,7 +124,10 @@ impl Page {
         ticket: Ticket,
         result: Result<NodeSettings, Problem>,
     ) -> bool {
-        if machine != &self.machine || ticket != self.ticket {
+        if machine != &self.machine
+            || ticket != self.ticket
+            || (!self.pending && self.read.is_some())
+        {
             return false;
         }
         if self.pending {
@@ -116,7 +136,10 @@ impl Page {
             match result {
                 Ok(settings) => {
                     self.refused = None;
-                    self.read = Some(Ok(settings));
+                    // A tools write can finish independently of this one.
+                    if let Some(Ok(kept)) = &mut self.read {
+                        kept.park_after = settings.park_after;
+                    }
                 }
                 Err(problem) => self.refused = Some(problem),
             }
@@ -144,6 +167,69 @@ impl Page {
         self.ticket = ticket;
         self.pending = true;
         Some(next)
+    }
+
+    /// The tools card requires both a negotiated protocol and a reported value.
+    #[must_use]
+    pub fn tools(&self, protocol: Option<ProtocolVersion>) -> Option<ToolsSwitch> {
+        if protocol? < VESSEL_TOOLS_PROTOCOL? {
+            return None;
+        }
+        let injection = self.read.as_ref()?.as_ref().ok()?.vessel_tools?;
+        Some(ToolsSwitch {
+            injection,
+            pending: self.tools_pending.is_some(),
+            refused: self.tools_refused,
+        })
+    }
+
+    /// Start a tools-only patch, leaving the confirmed position in place.
+    pub fn toggle_tools(
+        &mut self,
+        protocol: Option<ProtocolVersion>,
+        ticket: Ticket,
+    ) -> Option<Injection> {
+        let switch = self.tools(protocol)?;
+        if switch.pending {
+            return None;
+        }
+        self.tools_pending = Some(ticket);
+        self.tools_refused = None;
+        Some(match switch.injection {
+            Injection::Off => Injection::On,
+            Injection::On => Injection::Off,
+        })
+    }
+
+    /// Keep only the tools field from its receipt. True means the switch moved.
+    pub fn tools_answered(&mut self, ticket: Ticket, result: Result<Injection, Problem>) -> bool {
+        if self.tools_pending != Some(ticket) {
+            return false;
+        }
+        self.tools_pending = None;
+        match result {
+            Ok(injection) => {
+                let Some(Ok(kept)) = &mut self.read else {
+                    return false;
+                };
+                kept.vessel_tools.replace(injection) != Some(injection)
+            }
+            Err(problem) => {
+                self.tools_refused = Some(problem);
+                false
+            }
+        }
+    }
+
+    /// Show the prompt card where the page does: a known supported transport.
+    #[must_use]
+    pub fn supports_prompt(&self, protocol: Option<ProtocolVersion>) -> bool {
+        protocol
+            .zip(APPEND_SYSTEM_PROMPT_PROTOCOL)
+            .is_some_and(|(spoken, required)| spoken >= required)
+            && matches!(&self.read, Some(Ok(settings)) if settings
+                .append_system_prompt_transports.as_ref()
+                .is_some_and(|transports| transports.contains(&AppendPromptTransport::CodexAppServer)))
     }
 
     /// What the card shows; `protocol` is the machine's.

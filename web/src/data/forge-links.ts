@@ -102,7 +102,7 @@ export function forgeOf(origin: OriginRepo): ForgeId | null {
   if (origin.kind === "github") {
     return "github";
   }
-  const name = hostName(origin.host);
+  const name = hostName(origin.web_host ?? origin.host);
   return FORGES.find((forge) => forge.cloudHosts.includes(name))?.id ?? null;
 }
 
@@ -206,7 +206,7 @@ export function forgeLink(
  * `buildForgeBlobUrl`, which take the forge as given). */
 export function forgePage(
   id: ForgeId,
-  origin: Pick<OriginRepo, "host" | "path">,
+  origin: Pick<OriginRepo, "host" | "path" | "web_host">,
   branch: string | null | undefined,
   file: LinkedFile | null,
 ): ForgeLink | null {
@@ -221,7 +221,7 @@ export function forgePage(
     return null;
   }
   const forge = forgeById(id);
-  const base = `https://${authority(forge, origin.host)}/${origin.path}`;
+  const base = `https://${authority(forge, origin.web_host ?? origin.host)}/${origin.path}`;
   const ref = encodeSegments(trimmed);
   if (file === null) {
     return {

@@ -1,12 +1,12 @@
 //! Protocol 10's project calls (track B, ADR 0027) and protocol 34's new
 //! directory (ADR 0113): routing only; the work is `crate::workspace`'s.
 
-use vessel_proto::registry::CreateProjectDirectory;
+use vessel_proto::registry::{CreateProjectDirectory, OPEN_PROJECT_WORKSPACE_PROTOCOL};
 use vessel_proto::workspace::{
     AddProject, ApproveCommands, CloneProject, GetProject, GetProjectCommands, InitProject,
     ListProjects, ProjectCommands, ProjectInfo, ProjectList, RemoveProject,
 };
-use vessel_proto::{Ack, WireError};
+use vessel_proto::{Ack, ErrorCode, WireError};
 
 use super::{Connection, NodeService};
 use crate::principal::Principal;
@@ -52,9 +52,28 @@ impl NodeService {
     /// `project.add`.
     pub(crate) async fn add_project(
         &self,
-        _: &Connection,
+        connection: &Connection,
         request: AddProject,
     ) -> Result<ProjectInfo, WireError> {
+        if let Some(node) = request.exact_node {
+            if OPEN_PROJECT_WORKSPACE_PROTOCOL.is_none_or(|since| connection.protocol() < since) {
+                return Err(WireError::new(
+                    ErrorCode::Unsupported,
+                    "exact directory registration is unavailable",
+                ));
+            }
+            if node != self.links.node() {
+                return Err(WireError::new(
+                    ErrorCode::Conflict,
+                    "project directory is on a different node",
+                ));
+            }
+            return self
+                .workspaces
+                .register_open_directory(request.path, request.name)
+                .await
+                .map_err(|error| wire(&error));
+        }
         self.workspaces
             .add_project(request.path, request.name)
             .await

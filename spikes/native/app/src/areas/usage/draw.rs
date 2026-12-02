@@ -5,8 +5,8 @@ use super::{
 };
 use crate::shell::Shell;
 use vessel_app_kit::ui::{
-    AnyElement, Context, Div, FluentBuilder as _, IntoElement as _, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, div, px,
+    AnyElement, Context, Div, FluentBuilder as _, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use vessel_app_kit::{
     Tokens, TypeExt as _,
@@ -40,7 +40,7 @@ pub(crate) fn render(
             .child(message(text.loading(), tokens))
             .into_any_element(),
         Target::NoMachines => body
-            .child(message(shell.t.lang.settings().no_machines, tokens))
+            .child(message(shell.words.settings_frame().no_machines(), tokens))
             .into_any_element(),
         Target::Offline(_) => body
             .child(message(text.offline(), tokens))
@@ -296,6 +296,7 @@ pub(super) fn display_controls(
     }
     let shown = super::sidebar::visible(shell);
     let visibility = settings::switch("usage-show-sidebar", shown, true, compact, 0, tokens)
+        .debug_selector(|| "usage-show-sidebar".to_owned())
         .on_click(cx.listener(move |shell, _, window, cx| {
             if super::options::admitted(shell, &receipt) {
                 shell.usage_show_sidebar(!shown, window, cx);

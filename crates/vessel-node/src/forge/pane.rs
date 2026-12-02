@@ -12,7 +12,7 @@
 //! - Choice: read the forge on each call (a person's priority), not kept;
 //!   the pane asks once when it opens and on refresh, as Paseo's queries.
 
-use vessel_forge::ForgeError;
+use vessel_forge::{ForgeError, Priority};
 use vessel_proto::forge::{
     CheckDetails, ForgeAccess, ForgeHost, PullRequestView, PullTimeline, RunId,
 };
@@ -38,7 +38,10 @@ impl Forges {
             });
         };
         let repo = &pull.summary.repo;
-        match forge.timeline(repo, pull.summary.number).await {
+        match forge
+            .timeline(repo, pull.summary.number, Priority::Person)
+            .await
+        {
             Ok(timeline) => PullTimeline {
                 access: view.access.clone(),
                 number: Some(pull.summary.number),

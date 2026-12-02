@@ -354,6 +354,7 @@ impl Shell {
             | Route::Archive
             | Route::Pair
             | Route::Settings
+            | Route::Workspace
             | Route::Plugin => false,
         };
         context.focus = if self.areas.palette.is_open() {

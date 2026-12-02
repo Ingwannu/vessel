@@ -12,6 +12,7 @@ import type { ReactNode } from "react";
 
 import { useFleetState } from "../../context";
 import { servesAccountReports } from "../../data/account-usage/calls";
+import { visibleUsageReports } from "../../data/account-usage/card-layout";
 import { type QuotaCard, quotaCards } from "../../data/account-usage/cards";
 import type { QuotaInstant } from "../../data/account-usage/clock";
 import { consentRows } from "../../data/account-usage/consent";
@@ -89,6 +90,7 @@ export function PlanControls({ plan }: { plan: PlanUsageState }) {
         </Tooltip>
       ) : null}
       <UsageOptions
+        reports={ready?.reports ?? null}
         lookup={
           ready === null
             ? null
@@ -209,6 +211,7 @@ function PlanBody({
     );
   }
   const { usage, inSidebar, change } = prefsOf;
+  const shownReports = visibleUsageReports(ready.reports, usage, locale);
   const pinsFor = (card: QuotaCard): WindowPins | undefined =>
     inSidebar
       ? {
@@ -216,7 +219,7 @@ function PlanBody({
             isPinned(
               usage.pins,
               { source: card.source, window },
-              ready.reports,
+              shownReports,
               display,
             ),
           toggle: (window) => {
@@ -225,14 +228,14 @@ function PlanBody({
               value: togglePin(
                 usage.pins,
                 { source: card.source, window },
-                ready.reports,
+                shownReports,
                 display,
               ),
             });
           },
         }
       : undefined;
-  const cards = quotaCards(ready.reports, display, locale, now);
+  const cards = quotaCards(shownReports, display, locale, now);
   const consent = consentRows(ready.reports);
   return (
     <>

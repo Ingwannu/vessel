@@ -46,6 +46,7 @@ async fn add(client: &NodeClient, root: &Path) -> ProjectInfo {
         .call(AddProject {
             path: root.to_path_buf(),
             name: None,
+            exact_node: None,
         })
         .await
         .unwrap()

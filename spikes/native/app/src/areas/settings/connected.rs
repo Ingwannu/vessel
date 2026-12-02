@@ -26,14 +26,14 @@ pub(crate) fn section(shell: &Shell, tokens: &Tokens, compact: bool) -> Option<D
     if machines.is_empty() {
         return None;
     }
-    let words = shell.t.lang.settings();
+    let words = shell.words.about();
     let mut card = settings::card(tokens);
     for (index, machine) in machines.iter().enumerate() {
         let value = div()
             .flex_shrink_0()
             .type_(Type::Body)
             .text_color(tokens.neutral.foreground_muted)
-            .child(version_text(machine, words.offline));
+            .child(version_text(machine, words.machine_offline()));
         card = card.child(settings::row_at(
             machine.name.clone(),
             None,
@@ -44,7 +44,7 @@ pub(crate) fn section(shell: &Shell, tokens: &Tokens, compact: bool) -> Option<D
             tokens,
         ));
     }
-    Some(settings::section(words.connected_machines, card, tokens))
+    Some(settings::section(words.connected_machines(), card, tokens))
 }
 
 /// What the row's value says (Paseo's `formatVersionWithPrefix`).

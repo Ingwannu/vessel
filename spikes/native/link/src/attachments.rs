@@ -55,6 +55,8 @@ pub(crate) use read::spawn as spawn_read;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use send::{content, spawn};
 
+pub mod receipts;
+
 /// What a composer's files ask of the link (one command, so the link's
 /// command loop stays one screen of dispatch).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -71,6 +73,8 @@ pub enum Files {
     Create(Create),
     /// A prompt with the files already sent for it.
     Prompt(Arc<WithFiles>),
+    /// Read the original admitted prompt receipt without sending anything.
+    ObservePrompt(Box<receipts::ReceiptLookup>),
     /// Read a sent image back from its node beside the other commands;
     /// answered `Answer::Read`.
     Read(Sent),
@@ -98,6 +102,13 @@ pub enum Answer {
         prompt: Arc<WithFiles>,
         /// The existing prompt result; uncertainty never authorizes replay.
         result: Result<vessel_proto::Delivered, SubmitFailure>,
+    },
+    /// A read-only lookup settled or was refused for this exact admission.
+    Receipt {
+        /// Original lookup, including its captured connection.
+        lookup: Box<receipts::ReceiptLookup>,
+        /// Positively accepted disposition if the receipt matches.
+        accepted: Option<vessel_proto::Delivered>,
     },
     /// A session resumed before its files upload; failure is translated by the area.
     Woke {
@@ -187,7 +198,7 @@ pub enum Step {
 
 /// A prompt with the files already sent for it (queued when a turn runs):
 /// its text, then each file, as the CLI sends them.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct WithFiles {
     /// Original admitted alias, node and epoch; never refreshed during completion.
     pub connection: vessel_app_view::connection::ConnectionContext,
@@ -206,8 +217,39 @@ pub struct WithFiles {
     pub context: Option<vessel_app_view::composer::context::Submission>,
     /// The files, as `attachment.finish` returned them.
     pub attachments: Vec<AttachmentRef>,
+    /// Nontext content kept from a queued prompt in the same session.
+    pub queued: Vec<vessel_proto::ContentBlock>,
+    /// Device-only checkpoint metadata. None is used by isolated links and
+    /// attachment callers that have a separate owning editor.
+    pub recovery: Option<PromptRecovery>,
     /// What it does while a turn runs.
     pub delivery: Delivery,
+}
+
+impl std::fmt::Debug for WithFiles {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WithFiles")
+            .field("session", &self.session)
+            .field("message", &self.message)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The ordinary draft revision and immutable local files carried by a prompt.
+#[derive(Clone, PartialEq, Eq)]
+pub struct PromptRecovery {
+    /// Source tab for an explicitly authorised first workspace prompt.
+    pub workspace: Option<receipts::WorkspacePromptSource>,
+    /// None if the typed text was not an ordinary checkpoint.
+    pub draft_at: Option<chrono::DateTime<chrono::Utc>>,
+    /// Local records keep bytes reachable until delivery can be reconciled.
+    pub files: Vec<vessel_app_view::composer::local::LocalRecord>,
+}
+
+impl std::fmt::Debug for PromptRecovery {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PromptRecovery").finish_non_exhaustive()
+    }
 }
 
 /// Why an image download was refused before its bytes reached the UI.
@@ -329,4 +371,7 @@ pub enum SubmitFailure {
     /// A transport deadline cannot prove whether the node accepted the input.
     #[error("the attachment prompt outcome is unknown after its deadline")]
     TimedOut,
+    /// The keyed owner did not prove acceptance for this exact request.
+    #[error("the original prompt receipt has not been confirmed")]
+    ReceiptUnconfirmed,
 }

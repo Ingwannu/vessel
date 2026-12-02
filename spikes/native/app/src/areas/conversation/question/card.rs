@@ -5,6 +5,7 @@
 //! view's (`view::timeline::question_step`).
 
 use vessel_app_kit::assets::Glyph;
+use vessel_app_kit::field::FieldId;
 use vessel_app_kit::picker::glyph;
 use vessel_app_kit::ui::{
     AnyElement, Context, Div, FluentBuilder as _, InteractiveElement as _, IntoElement as _,
@@ -58,9 +59,9 @@ pub(crate) fn card<P: Place>(
     let refused = area
         .refused
         .as_ref()
-        .filter(|(kind, _)| *kind == ActKind::Answer)
+        .filter(|(kind, _)| *kind == ActKind::Answer(question.id))
         .map(|(_, message)| message.clone());
-    let waiting_on_node = (answering.sent && refused.is_none()) || P::busy(shell);
+    let waiting_on_node = answering.sent || P::busy(shell);
     let last = answering.step.saturating_add(1) >= steps.len();
     let ready = ready(&steps, step, answering);
     let block = answers::<P>(
@@ -84,7 +85,10 @@ pub(crate) fn card<P: Place>(
             .bg(neutral.surface1)
             .face(Type::Body)
             .text_size(px(14.0))
-            .children((steps.len() > 1).then(|| tabs::<P>(&steps, answering, tokens, cx)))
+            .children(
+                (steps.len() > 1)
+                    .then(|| tabs::<P>(&steps, answering, waiting_on_node, tokens, cx)),
+            )
             .child(
                 div()
                     .px(px(12.0))
@@ -95,6 +99,7 @@ pub(crate) fn card<P: Place>(
             .child(block)
             .children(said.map(|said| said_row(said, tokens)))
             .child(actions::<P>(
+                answering.field.id(),
                 words.question_dismiss(),
                 if last {
                     words.question_submit()
@@ -164,9 +169,10 @@ fn answers<P: Place>(
     let (options, multiple) = choices(step, yes_no);
     let mut block = div().flex().flex_col().gap(px(8.0));
     if !options.is_empty() {
+        let source = (!busy).then(|| answering.field.id());
         let rows = options.into_iter().enumerate().map(|(index, choice)| {
             let on = picked(step, &answering.drafts, &choice.value);
-            option_row::<P>(index, choice, on, multiple, busy, tokens, cx)
+            option_row::<P>(index, choice, on, multiple, source, tokens, cx)
         });
         // Paseo's card scrolls with the conversation; here it stands over
         // the composer, so a long list scrolls inside it instead of
@@ -192,10 +198,12 @@ fn answers<P: Place>(
 fn tabs<P: Place>(
     steps: &[Step<'_>],
     answering: &Answering,
+    busy: bool,
     tokens: &Tokens,
     cx: &mut Context<'_, Shell>,
 ) -> Div {
     let neutral = tokens.neutral;
+    let source = answering.field.id();
     let tabs = steps.iter().enumerate().map(|(index, step)| {
         let active = index == answering.step;
         let ink = if active {
@@ -230,9 +238,11 @@ fn tabs<P: Place>(
                 tab.child(glyph(Glyph::Check, 12.0, ink))
             })
             .child(div().truncate().child(step_header(*step)))
-            .on_click(cx.listener(move |shell, _event, window, cx| {
-                shell.question_show::<P>(index, window, cx);
-            }))
+            .when(!busy, |tab| {
+                tab.on_click(cx.listener(move |shell, _event, window, cx| {
+                    shell.question_show::<P>(source, index, window, cx);
+                }))
+            })
     });
     div()
         .flex()
@@ -249,7 +259,7 @@ fn option_row<P: Place>(
     choice: Choice,
     on: bool,
     multiple: bool,
-    busy: bool,
+    source: Option<FieldId>,
     tokens: &Tokens,
     cx: &mut Context<'_, Shell>,
 ) -> Stateful<Div> {
@@ -267,9 +277,9 @@ fn option_row<P: Place>(
         .when(on, |row| row.bg(neutral.surface2))
         .hover(move |style| style.bg(neutral.surface2))
         .cursor_pointer()
-        .when(!busy, |row| {
+        .when_some(source, |row, source| {
             row.on_click(cx.listener(move |shell, _event, window, cx| {
-                shell.question_pick::<P>(&value, window, cx);
+                shell.question_pick::<P>(source, &value, window, cx);
             }))
         })
         .child(control)
@@ -336,6 +346,7 @@ fn mark(on: bool, multiple: bool, tokens: &Tokens) -> Div {
 /// Dismiss, then Next or Submit (the accent): in a row, stacked on a
 /// phone. `(primary, dismiss)`: whether each answers a click.
 fn actions<P: Place>(
+    source: FieldId,
     dismiss_words: &'static str,
     primary_words: &'static str,
     (primary, dismiss): (bool, bool),
@@ -356,8 +367,8 @@ fn actions<P: Place>(
         tokens,
     )
     .when(dismiss, |button| {
-        button.on_click(cx.listener(|shell, _event, _window, cx| {
-            shell.question_dismiss::<P>(cx);
+        button.on_click(cx.listener(move |shell, _event, _window, cx| {
+            shell.question_dismiss::<P>(source, cx);
         }))
     });
     let primary_button = card_button(
@@ -373,8 +384,8 @@ fn actions<P: Place>(
         tokens,
     )
     .when(primary, |button| {
-        button.on_click(cx.listener(|shell, _event, window, cx| {
-            shell.question_primary::<P>(window, cx);
+        button.on_click(cx.listener(move |shell, _event, window, cx| {
+            shell.question_primary::<P>(source, window, cx);
         }))
     });
     div()

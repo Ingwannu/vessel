@@ -12,6 +12,7 @@ mod inbox;
 mod notification_claims;
 mod placement;
 mod push;
+mod receipts;
 mod registry;
 mod restart;
 mod search;
@@ -103,6 +104,7 @@ impl Store {
             let mut connection = Connection::open(&opening)?;
             schema::configure_writer(&connection)?;
             schema::migrate(&mut connection)?;
+            crate::timeline_admission::verify(&connection)?;
             crate::restart::prepare(&mut connection, enabled)?;
             let interrupted = recovery::interrupt_live(&mut connection, Utc::now())?;
             // Outside a transaction: each deletion is committed as it runs.

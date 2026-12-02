@@ -10,6 +10,7 @@
 //! approval with any of it out of view.
 
 use vessel_app_kit::theme::radius;
+use vessel_app_kit::theme::spacing::S1_5;
 use vessel_app_kit::ui::{
     Context, Div, ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
@@ -329,44 +330,11 @@ fn script_list(words: &dyn WorkspaceWords, lines: &[ScriptLine], tokens: &Tokens
             .child(words.labels().scripts_and_services),
     );
     for entry in lines {
-        // A new approved field must break this display until it is shown or refused.
-        let ScriptEntryView {
-            name,
-            kind,
-            command,
-            dir,
-            port,
-        } = entry.script().view();
-        let (change, removed) = match entry {
-            ScriptLine::Line { change, .. } => (Some(*change), *change == Change::Removed),
-            ScriptLine::Changed { .. } => (None, false),
+        let change = match entry {
+            ScriptLine::Line { change, .. } => Some(*change),
+            ScriptLine::Changed { .. } => None,
         };
-        let place = dir.map_or_else(String::new, |dir| format!(" \u{b7} {dir}/"));
-        let declared = port.map_or_else(String::new, |port| {
-            format!(" \u{b7} {}", words.script_port(Some(port)))
-        });
-        let mut text = div()
-            .flex()
-            .flex_col()
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .gap(px(6.0))
-                    .child(
-                        div()
-                            .type_(Type::Label)
-                            .text_color(tokens.neutral.foreground)
-                            .child(name.as_str().to_owned()),
-                    )
-                    .child(
-                        div()
-                            .type_(Type::Meta)
-                            .text_color(tokens.neutral.foreground_muted)
-                            .child(format!("{}{place}{declared}", words.script_kind(kind))),
-                    ),
-            )
-            .child(code(command.to_string(), removed, tokens));
+        let mut text = script_description(words, entry.script().view(), change, tokens);
         if let ScriptLine::Changed { script, was } = entry {
             text = text.child(
                 div()
@@ -382,6 +350,61 @@ fn script_list(words: &dyn WorkspaceWords, lines: &[ScriptLine], tokens: &Tokens
         list = list.child(line(words, change, text, tokens));
     }
     list
+}
+
+/// Shared by approval and the selected project's read-only list so a field
+/// shown with a digest also has the same meaning in ordinary Settings.
+pub(super) fn script_description(
+    words: &dyn WorkspaceWords,
+    script: ScriptEntryView<'_>,
+    change: Option<Change>,
+    tokens: &Tokens,
+) -> Div {
+    // A new approved field must break this display until it is shown or refused.
+    let ScriptEntryView {
+        name,
+        kind,
+        command,
+        dir,
+        port,
+    } = script;
+    let place = dir.map_or_else(String::new, |dir| format!(" \u{b7} {dir}/"));
+    let declared = port.map_or_else(String::new, |port| {
+        format!(" \u{b7} {}", words.script_port(Some(port)))
+    });
+    let metadata = format!("{}{place}{declared}", words.script_kind(kind));
+    #[cfg(test)]
+    let selected_metadata = metadata.clone();
+    let info = div()
+        .type_(Type::Meta)
+        .text_color(tokens.neutral.foreground_muted)
+        .child(metadata);
+    #[cfg(test)]
+    let info = vessel_app_kit::ui::InteractiveElement::debug_selector(info, move || {
+        selected_metadata.clone()
+    });
+    div()
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .gap(px(S1_5))
+                .child(
+                    div()
+                        .type_(Type::Label)
+                        .text_color(tokens.neutral.foreground)
+                        .child(name.as_str().to_owned()),
+                )
+                .child(info),
+        )
+        .child(code(
+            command.to_string(),
+            change == Some(Change::Removed),
+            tokens,
+        ))
 }
 
 use vessel_app_kit::ui::FluentBuilder as _;

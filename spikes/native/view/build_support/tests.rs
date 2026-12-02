@@ -43,6 +43,29 @@ fn real_catalog_passes_the_gate_and_generates_an_api() {
 }
 
 #[test]
+fn shipped_catalogs_keep_every_source_message_and_variable() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("locales");
+    let catalog = read(&root).unwrap();
+    let english = catalog.iter().find(|locale| locale.tag == "en").unwrap();
+    for locale in catalog.iter().filter(|locale| locale.tag != "en") {
+        assert!(
+            english.messages.keys().eq(locale.messages.keys()),
+            "{} must translate every shipped message",
+            locale.tag
+        );
+        for key in english.messages.keys() {
+            let source = validate::expanded(english, key).unwrap();
+            let translated = validate::expanded(locale, key).unwrap();
+            assert!(
+                source.variables.keys().eq(translated.variables.keys()),
+                "{} message {key} must keep the typed arguments",
+                locale.tag
+            );
+        }
+    }
+}
+
+#[test]
 fn korean_must_have_every_key_and_exactly_the_source_variables() {
     let en = english().unwrap();
     let missing = language("ko", "meta-name = 한국어").unwrap();

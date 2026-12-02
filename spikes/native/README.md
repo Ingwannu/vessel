@@ -1,5 +1,7 @@
 # Vessel's native app (milestone 12)
 
+The Vessel 1.0 GPUI desktop uses the separate `paseo-desktop` build and the Paseo daemon. Its backend and rollout criteria are described in the [desktop architecture decision](../../docs/adr/native-desktop-on-paseo.md). The node-based build is described below.
+
 The native app ADR 0035 decided on and ADR 0036 makes the one experience
 on every surface: the same UI crate on the desktop (Linux, Windows,
 macOS) and on a phone (Android through the community mobile layer; the
@@ -12,6 +14,52 @@ channel; SSH routes come later).
 This is a workspace of its own, outside Vessel's: Vessel's gate does not
 build it, and its tree (GPUI's) stays out of the main lock file.
 
+The native toolchain fetches pinned GPUI compatibility packages by HTTPS.
+See the [GPUI build input](../release/patches/README.md#fetching-the-pinned-sources)
+for the source and lockfile requirements.
+
+## Vessel 1.0 daemon connection
+
+The GPUI desktop connects to the Vessel 1.0 daemon through the native
+Paseo client in `link/src/paseo/transport.rs`. The shell supplies the daemon
+home and runtime, the link handles WebSocket admission, requests, events and
+routed hosts, and domain modules translate session messages for the view.
+The default daemon listener is `127.0.0.1:7767`. Use a separate daemon home and
+loopback port in integration fixtures via `VESSEL_APP_HOME` and
+`VESSEL_GPUI_PORT`. The default daemon home is `~/.vessel-app`. For a direct
+connection, give `VESSEL_GPUI_ENDPOINT` and the trusted
+`VESSEL_GPUI_SERVER_ID`, and optionally supply the password from a private
+`VESSEL_GPUI_PASSWORD_FILE`. The transport requires TLS beyond loopback. The
+[transport ADR](../../docs/adr/0128-native-paseo-session-transport.md) records
+credential selection, identity pinning, reconnect and verification details.
+
+After preparing the fonts as described below, start the GPUI desktop against
+an existing Vessel 1.0 daemon:
+
+```sh
+cd spikes/native
+cargo run --locked -p vessel-app --features paseo-desktop
+```
+
+Use **Hosts** to select a registered destination and **Projects** to select a
+workspace. The status row shows the authenticated identity and connection
+state. See the [shell ADR](../../docs/adr/0146-vessel-1-gpui-desktop.md) for how
+the mounted views follow host selection and reconnect.
+
+The hosted desktop workflow builds the checked-out native commit, starts the pinned TypeScript daemon in isolation, and records the installation and launch results. Linux and Windows packaging recipes
+and the separate macOS workflow are described in the
+[packaging guide](../release/paseo-desktop/README.md).
+
+Settings › Agents shows **Enable Vessel tools** and **System prompt** for
+machines that advertise those controls at protocol 49. Tool injection applies
+to future launches. The prompt editor fetches the saved text on Edit, and
+Admin access on the selected machine is required to read or change it.
+[ADR 0125](../../docs/adr/0125-native-host-agent-settings.md) describes the
+connection boundary and the fake-fleet verification. **Resume agents after
+restart** appears after a successful protocol-49 policy read. Turning it
+on enables editing the resume prompt. [ADR 0127](../../docs/adr/0127-native-restart-recovery-settings.md)
+explains how the card handles failed writes and read-back.
+
 Invitation confirmation projects each route through the existing safe Endpoint
 and Route view types. Prepared bilingual rows expose only endpoint and kind;
 the Link's private decoded offer remains the unchanged effect input and never
@@ -19,11 +67,26 @@ enters Offer Debug output. This presentation is not authenticated identity
 evidence or the pending ADR0097 secure receipt/book writer. See
 `docs/plans/wp-e2-offer-presentation.md` for the reference and remaining scope.
 
+The Settings machine picker shows saved book aliases. Hosts with the same
+reported name remain distinguishable by their aliases, including while
+reconnecting.
+
+In Settings › Diagnostics, run App diagnostic. Once collection finishes,
+each available machine has a Copy diagnostic action for its node report.
+The action checks the connection that supplied that report.
+
 The native process registers its first Shell in the one `app::host_windows`
 registry. This keeps OS callback routing independent of desktop persistence and
 node startup; callbacks must still validate their own source/context. The staged
 live-root dispatcher and optional factory contract are described in
 `docs/plans/shared-host-windows.md`; a missing factory is explicitly unavailable.
+
+
+The Paseo desktop's Notifications and Usage pages use the selected host's
+authenticated link. Notifications stays subscribed while its tab is hidden.
+Usage reads when opened and explicitly refreshes the selected account or all
+accounts. See [ADR 0134](../../docs/adr/0134-paseo-native-notices-usage.md)
+for lifetime and writer-gate cases.
 
 ## Crates, and what may depend on what
 
@@ -182,6 +245,13 @@ The node remains authoritative; preparation never runs a local git
 command. The G1 delivery notes are `docs/plans/backend-m12-g1.md` in the
 repository root.
 
+In the Vessel 1.0 GPUI shell, choose a workspace in Projects and open
+**Changes** for the current branch and working diff. The comparison picker
+offers Uncommitted, Committed and All changes. Click a file header to fold
+it, and use **Refresh** after an external edit. The branch picker searches
+the daemon and switches a clean checkout. The adapter and isolated gate
+cases are recorded in [ADR 0135](../../docs/adr/0135-paseo-desktop-changes.md).
+
 Review comments on the Changes diff (ADR 0124) live in
 `view::workspace::review`: Paseo's draft key (machine, root, comparison,
 base, white space), its comment shape and its reducers, bounded (200
@@ -205,14 +275,18 @@ button and the list's room under the button.
 
 `view::sessions` selects chronological metadata history, date buckets, local page
 windows and correlated lifecycle/navigation requests. History opts into the
-shared matcher's bounded typo mode; command and catalog defaults remain exact. `link::sessions` resolves
+shared matcher's bounded typo mode and adds the workspace title from the
+host's existing registry follow. The match uses the session's exact workspace
+membership. Command and catalog defaults remain exact. `link::sessions` resolves
 an authenticated node ID to a saved connection and reads `session.get` without
 starting an agent. Its lifecycle worker reuses the existing session RPC dispatcher
 and adds a correlation ID and finite outer deadline. An uncertain mutation result
 never causes automatic retry or local tab removal.
 
 `app/areas/sessions` owns the Sessions screen, host selector and lifecycle
-confirmation. Existing board archive and pin actions retain their owner. Manual
+confirmation. The history row's **Copy session link** uses the same
+authenticated lookup as desktop navigation and leaves the list visible.
+Existing board archive and pin actions retain their owner. Manual
 navigation invalidates pending deep-link and post-archive navigation, while a
 successful acknowledgement still updates the target's fleet metadata. Composer
 exit/fresh operations archive before changing screens. Package validation uses the native gate and an isolated fake fleet; current
@@ -257,6 +331,8 @@ app/src/
     about.rs       About as Paseo's settings section: the version, the app's updates
                    (Paseo's words), automatic updates (a switch), the log file; and the
                    note shown once after an update
+    onboarding/    desktop first-run setup and Settings › General reopening;
+                   uses view's step model and link's client-local prefs writer
     pair.rs        adding a machine: Paseo's paste-link modal, then its host
                    confirmation, over the new chat
     board.rs, archive.rs, sidebar.rs
@@ -271,6 +347,13 @@ resize gestures. Feature areas own their content and backend lifecycle. No
 feature creates a parallel pane manager. The native adapter currently retains
 an explicit session-route bridge until authoritative workspace resolution is
 available; equal paths never imply equal workspace identity.
+
+Returning to a session-backed workspace restores input for the tab selected in
+its retained layout. The frame's pane or sheet projection determines the
+selection. Terminal focus waits for the renderer and rechecks the workspace and
+stable tab ID before taking input, since navigation can change in between.
+Closing a selected terminal or local tab uses the neighbour already chosen by
+the layout and restores its input through the same path.
 
 The reviewed session resident contract is in
 [`wp-layout-residents.md`](../../docs/plans/wp-layout-residents.md).
@@ -357,6 +440,13 @@ the machine picker; Paseo's `desktopOnly`/`webOnly` per surface). A
 section registers its renderer once, in `settings::sections::page`; a
 section without one is not listed (no placeholder pages), so the list and
 the pages cannot disagree. State and event slots are added only when needed.
+Appearance's content-width field and presets update the same chat and
+composer column. Values are bounded in the view model and saved through
+the local preferences writer. Reset restores a default-following choice
+so a later change to the application's default does not carry a stale
+explicit number. Legacy width preferences still open with the result the
+person originally chose. The numeric override belongs to this native app.
+
 Overview and Connections share one read of the machine book
 (`settings/book.rs`, asked while either is shown); a route reaches the
 screen as its endpoint only (`view::connections`).
@@ -514,6 +604,15 @@ with separate UTF-8 marks; the existing plain-row APIs delegate to it.
 The kit validates ranges and merges overlaps; matching/ranking stay in
 `view`. Paths use the existing code face and code-size preference at 12/16,
 while their prose prefixes use the interface caption metrics.
+
+From an admitted workspace, **Workspace actions** opens a focused page for
+Copy workspace path and Scripts. **Back** and **Escape** restore the parent
+query and the previously selected result by identity. When the prior result
+has disappeared, the current ranking supplies the first selectable row. The
+page keeps the original node, connection generation and open session, so a
+replaced connection can leave the page without inheriting its actions. The
+existing search field owns keyboard focus across the transition. At the root,
+Escape closes the palette and returns focus to its opener.
 
 A host opts into persistent `CommandState` and `command_frame_animated`
 for the desktop entering fade (the motion tokens' surface length and
@@ -707,6 +806,19 @@ calls.
   (`may_invoke`, Admin devices), and only in the context they declare.
 - A method's failure is a toast in the node's words. Success says nothing, as
   in Paseo.
+
+- The workspace header on desktop and compact layouts shows direct
+  actions that running plugins register for its workspace. Pressing one
+  opens a plugin screen or invokes the method on that workspace's node.
+  The buttons withdraw while a changed catalog is being refreshed.
+- The composer track bar shows direct-action plugin pills registered for
+  that agent and workspace. Pressing one uses the same catalog checks
+  and sends the agent context with the method call.
+- Admin callers can open supported settings screens from the plugin
+  row menu on their selected host. Method-backed controls use the
+  existing plugin dispatch. A screen with one bound select reads and saves
+  on its original connection. Reload reads the current revision after a
+  conflict or an uncertain save.
 
 `kit::screen_header::frame` is the shared screen/back-header renderer:
 `Content { title, leading, actions }` and typed desktop/compact density.
@@ -945,8 +1057,8 @@ cargo fmt --all --check
 node ../../scripts/check-rust-size.mjs --workspace .     # file budget
 node ../../scripts/check-boundaries.mjs --workspace .    # this README's crate tables
 node scripts/check-tokens.mjs                            # tokens, not literals
-cargo clippy --all-targets -- -D warnings
-cargo test
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
 ```
 
 The three `node` checks build nothing and take about a second, so a
@@ -1446,6 +1558,8 @@ protocol sorts by name and shows no trigger.
 
 A file opens in Paseo's built-in panel for its name (F-F38, F-F40;
 `view::workspace::viewers`, `app/src/areas/workspace/code/panels.rs`).
+If the native Source editor's first read fails, Retry reads that same
+workspace file again without closing its viewer.
 Markdown has the Preview|Source control in its head and opens on Preview
 unless it was opened at a line. The Preview draws the edit's text through
 the kit's Markdown. A relative link opens that file in the Files tab, a
@@ -1735,7 +1849,9 @@ that same weak proof for later frame/callback validation. A retired result
 cannot install authority, rows or an invitation under copied Fleet facts.
 A pending write becomes an unconfirmed notice, with field input retained and
 no replay; an older full context cannot retire the successor. The guard and
-bounded queue send are product paths; resident follow remains cfg(test)-staged.
+bounded queue send are product paths. The admitted recorded-session lookup uses
+the selected follow for its guarded subscription and catch-up; general resident
+follow remains staged.
 The native package is source preparation until its exact checks/review pass;
 see docs/plans/wp-e2-device-fixtures.md for conditional testing dependencies.
 
@@ -1802,3 +1918,39 @@ pinned lines: `docs/plans/shared-segmented-sizing.md`.
 handler, without exporting its stale visible_range or changing list motion.
 Install once for the list owner; never query/reborrow the list during callback.
 Exact source/real-window proof remains pending in `docs/plans/wp-c3-list-scroll.md`.
+
+## Sending from the Paseo desktop
+
+In the Paseo-backed desktop, open an existing agent and type in **Message
+the agent…**. Select **Send** or press Enter on a desktop-width window.
+Shift+Enter inserts a newline. Compact windows use the button. A running
+agent shows **Queue** for one waiting prompt. **Cancel queue** returns the
+draft to editing.
+
+Use **Attach**, paste supported images and files, or drop files on the
+composer. The editor shows the files for this agent and retains them through
+a send. **Sent** means the authenticated daemon acknowledged the prompt.
+The timeline displays subsequent conversation events. If a send fails after
+dispatch may have started, **Retry** reuses its original message ID and body.
+
+Validate this path in the integrated desktop gate using a disposable
+Vessel daemon and synthetic agent. Observe Send, the Sent acknowledgement
+and the exact prompt and response in the timeline. Include an active-turn
+queue, a switch while a receipt is outstanding, and an uploaded file when
+reporting those paths as verified. See
+[ADR 0140](../../docs/adr/0140-paseo-composer-delivery.md).
+
+### Schedules on the Vessel 1.0 GPUI desktop
+
+Open **Schedules** on the selected daemon host. Select a row to inspect its
+definition, change its status, edit its fields, or open **View runs** for
+recorded output and failures. **New schedule** can use the selected
+workspace directory or the selected existing agent as a starting point.
+Use a daemon provider ID and an absolute directory for new agents. The
+form accepts cron or an elapsed interval and offers an explicit switch
+for the first run.
+
+The integrated desktop gate exercises this route with the compatible
+TypeScript daemon and an isolated schedule store. Include a second
+holder or a reconnect to verify stale replies, and verify each write
+against daemon list or inspect. See [ADR 0072](../../docs/adr/0072-schedules-screen.md#vessel-10-gpui-using-the-paseo-daemon).

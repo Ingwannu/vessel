@@ -91,7 +91,16 @@ impl Fixture {
     /// the default config): its sessions that were live end interrupted,
     /// and every ended one is the store's from then on.
     pub(super) async fn restart(self) -> Self {
+        self.restart_after(|_| async {}).await
+    }
+
+    /// Seed persistent fixture state while the node's store is closed.
+    pub(super) async fn restart_after<F: Future<Output = ()>>(
+        self,
+        seed: impl FnOnce(DataDir) -> F,
+    ) -> Self {
         self.node.stop().await.unwrap();
+        seed(DataDir::new(self.data.path())).await;
         let node = Node::start(config(self.data.path(), self.bin.path()))
             .await
             .unwrap();

@@ -138,7 +138,9 @@ pub(super) fn session_row(
         .as_deref()
         .and_then(CardPull::of)
         .map(|pull| pull.number.get());
-    let name = words.row_name(&shown, extras.machine, pull, card.bucket());
+    let status = shell.words.sidebar().bucket(card.bucket());
+    let spoken_status = (card.bucket() != Bucket::Done).then_some(status);
+    let name = words.row_name(&shown, extras.machine, pull, spoken_status);
     // The fill a hovered row paints: what the scrim fades into.
     let hovered_fill = if active { fills.selected } else { fills.hover };
     let title = title(shown, group.clone(), tokens);
@@ -206,7 +208,7 @@ pub(super) fn session_row(
                 .child(status_slot(
                     ElementId::Name(format!("session-status-{}", card.session).into()),
                     mark(card.bucket()),
-                    words.bucket(card.bucket()),
+                    status,
                     kind_glyph(card.workspace_kind()),
                     touch,
                     tokens,
@@ -222,6 +224,8 @@ pub(super) fn session_row(
         .on_click(cx.listener(move |this, _event, window, cx| {
             this.open_session(open.clone(), window, cx);
         }));
+    #[cfg(test)]
+    let row = row.debug_selector(|| "sidebar-session-row".to_owned());
     super::hover_card::on_row(row, card, !touch && !menu_open, shell)
 }
 

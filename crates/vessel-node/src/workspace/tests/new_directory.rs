@@ -4,7 +4,7 @@
 //! is the node user's home.
 
 use vessel_proto::registry::DirectoryName;
-use vessel_proto::workspace::ProjectState;
+use vessel_proto::workspace::{ProjectState, RefName, WorkspaceRoot};
 
 use super::{Fixture, WorkspaceError};
 
@@ -46,6 +46,69 @@ async fn a_new_directory_is_one_empty_folder_and_a_project_without_git() {
 }
 
 #[tokio::test]
+async fn refreshing_a_plain_project_after_external_git_init_keeps_its_identity() {
+    let fixture = Fixture::new().await;
+    let made = fixture
+        .workspaces
+        .create_project_directory(fixture.path(), name("notes"))
+        .await
+        .unwrap();
+    let root = WorkspaceRoot::Project { project: made.id };
+    assert!(matches!(
+        fixture.workspaces.resolve_git(root).await,
+        Err(WorkspaceError::NotGit)
+    ));
+    assert_eq!(std::fs::read_dir(&made.root).unwrap().count(), 0);
+    assert_eq!(
+        fixture.workspaces.list_projects().await.projects.as_slice(),
+        std::slice::from_ref(&made)
+    );
+
+    // A marker alone is not proof that this registered root owns a repository.
+    std::fs::create_dir(made.root.join(".git")).unwrap();
+    assert_eq!(
+        fixture.workspaces.list_projects().await.projects.as_slice(),
+        std::slice::from_ref(&made)
+    );
+    drop(fixture.git(&made.root, &["init", "-q", "-b", "main"]));
+
+    let listing = fixture.workspaces.list_projects().await;
+    let [project] = listing.projects.as_slice() else {
+        panic!("refresh must keep the existing registration: {listing:?}");
+    };
+    assert_eq!(project.id, made.id);
+    assert_eq!(project.root, made.root);
+    assert_eq!(project.name, made.name);
+    assert_eq!(project.created_at, made.created_at);
+    assert_eq!(project.revision, made.revision + 1);
+    assert!(project.git);
+    assert_eq!(
+        project.default_branch.as_ref().map(RefName::as_str),
+        Some("main")
+    );
+    let git = fixture.workspaces.resolve_git(root).await.unwrap();
+    assert_eq!(git.root.path(), made.root);
+    assert_eq!(
+        fixture
+            .workspaces
+            .add_project(made.root, None)
+            .await
+            .unwrap(),
+        *project
+    );
+    assert_eq!(
+        fixture
+            .restart()
+            .await
+            .list_projects()
+            .await
+            .projects
+            .as_slice(),
+        std::slice::from_ref(project)
+    );
+}
+
+#[tokio::test]
 async fn a_new_directory_needs_an_existing_parent_and_an_allowed_root() {
     let fixture = Fixture::new().await;
     // No parent: nothing is made, parents included.
@@ -55,8 +118,19 @@ async fn a_new_directory_needs_an_existing_parent_and_an_allowed_root() {
         .create_project_directory(missing.clone(), name("app"))
         .await
         .unwrap_err();
-    assert!(matches!(error, WorkspaceError::Invalid(_)), "{error:?}");
+    assert!(
+        matches!(error, WorkspaceError::MissingDirectoryParent(_)),
+        "{error:?}"
+    );
     assert!(!missing.exists());
+    let file = fixture.path().join("a-file");
+    std::fs::write(&file, "not a parent").unwrap();
+    let error = fixture
+        .workspaces
+        .create_project_directory(file, name("app"))
+        .await
+        .unwrap_err();
+    assert_eq!(error.wire().code, vessel_proto::ErrorCode::NotFound);
     // A relative parent, and `~user`, are refused.
     for relative in ["code", "~user"] {
         let error = fixture

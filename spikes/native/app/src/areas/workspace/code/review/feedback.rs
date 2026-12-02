@@ -237,6 +237,8 @@ impl Shell {
             text: self.words.review().feedback_prompt().to_owned(),
             context: Some(context),
             attachments: Vec::new(),
+            queued: Vec::new(),
+            recovery: None,
             delivery: self.review_delivery(recipient.session),
         });
         let feedback = &mut self.areas.workspace.code.changes.review.feedback;

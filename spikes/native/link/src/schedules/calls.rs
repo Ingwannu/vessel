@@ -14,7 +14,8 @@ use vessel_app_view::schedules::{
 use vessel_client::CallError;
 use vessel_proto::{
     automation::{
-        DeleteSchedule, ListSchedules, PauseSchedule, ResumeSchedule, RunSchedule, ScheduleTarget,
+        DeleteSchedule, ListRuns, ListSchedules, PauseSchedule, ResumeSchedule, RunSchedule,
+        ScheduleTarget,
     },
     workspace::{ListProjects, ListWorktrees, SessionPlace},
 };
@@ -79,6 +80,18 @@ async fn execute(client: &SelectedConnection, ask: Ask) -> Result<Value, Failure
                 .await
                 .map(|snapshot| Value::Listed(Box::new(snapshot)));
         }
+        Ask::History(schedule) => {
+            return timed_read(
+                LIST_DEADLINE,
+                client.call(ListRuns::for_peer(
+                    schedule,
+                    client.protocol(),
+                    client.node_id(),
+                )),
+            )
+            .await
+            .map(Value::History);
+        }
         Ask::Run(_) => RUN_DEADLINE,
         Ask::Pause(_) | Ask::Resume(_) | Ask::Delete(_) => WRITE_DEADLINE,
     };
@@ -89,7 +102,7 @@ async fn execute(client: &SelectedConnection, ask: Ask) -> Result<Value, Failure
 
 async fn write(client: &SelectedConnection, ask: Ask) -> Result<Value, Failure> {
     let result = match ask {
-        Ask::List => return Err(Failure::Unexpected),
+        Ask::List | Ask::History(_) => return Err(Failure::Unexpected),
         Ask::Pause(schedule) => client
             .call(PauseSchedule { schedule })
             .await

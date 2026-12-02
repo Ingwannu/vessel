@@ -1,5 +1,5 @@
 //! The editor chosen per project for Open (TRACKER 467, Paseo's
-//! `hooks/use-preferred-editor.ts`, pinned 0.15.4).
+//! `hooks/use-preferred-editor.ts`, pinned 0.18.1).
 //!
 //! [Decision Log]
 //! - Purpose: the header's Open uses the editor last chosen for the
@@ -10,6 +10,7 @@
 //!   per-project entries ([`ProjectKeyed`]). An id this build does not know
 //!   is kept and read as "none listed", so Open falls back to the first
 //!   target, as Paseo's `resolvePreferredEditorId` does.
+//!   A Forge preference is a provider id. Its URL is checked per opening.
 //! - Difference: Paseo also reads an older device-wide choice as a
 //!   fallback; Vessel never had one.
 //! - Cost: at most [`MAX_PREFERRED_EDITORS`] projects; the oldest choice
@@ -19,10 +20,34 @@ use serde::{Deserialize, Serialize};
 use vessel_proto::ProjectId;
 
 use super::projects::{ProjectKey, ProjectKeyed};
-use crate::open_targets::TargetId;
+use crate::open_targets::{ForgeSite, TargetId};
 
 /// The most projects with a chosen editor kept.
 pub const MAX_PREFERRED_EDITORS: usize = 256;
+
+/// The workspace header's saved desktop or Forge target.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HeaderChoice {
+    /// A desktop editor or file manager.
+    Desktop(TargetId),
+    /// The preferred Forge provider, never a stored URL.
+    Forge(ForgeSite),
+}
+
+impl HeaderChoice {
+    fn from_id(id: &str) -> Option<Self> {
+        TargetId::from_id(id)
+            .map(Self::Desktop)
+            .or_else(|| ForgeSite::from_id(id).map(Self::Forge))
+    }
+
+    const fn id(self) -> &'static str {
+        match self {
+            Self::Desktop(target) => target.id(),
+            Self::Forge(site) => site.id(),
+        }
+    }
+}
 
 /// One project's choice.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,15 +75,29 @@ impl PreferredEditors {
     /// it.
     #[must_use]
     pub fn get(&self, machine: &str, project: ProjectId) -> Option<TargetId> {
+        match self.choice(machine, project)? {
+            HeaderChoice::Desktop(target) => Some(target),
+            HeaderChoice::Forge(_) => None,
+        }
+    }
+
+    /// The persisted header choice, whether a desktop target or a Forge.
+    #[must_use]
+    pub fn choice(&self, machine: &str, project: ProjectId) -> Option<HeaderChoice> {
         self.0
             .iter()
             .find(|chosen| chosen.key.is(machine, project))
-            .and_then(|chosen| TargetId::from_id(&chosen.editor))
+            .and_then(|chosen| HeaderChoice::from_id(&chosen.editor))
     }
 
     /// Choose `target` for `project` on `machine`; whether anything changed.
     pub fn set(&mut self, machine: &str, project: ProjectId, target: TargetId) -> bool {
-        if self.get(machine, project) == Some(target) {
+        self.set_choice(machine, project, HeaderChoice::Desktop(target))
+    }
+
+    /// Persist a header choice under the existing host and project key.
+    pub fn set_choice(&mut self, machine: &str, project: ProjectId, target: HeaderChoice) -> bool {
+        if self.choice(machine, project) == Some(target) {
             return false;
         }
         self.0.retain(|chosen| !chosen.key.is(machine, project));
@@ -97,6 +136,23 @@ impl ProjectKeyed for PreferredEditors {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_forge_preference_round_trips_without_becoming_a_folder_editor() {
+        let (project, other) = (ProjectId::random(), ProjectId::random());
+        let mut preferences = PreferredEditors::default();
+        assert!(preferences.set("work", project, TargetId::Zed));
+        let forge = HeaderChoice::Forge(ForgeSite::GitLab);
+        assert!(preferences.set_choice("work", project, forge));
+        assert!(!preferences.set_choice("work", project, forge));
+        let saved = serde_json::to_value(&preferences).unwrap();
+        assert_eq!(saved[0]["editor"], "gitlab");
+        let restored: PreferredEditors = serde_json::from_value(saved).unwrap();
+        assert_eq!(restored.choice("work", project), Some(forge));
+        assert_eq!(restored.get("work", project), None);
+        assert_eq!(restored.choice("elsewhere", project), None);
+        assert_eq!(restored.choice("work", other), None);
+    }
 
     #[test]
     fn a_choice_is_kept_per_project_and_machine_and_tidied_with_the_book() {

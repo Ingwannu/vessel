@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Vessel GPUI
+Comment=Open Vessel 1 workspaces and agents
+Exec=vessel-gpui %u
+Icon=vessel-gpui
+StartupWMClass=vessel-gpui
+Terminal=false
+MimeType=x-scheme-handler/vessel-gpui;
+Categories=Development;

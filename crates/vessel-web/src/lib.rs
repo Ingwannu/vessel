@@ -25,6 +25,7 @@
 //!   state pushed to them;
 //! - `keep`: the page's preferences and drafts, one task per file, kept
 //!   where the source says ([`PageFiles`], ADR 0028);
+//! - `composer_drafts`: authenticated editor checkpoints and private draft bytes;
 //! - `paint`: the preferences' appearance written into the index, so the
 //!   first paint is already right;
 //! - `preview`: an HTML file's Preview as a document of its own, under
@@ -38,6 +39,7 @@
 mod auth;
 mod bridge;
 mod calls;
+mod composer_drafts;
 mod encoding;
 mod files;
 mod guard;

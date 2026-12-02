@@ -1,0 +1,31 @@
+name: Vessel GPUI macOS package
+
+# This separate recipe is opt-in and keeps the package on the runner.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Install brand rasterization tools
+        run: brew install resvg imagemagick
+      - name: Install the pinned native Rust toolchain
+        working-directory: spikes/native
+        run: |
+          channel=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$channel" --profile minimal --component rustfmt,clippy
+      - name: Package and verify the private desktop
+        run: |
+          spikes/release/paseo-desktop/build-macos.sh 1.0.0 "$RUNNER_TEMP/vessel-gpui"
+          cat "$RUNNER_TEMP/vessel-gpui/SHA256SUMS"

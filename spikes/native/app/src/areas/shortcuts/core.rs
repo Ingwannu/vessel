@@ -125,6 +125,7 @@ impl Shell {
             | Route::Schedules
             | Route::Pair
             | Route::Settings
+            | Route::Workspace
             | Route::Plugin => None,
         }
     }

@@ -89,6 +89,28 @@ fn a_failed_read_is_not_tried_again_while_kept() {
 }
 
 #[test]
+fn explicit_retry_only_requeues_the_requested_failed_image() {
+    let mut pictures = Pictures::default();
+    let requested = sent(1);
+    let sibling = sent(2);
+    for image in [&requested, &sibling] {
+        drop(pictures.ask(image));
+    }
+    assert_eq!(pictures.starts().len(), 2);
+    for image in [&requested, &sibling] {
+        pictures.read(image, None);
+    }
+    assert!(pictures.retry_failed(&requested));
+    assert!(!pictures.retry_failed(&requested));
+    assert_eq!(pictures.starts(), vec![requested.clone()]);
+    assert!(!pictures.retry_failed(&requested));
+    assert_eq!(pictures.ask(&sibling), Picture::Failed);
+    pictures.read(&requested, Some(bytes(3)));
+    assert!(!pictures.retry_failed(&requested));
+    assert_eq!(pictures.ask(&requested), Picture::Ready(bytes(3)));
+}
+
+#[test]
 fn an_image_sent_from_here_is_never_read_back() {
     let mut pictures = Pictures::default();
     pictures.seed(sent(1), bytes(5));

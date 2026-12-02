@@ -20,6 +20,8 @@ use vessel_proto::{AgentCommand, EventRecord, HarnessRef, SessionId, SessionOpti
 /// What the link reports.
 #[derive(Debug)]
 pub enum Event {
+    /// The outcome of an app-local settings import or restore.
+    PreferenceStore(crate::preference_store::Answer),
     /// Correlated usage facts or safe failures.
     Usage(crate::usage::Answer),
     /// A schedule list or mutation result on its original admission.
@@ -36,6 +38,8 @@ pub enum Event {
     History(crate::history::Answer),
     /// A correlated host-local workspace catalog result.
     Labels(super::labels::Event),
+    /// The original workspace name request settled.
+    WorkspaceTitle(workspace::title::Answer),
     /// An Agents response, including background install progress.
     Agents {
         /// Originating machine.

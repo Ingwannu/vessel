@@ -2,11 +2,11 @@
 //! reads of the machines.
 
 use vessel_proto::{
-    Activity, DisplayStatus, KanbanColumn, SessionBoard, SessionId, SessionInfo, SessionStatus,
+    Activity, DisplayStatus, KanbanColumn, NodeId, SessionBoard, SessionId, SessionInfo,
+    SessionStatus,
 };
 
 use super::fixture::{at, fleet, in_folder, machine, session as made};
-use crate::Lang;
 use crate::notices::{
     Announce, Notice, NoticeKind, Seen, Unseen, announce, notices, samples, title_with,
 };
@@ -73,6 +73,22 @@ fn a_working_session_goes_idle_or_exits_finished() {
 }
 
 #[test]
+fn a_session_transition_keeps_its_origin_and_ignores_alias_replacement() {
+    let node = NodeId::random();
+    let mut before = fleet(vec![machine("lab", true, &[session("a", None, true)])]);
+    before.machines[0].node = Some(node);
+    let mut after = fleet(vec![machine("lab", true, &[session("a", None, false)])]);
+    after.machines[0].node = Some(node);
+    let found = notices(&before, &after);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].node, Some(node));
+    assert_eq!(found[0].kind, NoticeKind::Finished);
+
+    after.machines[0].node = Some(NodeId::random());
+    assert!(notices(&before, &after).is_empty());
+}
+
+#[test]
 fn nothing_new_still_waiting_still_working_idle_again_a_first_sighting() {
     let blocked = [session("a", Some(DisplayStatus::Blocked), true)];
     let working = [session("a", Some(DisplayStatus::Working), true)];
@@ -134,8 +150,9 @@ fn titles() {
     );
     assert_eq!(found[0].title, "a");
     assert_eq!(found[0].machine, "lab");
+    let words = crate::localization::Translator::get(crate::localization::ENGLISH).unwrap();
     assert_eq!(
-        Lang::En.notices().title(NoticeKind::NeedsYou),
+        NoticeKind::NeedsYou.session_title(words),
         "Session needs you"
     );
     assert_eq!(title_with("Vessel", 2), "(2) Vessel");
@@ -171,6 +188,7 @@ fn notice(machine: &str, session: SessionId, kind: NoticeKind) -> Notice {
     Notice {
         kind,
         machine: machine.to_owned(),
+        node: None,
         session,
         title: "a".to_owned(),
     }

@@ -41,6 +41,7 @@ async fn a_terminal_and_its_worktree_s_removal_never_both_win() {
             .call(AddProject {
                 path: root,
                 name: None,
+                exact_node: None,
             })
             .await
             .unwrap();

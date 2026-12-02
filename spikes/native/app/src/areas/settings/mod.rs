@@ -31,8 +31,9 @@ mod agents;
 mod anchors;
 pub(crate) use anchors::Anchors;
 mod appearance;
+pub(crate) use appearance::theme_card;
 mod book;
-mod chat;
+pub(crate) mod chat;
 mod choices;
 pub(crate) mod connected;
 mod connections;
@@ -53,19 +54,19 @@ mod prefer;
 mod prepared_refusal;
 use prepared_refusal::PreparedRefusal;
 mod sections;
+mod store;
 mod terminal;
 mod theme;
+mod width;
 
 pub(crate) use sections::drawn;
 mod sync;
 
-use gpui::AnimationExt as _;
 use vessel_app_kit::select;
 use vessel_app_kit::ui::{
-    AnyElement, App, Context, Div, ElementId, IntoElement as _, ParentElement as _, Styled as _,
-    Window, div, px,
+    AnyElement, App, Context, Div, IntoElement as _, ParentElement as _, Styled as _, Window, div,
 };
-use vessel_app_kit::{ComboHandlers, ComboboxState, SendOn, Tokens, Type, TypeExt as _, combobox};
+use vessel_app_kit::{ComboboxState, SendOn, Tokens, combobox};
 use vessel_app_view::prefs::{SendKey, send_key_label};
 use vessel_app_view::settings::Section;
 
@@ -107,13 +108,17 @@ pub(crate) struct SettingsState {
     overview: overview::State,
     /// Settings > Terminal's scrollback field.
     terminal: terminal::State,
+    width: width::State,
     plugins: plugins::State,
     /// The book as read for the machine pages (Overview, Connections).
     book: book::BookRead,
     language: language::State,
+    store: store::State,
     pub(crate) sync: sync::SyncState,
     /// The Animations switch's changes (its thumb slides on each).
     pub(crate) animations_turns: u64,
+    /// The Chat outline switch's animation ticket.
+    pub(crate) outline_turns: u64,
 }
 
 impl SettingsState {
@@ -137,14 +142,17 @@ impl SettingsState {
 
             devices: devices::Devices::new(window, cx),
             diagnostics: diagnostics::State::new(cx),
-            host_agents: host_agents::State::default(),
+            host_agents: host_agents::State::new(cx),
             overview: overview::State::new(window, cx),
             terminal: terminal::State::new(window, cx),
+            width: width::State::new(window, cx),
             plugins: plugins::State::new(window, cx),
             book: book::BookRead::default(),
             language: language::State::new(window, cx),
+            store: store::State::new(cx),
             sync: sync::SyncState::new(),
             animations_turns: 0,
+            outline_turns: 0,
         }
     }
 
@@ -156,9 +164,11 @@ impl SettingsState {
     /// Show `section` (the default when it is not listed now) as a page
     /// arriving.
     fn arrive(&mut self, section: Section, listed: bool, pushed: bool) {
+        self.language.close();
         self.section = if listed { section } else { Section::DEFAULT };
         self.pushed = pushed;
         self.refused = None;
+        self.overview.hide_connection_detail();
         self.turn = self.turn.saturating_add(1);
     }
 }
@@ -167,12 +177,17 @@ impl Shell {
     /// Each frame, the Settings pages that wait on the window settle what
     /// came in since (devices, sync, the machine's agents and terminal
     /// profiles, the book that Overview and Connections show).
-    pub(crate) fn settle_settings(&mut self, window: &Window) {
+    pub(crate) fn settle_settings(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.route != Route::Settings || self.areas.settings.section != Section::General {
+            self.settings_store_leave(window, cx);
+        }
+        self.settle_app_settings(window, cx);
+        language::retire_hidden(self, window);
         self.settle_usage(window);
         self.settle_devices(window);
         self.settle_sync(window);
-        self.settle_host_agents(window);
-        self.settle_terminal_profiles(window);
+        self.settle_host_agents(window, cx);
+        self.settle_terminal_profiles(window, cx);
         self.settle_book(window);
     }
 
@@ -188,6 +203,7 @@ impl Shell {
         if self.route != Route::Settings {
             self.areas.settings.from = self.route;
         }
+        self.settings_store_leave(window, cx);
         // A section not listed now opens the first one instead.
         let section = section.filter(|section| sections::listed(*section, self));
         let state = &mut self.areas.settings;
@@ -199,6 +215,7 @@ impl Shell {
     /// Show `section` (from the list).
     pub(crate) fn settings_section(&mut self, section: Section, cx: &mut Context<'_, Self>) {
         let listed = sections::listed(section, self);
+        self.areas.settings.store.abandon_chooser();
         self.areas.settings.arrive(section, listed, true);
         crate::areas::shortcuts::navigation_changed(self);
         self.agent_load(false, cx);
@@ -212,6 +229,8 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        self.settings_store_leave(window, cx);
+        self.areas.settings.language.close();
         if to_list {
             self.areas.settings.pushed = false;
             cx.notify();
@@ -230,6 +249,7 @@ impl Shell {
         cx: &mut Context<'_, Self>,
     ) {
         self.areas.settings.language.close();
+        let direction = self.reading_direction();
         let state = &mut self.areas.settings;
         let drawn = state.anchors.of(list).get();
         let at = match list {
@@ -241,7 +261,9 @@ impl Shell {
             | List::Code
             | List::Width
             | List::Display
-            | List::Alerts => drawn.map(|bounds| select::end_aligned(bounds, select::WIDTH)),
+            | List::Alerts => {
+                drawn.map(|bounds| select::align_end(bounds, select::WIDTH, direction))
+            }
         };
         state.list.set_anchor(at);
         state.list.open(None, window, cx);
@@ -250,16 +272,28 @@ impl Shell {
     }
 
     /// Row `index` of the open list was chosen.
-    fn chose_in_list(&mut self, index: usize, window: &mut Window, cx: &mut Context<'_, Self>) {
+    fn chose_in_list(
+        &mut self,
+        index: usize,
+        rendered_machines: &[choices::MachineChoice],
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         let Some(list) = self.areas.settings.open.take() else {
             return;
         };
         self.areas.settings.list.close();
         if list == List::Machine {
-            match self.fleet.machines.get(index) {
-                Some(machine) => self.areas.settings.machine = Some(machine.name.clone()),
-                // The row after the machines: adding one.
-                None => self.go(Route::Pair, window, cx),
+            match rendered_machines
+                .get(index)
+                .filter(|choice| choice.available_in(&self.fleet.machines))
+            {
+                Some(choices::MachineChoice::Saved { key, .. }) => {
+                    self.areas.settings.machine = Some(key.as_str().to_owned());
+                    self.areas.settings.overview.hide_connection_detail();
+                }
+                Some(choices::MachineChoice::Add) => self.go(Route::Pair, window, cx),
+                None => return,
             }
             self.agent_load(false, cx);
             cx.notify();
@@ -287,6 +321,14 @@ pub(crate) fn send_key_words(shell: &Shell) -> String {
     send_key_label(shell.prefs.settings.composer.send, primary())
 }
 
+/// The session prompt names the same key for the loaded and live settings.
+pub(crate) fn session_placeholder(shell: &Shell) -> String {
+    let words = shell.words.composer_shell();
+    words
+        .session_placeholder(&send_key_words(shell))
+        .unwrap_or_else(|_| words.chat_input().to_owned())
+}
+
 /// Both composers as the preferences say: which press sends, and the
 /// session's placeholder naming it (the new chat's names it when it
 /// arrives, `draft::arrive`).
@@ -297,7 +339,7 @@ pub(crate) fn apply_composer(shell: &Shell, window: &mut Window, cx: &mut App) {
     };
     shell.areas.session.composer.set_send_on(send);
     shell.areas.draft.composer.set_send_on(send);
-    let placeholder = shell.t.composer_placeholder(&send_key_words(shell));
+    let placeholder = session_placeholder(shell);
     shell
         .areas
         .session
@@ -324,16 +366,20 @@ pub(crate) fn apply_text_sizes(shell: &Shell, cx: &mut App) {
 /// the conversation's width and display.
 pub(crate) fn start(shell: &mut Shell, window: &mut Window, cx: &mut Context<'_, Shell>) {
     devices::start(shell, window, cx);
-    apply_theme(shell, window, cx);
-    apply_text_sizes(shell, cx);
+    apply_presentation(shell, window, cx);
     apply_composer(shell, window, cx);
-    let appearance = shell.prefs.settings.appearance;
-    crate::areas::session::set_content_width(appearance.content_width);
-    shell.conversation_display(appearance.conversation);
     cx.observe_window_appearance(window, |shell, window, cx| {
         apply_theme(shell, window, cx);
     })
     .detach();
+}
+
+fn apply_presentation(shell: &mut Shell, window: &mut Window, cx: &mut Context<'_, Shell>) {
+    apply_theme(shell, window, cx);
+    let appearance = shell.prefs.settings.appearance;
+    crate::areas::session::set_content_width(appearance.content_width);
+    shell.conversation_display(appearance.conversation, appearance.auto_expand_reasoning);
+    apply_text_sizes(shell, cx);
 }
 
 /// The Settings screen: on a wide window the chosen section's page (the
@@ -350,7 +396,7 @@ pub(crate) fn render(
     let body = if phone && !state.pushed {
         nav::compact(shell, tokens, cx).into_any_element()
     } else {
-        section_page(shell, tokens, phone, window, cx)
+        page::section(shell, tokens, phone, window, cx)
     };
     div()
         .size_full()
@@ -359,64 +405,25 @@ pub(crate) fn render(
         .child(body)
         .children(list(shell, tokens, phone, window, cx))
         .children(language::picker(shell, tokens, window, cx))
+        .children(store::restore_dialog(shell, tokens, window, cx))
         .children(crate::areas::about::dialogs(shell, tokens, window, cx))
         .children(agents::dialogs(shell, tokens, window, cx))
         .children(devices::dialogs(shell, tokens, window, cx))
+        .children(host_agents::dialogs(shell, tokens, window, cx))
         .children(diagnostics::dialogs(shell, tokens, window, cx))
         .children(overview::dialogs(shell, tokens, window, cx))
         .children(plugins::dialogs(shell, tokens, window, cx))
 }
 
-/// The section shown, as a page: its title, a refused change above its
-/// body, the body fading in when it has just arrived.
-fn section_page(
-    shell: &Shell,
-    tokens: &Tokens,
-    phone: bool,
-    window: &mut Window,
-    cx: &mut Context<'_, Shell>,
-) -> AnyElement {
-    let state = &shell.areas.settings;
-    // A section no longer listed (its machine left the book) gives way to
-    // the first one, as opening it would.
-    let section = if sections::listed(state.section, shell) {
-        state.section
+// A section whose host left the book gives way to General. Its controls
+// and the frame must agree which page holds the input.
+fn active_section(shell: &Shell) -> Section {
+    let selected = shell.areas.settings.section;
+    if sections::listed(selected, shell) {
+        selected
     } else {
         Section::DEFAULT
-    };
-    let title = shell.t.lang.settings().section(section, shell.words);
-    let body = sections::draw(section, shell, tokens, phone, window, cx)
-        .unwrap_or_else(|| div().into_any_element());
-    let body = div()
-        .flex()
-        .flex_col()
-        .children(state.refused.as_ref().map(|refused| {
-            div()
-                .mb(px(16.0))
-                .px(px(4.0))
-                .type_(Type::Body)
-                .text_color(tokens.neutral.destructive)
-                .child(refused.words.clone())
-        }))
-        .child(body);
-    let body = if state.turn == 0 {
-        body.into_any_element()
-    } else {
-        body.with_animation(
-            ElementId::NamedInteger("settings-page".into(), state.turn),
-            vessel_app_kit::motion::transition(vessel_app_kit::motion::STANDARD),
-            gpui::Styled::opacity,
-        )
-        .into_any_element()
-    };
-    // Providers (the agents' page) keeps a scroll position per machine and
-    // per agent, and an agent's detail has its own header.
-    let (scroll_id, detail) = if section == Section::Providers {
-        (agents::scroll_id(shell), agents::header(shell))
-    } else {
-        ("settings-page".into(), None)
-    };
-    page::layout(title, body, phone, scroll_id, detail, tokens, cx).into_any_element()
+    }
 }
 
 /// Whether a setting's row is shown: only a setting the app already draws
@@ -447,14 +454,14 @@ fn list(
 ) -> Option<AnyElement> {
     let state = &shell.areas.settings;
     let open = state.showing()?;
-    let rows = choices::rows(open, shell, tokens);
-    let handlers = ComboHandlers {
-        state: |shell: &mut Shell| &mut shell.areas.settings.list,
-        chose: std::rc::Rc::new(|shell: &mut Shell, index, window, cx| {
-            shell.chose_in_list(index, window, cx);
-        }),
-        back: None,
-    };
+    let mut rows = choices::rows(open, shell, tokens);
+    if open != List::Machine {
+        let direction = shell.reading_direction();
+        for row in &mut rows {
+            row.direction = direction;
+        }
+    }
+    let handlers = choices::list_handlers(open, shell);
     let (header, width) = match open {
         List::Machine => (nav::picker_header(shell, phone), nav::PICKER_WIDTH),
         List::Send
@@ -477,3 +484,6 @@ fn list(
         cx,
     )
 }
+
+#[cfg(test)]
+mod machine_picker_tests;

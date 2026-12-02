@@ -70,6 +70,8 @@ pub(super) struct Follow {
     pub(super) connection: ConnectionContext,
     replica: Replica,
     pub(super) registry: Assignments,
+    /// Placement requires a successful snapshot on this admission.
+    pub(super) registry_current: bool,
     catalog: Lane,
     registry_lane: Lane,
     /// The number of the latest pause.
@@ -119,6 +121,7 @@ impl Shell {
                 // the reads start again on it.
                 Some(follow) if follow.connection != connection => {
                     follow.connection = connection;
+                    follow.registry_current = false;
                     follow.catalog = Lane::Idle;
                     follow.registry_lane = Lane::Idle;
                     follow.unsupported = false;
@@ -129,6 +132,7 @@ impl Shell {
                     connection,
                     replica: Replica::default(),
                     registry: Assignments::default(),
+                    registry_current: false,
                     catalog: Lane::Idle,
                     registry_lane: Lane::Idle,
                     rests: 0,
@@ -175,7 +179,13 @@ impl Shell {
                 }
             }
             Read::Registry => Command::Registry {
-                changed_from: follow.registry.revision(),
+                // Revalidation after reconnect should read immediately, even
+                // when the presentation cache already carries this revision.
+                changed_from: if follow.registry_current {
+                    follow.registry.revision()
+                } else {
+                    None
+                },
             },
         };
         *follow.lane(read) = Lane::Out {
@@ -305,15 +315,33 @@ fn settle(follow: &mut Follow, read: Read, answer: &Answer, quick: bool) -> Outc
             }
         }
         Answer::Registry(Ok(snapshot)) => {
+            if snapshot.node != follow.connection.node()
+                || follow
+                    .registry
+                    .revision()
+                    .is_some_and(|held| held > snapshot.revision)
+            {
+                // Presentation can retain the last good data. Placement may
+                // resume only after this admission answers with a valid snapshot.
+                return Outcome {
+                    pause: Some(AFTER_FAILURE),
+                    changed: std::mem::take(&mut follow.registry_current),
+                    unsupported: false,
+                };
+            }
             // By value, not revision: a snapshot of the same revision can
             // end an assignment kept over it, which the rows must show.
             let before = follow.registry.clone();
             follow.registry.refreshed(snapshot);
-            let changed = follow.registry != before;
+            let current = std::mem::replace(&mut follow.registry_current, true);
+            let changed = follow.registry != before || !current;
             (Some(pace(follow.idle(read), changed, quick)), changed)
         }
         Answer::Listed(Err(failure)) | Answer::Registry(Err(failure)) => match failure {
-            Failure::Offline | Failure::Changed | Failure::Unsupported => (None, false),
+            Failure::Offline | Failure::Changed | Failure::Unsupported => (
+                None,
+                read == Read::Registry && std::mem::take(&mut follow.registry_current),
+            ),
             Failure::Pending
             | Failure::NameTaken
             | Failure::NotFound
@@ -323,6 +351,8 @@ fn settle(follow: &mut Follow, read: Read, answer: &Answer, quick: bool) -> Outc
             | Failure::TicketExhausted => {
                 if read == Read::Catalog {
                     follow.replica.failed(Failure::Load);
+                } else {
+                    follow.registry_current = false;
                 }
                 (Some(AFTER_FAILURE), true)
             }

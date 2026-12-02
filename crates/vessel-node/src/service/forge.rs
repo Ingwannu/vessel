@@ -238,7 +238,12 @@ impl NodeService {
     }
 
     /// Tell the watcher a session was archived or deleted.
-    pub(super) fn unwatch_session(&self, session: SessionId) {
+    pub(super) async fn unwatch_session(&self, session: SessionId) {
         self.forges.tell(Command::Forget(session));
+        if vessel_proto::forge::CHANGE_REQUEST_WATCH_PROTOCOL.is_some()
+            && let Err(error) = self.forges.change_watches.forget_session(session).await
+        {
+            tracing::warn!(%session, code = ?error.code, "explicit watch removal will retry");
+        }
     }
 }

@@ -119,6 +119,16 @@ refused a session that was not live or was parked, and dropped the replay.
   visual lane's, after this node op lands, with the same rule.
 - No store schema change. A parked state is still not persisted.
 
+## CLI entry point
+
+`vessel session reload ID` uses the same selector as `session resume`, then
+sends one typed `session.reload` request. This keeps turn cancellation,
+provider replay, grant checks and protocol admission in their existing owners.
+Composing stop and resume in the CLI would split those effects and skip the
+node's replay reconciliation. The command prints the session ID and the
+returned next log sequence after the node reports readiness. Existing flags
+for choosing the destination node apply.
+
 ## Tests
 
 - `vessel-session` `reload/tests.rs`:

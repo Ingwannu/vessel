@@ -127,7 +127,7 @@ impl Sessions {
     /// replaced by the node's record (protocol 10, ADR 0025), so the
     /// session, its queue and its log see only what the node kept. A
     /// terminal session's prompt is left for the handle to refuse.
-    async fn attached(
+    pub(super) async fn attached(
         &self,
         handle: &SessionHandle,
         content: Vec<ContentBlock>,

@@ -16,6 +16,7 @@ async fn explicit_member(fixture: &Fixture, node: &Node, owner: &NodeClient) -> 
         .call(AddProject {
             path: fixture.work.clone(),
             name: None,
+            exact_node: None,
         })
         .await
         .unwrap();

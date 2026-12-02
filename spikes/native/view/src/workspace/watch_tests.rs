@@ -4,7 +4,7 @@ use vessel_proto::workspace::panel_files::{FileRevision, FileSize, ObservedFile}
 use vessel_proto::workspace::{ContentHash, RelPath, WorkspaceRoot};
 use vessel_proto::{ErrorCode, ProjectId};
 
-use super::{Answered, Watch};
+use super::{Answered, ReadAnchor, Watch};
 use crate::workspace::pace::QUIET;
 use crate::workspace::problem::Problem;
 
@@ -34,7 +34,7 @@ fn path() -> RelPath {
 /// A watch of a file whose first read landed with content `seen`.
 fn read(seen: Option<ContentHash>) -> Watch {
     let mut watch = Watch::default();
-    watch.seen(seen);
+    watch.seen(seen.map_or(ReadAnchor::Unknown, ReadAnchor::Hashed));
     watch
 }
 
@@ -57,7 +57,7 @@ fn nothing_is_asked_before_a_read_of_the_file_landed() {
     let mut watch = Watch::default();
     // An answer now could anchor a newer disk than the read in flight.
     assert_eq!(watch.ask(root, path(), now), None);
-    watch.seen(Some(hash(1)));
+    watch.seen(ReadAnchor::Hashed(hash(1)));
     assert!(watch.ask(root, path(), now).is_some());
 }
 
@@ -163,6 +163,26 @@ fn a_deleted_file_is_a_change_once() {
     assert!(matches!(
         watch.answered(&ask, Ok(ObservedFile::Missing), Some(&shown), now),
         Answered::Quiet { .. }
+    ));
+}
+
+#[test]
+fn a_restored_file_is_read_even_when_its_text_matches_the_retained_buffer() {
+    let now = Instant::now();
+    let root = root();
+    let mut watch = anchored(root, ready(1), Some(&hash(1)));
+    watch.seen(ReadAnchor::Missing);
+    let ask = watch.ask(root, path(), now).unwrap();
+    let Answered::Quiet { rest, .. } =
+        watch.answered(&ask, Ok(ObservedFile::Missing), Some(&hash(1)), now)
+    else {
+        panic!("the read already said it was missing");
+    };
+    watch.rested(rest);
+    let ask = watch.ask(root, path(), now).unwrap();
+    assert!(matches!(
+        watch.answered(&ask, Ok(ready(1)), Some(&hash(1)), now),
+        Answered::Changed { .. }
     ));
 }
 

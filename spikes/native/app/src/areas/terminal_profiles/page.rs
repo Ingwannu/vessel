@@ -22,8 +22,7 @@
 //!     missing feature);
 //!   - a refused move or removal is said over the list (Paseo's
 //!     `Alert.alert`, a system popup);
-//!   - Paseo's "Terminal agents" card above the list is ADR 0089's hooks
-//!     switch, not drawn yet.
+//!   - The hook policy above the list changes independently of the profiles.
 
 use vessel_app_kit::agent_mark::{Size, Space};
 use vessel_app_kit::alert::{self, Content};
@@ -42,20 +41,35 @@ use vessel_app_kit::{
 };
 use vessel_app_view::Reach;
 use vessel_app_view::agent_mark::AgentMark;
+use vessel_app_view::devices::MachineKey;
+use vessel_app_view::settings::Section;
 use vessel_app_view::terminal_profiles::{Problem, Step, command_line, moved};
 use vessel_proto::terminal_profiles::{Profile, Profiles};
 
 use super::dialog;
-use crate::shell::Shell;
+use crate::{routes::Route, shell::Shell};
 
 /// Paseo's `terminalProfileStyles.row.minHeight`.
 const ROW_MIN: f32 = 56.0;
 
 impl Shell {
+    /// Check the selection again when an action captured by the last frame runs.
+    pub(super) fn terminal_profiles_page_key(&self) -> Option<&MachineKey> {
+        if self.route != Route::Settings || self.areas.settings.section != Section::Terminals {
+            return None;
+        }
+        let page = self.areas.terminal_profiles.page.as_ref()?;
+        let selected = crate::areas::settings::chosen_machine(self)?;
+        (selected.reach == Reach::Online && selected.name == page.as_str()).then_some(page)
+    }
+
     /// The list Settings › Terminals shows, once read.
     pub(super) fn terminal_profiles_page_list(&self) -> Option<&Profiles> {
         let state = &self.areas.terminal_profiles;
-        state.listings.get(state.page.as_ref()?)?.profiles()
+        state
+            .listings
+            .get(self.terminal_profiles_page_key()?)?
+            .profiles()
     }
 
     /// A row's Move up or Move down: the list with it moved is sent.
@@ -164,6 +178,7 @@ pub(crate) fn render(
         .debug_selector(|| "terminal-profiles".to_owned())
         .flex()
         .flex_col()
+        .children(super::hooks::render(shell, tokens, compact, cx))
         .children(refused)
         .child(body)
         .children(dialog::dialogs(shell, tokens, window, cx))

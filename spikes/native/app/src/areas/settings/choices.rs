@@ -3,7 +3,9 @@
 
 use vessel_app_kit::assets::Glyph;
 use vessel_app_kit::ui::SharedString;
-use vessel_app_kit::{ComboRow, Leading, Tokens};
+use vessel_app_kit::{ComboHandlers, ComboRow, Leading, Tokens};
+use vessel_app_view::connection::MachineKey;
+use vessel_app_view::localization::{Number, Translator};
 use vessel_app_view::prefs::{
     Alerts, CodeSize, ContentWidth, ConversationDisplay, InterfaceSize, PreferenceChange, SendKey,
     TurnDelivery, send_key_label,
@@ -64,6 +66,59 @@ pub(crate) fn chosen_machine(shell: &Shell) -> Option<&Machine> {
         .or_else(|| machines.first())
 }
 
+/// The target carried by a rendered machine-picker row.
+pub(super) enum MachineChoice {
+    Saved {
+        key: MachineKey,
+        node: Option<vessel_proto::NodeId>,
+    },
+    Add,
+}
+
+fn machine_choices(machines: &[Machine]) -> Vec<MachineChoice> {
+    machines
+        .iter()
+        .map(|machine| MachineChoice::Saved {
+            key: MachineKey::from_book(&machine.name),
+            node: machine.node,
+        })
+        .chain(std::iter::once(MachineChoice::Add))
+        .collect()
+}
+
+pub(super) fn list_handlers(list: List, shell: &Shell) -> ComboHandlers<Shell> {
+    // The kit fences old openings. This binds the row within that opening
+    // to the saved key from the same render, even if the fleet changes.
+    let rendered_machines = if list == List::Machine {
+        machine_choices(&shell.fleet.machines)
+    } else {
+        Vec::new()
+    };
+    ComboHandlers {
+        state: |shell: &mut Shell| &mut shell.areas.settings.list,
+        chose: std::rc::Rc::new(move |shell: &mut Shell, index, window, cx| {
+            shell.chose_in_list(index, &rendered_machines, window, cx);
+        }),
+        back: None,
+    }
+}
+
+impl MachineChoice {
+    /// Check the exact saved key. An offline row has no live identity to
+    /// compare, but a known replacement must never inherit a queued choice.
+    pub(super) fn available_in(&self, machines: &[Machine]) -> bool {
+        match self {
+            Self::Saved { key, node } => machines.iter().any(|machine| {
+                machine.name == key.as_str()
+                    && node
+                        .zip(machine.node)
+                        .is_none_or(|(shown, current)| shown == current)
+            }),
+            Self::Add => true,
+        }
+    }
+}
+
 /// A machine's dot: ready when it answered, the danger colour when not.
 pub(crate) const fn reach_color(machine: &Machine, tokens: &Tokens) -> vessel_app_kit::ui::Hsla {
     match machine.reach {
@@ -74,26 +129,45 @@ pub(crate) const fn reach_color(machine: &Machine, tokens: &Tokens) -> vessel_ap
 
 /// The words on `list`'s trigger: the value in effect.
 pub(crate) fn label(list: List, shell: &Shell) -> String {
-    let words = shell.t.lang.settings();
     let appearance = &shell.prefs.settings.appearance;
     match list {
-        List::Machine => chosen_machine(shell)
-            .map_or_else(|| words.machine.to_owned(), |machine| machine.name.clone()),
+        List::Machine => chosen_machine(shell).map_or_else(
+            || shell.words.settings_frame().machine().to_owned(),
+            |machine| machine.name.clone(),
+        ),
         List::Send => send_key_label(shell.prefs.settings.composer.send, primary()),
         List::Delivery => shell
             .words
             .general()
             .delivery(shell.prefs.settings.composer.delivery)
             .to_owned(),
-        List::Interface => words.points(appearance.interface_size.get()),
-        List::Code => words.points(appearance.code_size.get()),
-        List::Width => words.width(appearance.content_width).to_owned(),
+        List::Interface => pixel_label(appearance.interface_size.get().into(), shell.words),
+        List::Code => pixel_label(appearance.code_size.get().into(), shell.words),
+        List::Width => width_label(appearance.content_width, shell.words),
         List::Display => shell
             .words
             .chat()
             .display_choice(appearance.conversation)
             .to_owned(),
         List::Alerts => alerts_label(shell, shell.prefs.settings.notifications.alerts),
+    }
+}
+
+// Phrase the retained values through the same catalog as their field names.
+fn pixel_label(size: u16, words: &Translator) -> String {
+    words
+        .appearance()
+        .pixels(Number::count(size.into()))
+        .unwrap_or_else(|_| format!("{size} px"))
+}
+
+fn width_label(width: ContentWidth, catalog: &Translator) -> String {
+    let words = catalog.appearance();
+    match width {
+        ContentWidth::Comfortable => words.comfortable().to_owned(),
+        ContentWidth::Wide => words.wide().to_owned(),
+        ContentWidth::Full => words.full().to_owned(),
+        ContentWidth::Pixels(width) => pixel_label(width.get(), catalog),
     }
 }
 
@@ -122,7 +196,6 @@ pub(super) fn delivery_label(shell: &Shell) -> SharedString {
 
 /// `list`'s rows.
 pub(crate) fn rows(list: List, shell: &Shell, tokens: &Tokens) -> Vec<ComboRow> {
-    let words = shell.t.lang.settings();
     let settings = &shell.prefs.settings;
     let appearance = &settings.appearance;
     let row = |label: String, checked: bool| ComboRow {
@@ -144,7 +217,7 @@ pub(crate) fn rows(list: List, shell: &Shell, tokens: &Tokens) -> Vec<ComboRow> 
                 .collect();
             rows.push(ComboRow {
                 leading: Some(Leading::Glyph(Glyph::Plus)),
-                ..ComboRow::new(shell.t.add_machine)
+                ..ComboRow::new(shell.words.settings_frame().add_machine())
             });
             rows
         }
@@ -168,17 +241,27 @@ pub(crate) fn rows(list: List, shell: &Shell, tokens: &Tokens) -> Vec<ComboRow> 
             .collect(),
         List::Interface => InterfaceSize::all()
             .into_iter()
-            .map(|size| row(words.points(size.get()), size == appearance.interface_size))
+            .map(|size| {
+                row(
+                    pixel_label(size.get().into(), shell.words),
+                    size == appearance.interface_size,
+                )
+            })
             .collect(),
         List::Code => CodeSize::all()
             .into_iter()
-            .map(|size| row(words.points(size.get()), size == appearance.code_size))
+            .map(|size| {
+                row(
+                    pixel_label(size.get().into(), shell.words),
+                    size == appearance.code_size,
+                )
+            })
             .collect(),
         List::Width => ContentWidth::ALL
             .into_iter()
             .map(|width| {
                 row(
-                    words.width(width).to_owned(),
+                    width_label(width, shell.words),
                     width == appearance.content_width,
                 )
             })

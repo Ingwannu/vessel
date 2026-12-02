@@ -16,9 +16,11 @@ import {
   resumeSession,
 } from "../../data/conversation-calls";
 import { isLive } from "../../data/format";
+import { composerDraft } from "../../data/composer-draft";
 import { archiveWords, deletedLine, type MarkAction } from "../../data/marks";
 import { errorCode, type Problem } from "../../data/outcome";
 import { holdRead } from "../../data/read-hold";
+import { sessionTrayKey } from "../../data/draft-session";
 import { trayOf } from "../../data/trays";
 import { Button, Dialog } from "../../ui/kit";
 import { toast } from "../../ui/toasts";
@@ -37,12 +39,8 @@ function againProblem(problem: Problem): string {
   if (code === "unavailable") {
     return "The machine is stopping; try again once it is back.";
   }
-  if (code === "invalid_request") {
-    return `Its profile is gone: ${problem.message}`;
-  }
-  // `conflict` (already live, another start under way, its log still
-  // being written, its folder gone) and `spawn_failed` carry the node's
-  // own words, which say which.
+  // The node distinguishes an unavailable working directory from a gone
+  // profile and explains other refusals such as a start already in flight.
   return problem.message;
 }
 
@@ -109,6 +107,7 @@ export function useMarkActions(
     });
   };
   const remove = () => {
+    const status = fleet.store.get().statuses[node];
     setAsking(null);
     setBusy("delete");
     void deleteSession(fleet, node, session.id).then((outcome) => {
@@ -118,8 +117,17 @@ export function useMarkActions(
         return;
       }
       fleet.dropSession(node, session.id);
-      fleet.drafts.clear({ kind: "session", session: session.id });
-      trayOf(session.id).dispose();
+      if (status?.state === "connected") {
+        const draft = composerDraft(fleet, {
+          kind: "session",
+          node: status.node.id,
+          session: session.id,
+        });
+        void draft.abandon().then((abandoned) => {
+          if (abandoned)
+            trayOf(sessionTrayKey(status.node.id, session.id)).dispose();
+        });
+      }
       const worktree = deletedLine(outcome.value);
       toast(
         worktree === null ? "Session deleted" : `Session deleted. ${worktree}`,

@@ -38,6 +38,9 @@ use vessel_proto::workspace::{CreateDir, DeletePath, RelPath, RenamePath};
 use crate::areas::workspace::OpenOrigin;
 use crate::shell::Shell;
 
+mod menu_items;
+pub(super) use menu_items::{group, items_for};
+
 /// What is typed in the tree.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum EditKind {
@@ -63,10 +66,24 @@ pub(super) struct Target {
     pub(super) open: bool,
     /// Its machine has the file panels' calls (`file.duplicate`).
     pub(super) panels: bool,
+    /// The file source that was present when the Download menu was opened.
+    download: Option<super::download::Source>,
     /// The editor a folder opens in, on this computer (TRACKER 467).
     pub(super) editor: Option<TargetId>,
     /// The file manager an entry is revealed in, on this computer.
     pub(super) manager: Option<TargetId>,
+    location: Option<OpenLocation>,
+}
+
+/// The root acquisition and session the context menu was drawn for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct OpenLocation {
+    workspace: super::super::open_targets::Shown,
+    cwd: std::path::PathBuf,
+    source: Option<(
+        vessel_app_view::workspace::file_scope::FileScope,
+        vessel_app_view::workspace::file_ticket::FileTicket,
+    )>,
 }
 
 /// One action of the menu.
@@ -97,6 +114,10 @@ pub(super) struct Actions {
     pub(super) dialog: DialogState,
     /// Why the last change was refused (the machine's reason).
     pub(super) refused: Option<String>,
+    /// A scoped retry of the root listing, fenced from ordinary refresh replies.
+    pub(super) root_retry: Option<vessel_app_link::workspace::code_source::Request>,
+    /// The existing rename call owns its original checkout until it answers.
+    pub(super) rename: Option<super::path_changes::Pending>,
 }
 
 impl Actions {
@@ -108,6 +129,8 @@ impl Actions {
             deleting: None,
             dialog: DialogState::new(cx),
             refused: None,
+            root_retry: None,
+            rename: None,
         }
     }
 }
@@ -137,50 +160,6 @@ pub(super) fn edit_slot(rows: &[TreeRow], kind: &EditKind) -> Option<(usize, boo
     }
 }
 
-/// The menu's items for `target`, in Paseo's groups and order.
-pub(super) fn items_for(target: &Target) -> Vec<Action> {
-    let mut items = Vec::new();
-    if target.folder {
-        items.extend([Action::NewFile, Action::NewFolder]);
-        if target.open {
-            items.push(Action::CollapseFolder);
-        }
-        if target.editor.is_some() {
-            items.push(Action::OpenInEditor);
-        }
-    } else {
-        items.push(Action::OpenFile);
-    }
-    items.extend([Action::CopyPath, Action::CopyRelativePath]);
-    if target.manager.is_some() {
-        items.push(Action::Reveal);
-    }
-    if target.panels && !target.folder {
-        items.push(Action::Download);
-    }
-    items.extend([Action::AddToChat, Action::Rename]);
-    if target.panels {
-        items.push(Action::Duplicate);
-    }
-    items.push(Action::Delete);
-    items
-}
-
-/// Paseo's group of an action (a hairline starts each group).
-pub(super) const fn group(action: Action) -> u8 {
-    match action {
-        Action::OpenFile | Action::CollapseFolder | Action::OpenInEditor => 0,
-        Action::NewFile | Action::NewFolder => 1,
-        Action::CopyPath
-        | Action::CopyRelativePath
-        | Action::Reveal
-        | Action::Download
-        | Action::AddToChat => 2,
-        Action::Rename | Action::Duplicate => 3,
-        Action::Delete => 4,
-    }
-}
-
 impl Shell {
     /// Open the menu on an entry, at the pointer.
     pub(super) fn open_file_actions(
@@ -193,15 +172,27 @@ impl Shell {
         cx: &mut Context<'_, Self>,
     ) {
         let panels = self.code_panels_offered();
-        let (editor, manager) = self.files_open_targets(cx);
+        let location = self.file_open_location();
+        let (editor, manager) = if location.is_some() {
+            self.files_open_targets(cx)
+        } else {
+            (None, None)
+        };
+        let download = if panels && !folder {
+            self.areas.workspace.code.download_source()
+        } else {
+            None
+        };
         let actions = &mut self.areas.workspace.code.files.actions;
         actions.target = Some(Target {
             path,
             folder,
             open,
             panels,
+            download,
             editor,
             manager,
+            location,
         });
         actions.menu.open(at, window, cx);
         cx.notify();
@@ -220,7 +211,13 @@ impl Shell {
         let labels = self.words().labels();
         match action {
             Action::OpenFile => self.open_file_at(target.path, None, cx),
-            Action::CollapseFolder => self.toggle_folder(&target.path, cx),
+            Action::CollapseFolder => {
+                // The explicit menu action resets the whole branch. A row
+                // click folds just that row so reopening restores its shape.
+                let files = &mut self.areas.workspace.code.files;
+                files.open.retain(|path| !path.starts_with(&target.path));
+                files.relist();
+            }
             Action::NewFile | Action::NewFolder | Action::Rename => {
                 let kind = match action {
                     Action::NewFile => EditKind::NewFile(target.path.clone()),
@@ -277,7 +274,7 @@ impl Shell {
                 self.code_handed_to_composer(window);
             }
             Action::OpenInEditor | Action::Reveal => self.open_entry(&target, action, cx),
-            Action::Download => self.choose_download(target.path, cx),
+            Action::Download => self.choose_download(target.path, target.download, cx),
             Action::Duplicate => {
                 let root = self
                     .areas
@@ -305,17 +302,26 @@ impl Shell {
     /// A folder opened in the editor, or an entry revealed, on this
     /// computer: the session's folder is the root the paths must stay in.
     fn open_entry(&self, target: &Target, action: Action, cx: &mut Context<'_, Self>) {
-        let (Some(shown), Some(cwd)) = (self.shown_workspace(), self.areas.workspace.code.cwd())
+        let Some(location) = self
+            .file_open_location()
+            .filter(|at| target.location.as_ref() == Some(at))
         else {
             return;
         };
-        let entry = cwd.join(target.path.as_str());
+        let root = location.workspace.root;
+        let entry = location.cwd.join(target.path.as_str());
+        let (editor, manager) = self.files_open_targets(cx);
         let (with, folder, file, origin) = if action == Action::OpenInEditor {
-            (target.editor, entry, None, OpenOrigin::Editor)
+            (
+                target.editor.filter(|target| Some(*target) == editor),
+                entry,
+                None,
+                OpenOrigin::Editor,
+            )
         } else {
             (
-                target.manager,
-                shown.root.clone(),
+                target.manager.filter(|target| Some(*target) == manager),
+                root.clone(),
                 Some(entry),
                 OpenOrigin::Reveal,
             )
@@ -324,13 +330,40 @@ impl Shell {
             return;
         };
         let request = Request {
-            root: shown.root,
+            root,
             folder,
             file,
             line: None,
             column: None,
         };
         self.open_in_target(with, request, origin, cx);
+    }
+
+    fn file_open_location(&self) -> Option<OpenLocation> {
+        let panel = &self.areas.workspace.code;
+        let target = panel.target.as_ref()?;
+        let workspace = self.shown_workspace()?;
+        if !panel.open
+            || panel.tab != super::Tab::Files
+            || panel.files.viewer.is_some()
+            || target.machine != workspace.machine
+            || target.session != workspace.session
+        {
+            return None;
+        }
+        let source = panel.scoped_root_origin();
+        if target.receipt.is_some()
+            && source
+                .as_ref()
+                .is_none_or(|(scope, _)| scope.connection() != &workspace.connection)
+        {
+            return None;
+        }
+        Some(OpenLocation {
+            workspace,
+            cwd: panel.cwd()?.to_path_buf(),
+            source,
+        })
     }
 
     /// The name typed: make the entry or rename it.
@@ -365,6 +398,11 @@ impl Shell {
                 to: target,
             }),
         };
+        if let PathChange::Rename(rename) = &change
+            && !self.admit_tree_rename(&machine, rename)
+        {
+            return;
+        }
         self.ask(&machine, Ask::File(FileAsk::Path(change)));
         cx.notify();
     }
@@ -396,50 +434,6 @@ impl Shell {
             }))),
         );
         cx.notify();
-    }
-
-    /// A change of a path answered: list its folder again (and the old
-    /// one's, for a move), or say why not.
-    pub(in crate::areas::workspace) fn path_changed(
-        &mut self,
-        change: &PathChange,
-        result: Result<(), Problem>,
-    ) {
-        let words = self.words();
-        let files = &mut self.areas.workspace.code.files;
-        if let Err(problem) = result {
-            files.actions.refused = Some(words.problem(&problem));
-            return;
-        }
-        files.actions.refused = None;
-        files.actions.editing = None;
-        let touched: Vec<RelPath> = match change {
-            PathChange::CreateDir(CreateDir { path, .. })
-            | PathChange::CreateFile { path, .. }
-            | PathChange::Delete(DeletePath { path, .. }) => vec![path.clone()],
-            PathChange::Rename(RenamePath { from, to, .. }) => vec![from.clone(), to.clone()],
-        };
-        if files
-            .viewer
-            .as_ref()
-            .is_some_and(|viewer| touched.contains(&viewer.path))
-            && !matches!(change, PathChange::CreateFile { .. })
-        {
-            files.viewer = None;
-        }
-        let folders: Vec<RelPath> = touched
-            .iter()
-            .map(|path| path.parent().unwrap_or_else(RelPath::root))
-            .collect();
-        for dir in &folders {
-            let _was = files.listings.remove(dir);
-        }
-        for dir in &folders {
-            self.read_folder(dir);
-        }
-        if let PathChange::CreateFile { path, .. } = change {
-            self.open_file_at_quietly(path.clone());
-        }
     }
 
     /// A duplicate answered: the copy's folder is listed again, or the
@@ -479,8 +473,10 @@ mod tests {
             folder,
             open: false,
             panels,
+            download: None,
             editor: None,
             manager: None,
+            location: None,
         }
     }
 
@@ -552,3 +548,8 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "rename_tests.rs"]
+mod rename_tests;

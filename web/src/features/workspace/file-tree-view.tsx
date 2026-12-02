@@ -7,10 +7,13 @@
 
 import {
   type Dispatch,
+  type Ref,
+  useImperativeHandle,
   type SetStateAction,
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 
@@ -22,12 +25,18 @@ import {
   withEdit,
 } from "../../data/workspace/file-tree";
 import { listDir } from "../../data/workspace/files";
-import { Icon, Spinner } from "../../ui/kit";
+import { Button, Icon, Spinner } from "../../ui/kit";
 import type { ExplorerSort, NodeKey } from "../../wire/bridge";
 import type { RelPath, SessionId, WorkspaceRoot } from "../../wire/proto";
 import { useWindow } from "../session/use-window";
 import { WindowRow } from "../session/window-row";
-import { DeleteConfirm, EntryMenu, NameRow, SpaceMenu } from "./explorer-menu";
+import {
+  EXPLORER_ROOT,
+  DeleteConfirm,
+  EntryMenu,
+  NameRow,
+  SpaceMenu,
+} from "./explorer-menu";
 import { useEntryFacts } from "./use-entry-facts";
 import {
   type ExplorerActions,
@@ -37,10 +46,12 @@ import {
 function TreeRowView({
   row,
   onOpen,
+  retry,
   actions,
 }: {
   row: TreeRow;
   onOpen: (path: RelPath, dir: boolean) => void;
+  retry: (dir: RelPath) => void;
   actions: ExplorerActions;
 }) {
   const indent = { paddingLeft: 6 + row.depth * 16 };
@@ -101,7 +112,22 @@ function TreeRowView({
     case "failed":
       return (
         <p className="tree-note-row failed" style={indent}>
-          {row.message}
+          {row.message}{" "}
+          <Button
+            size="xs"
+            variant="ghost"
+            onClick={() => {
+              retry(row.dir);
+            }}
+          >
+            Retry
+          </Button>
+        </p>
+      );
+    case "hidden":
+      return (
+        <p className="tree-note-row" style={indent}>
+          No visible files.
         </p>
       );
     case "empty":
@@ -119,17 +145,22 @@ function TreeRowView({
   }
 }
 
+export type StartRootEntry = (kind: "new-file" | "new-folder") => void;
+
 export function FileTreeView({
+  startRootEntry,
   node,
   root,
   folder,
   session,
   ignored,
   sort,
+  showHidden,
   open,
   onOpenChange,
   onFile,
 }: {
+  startRootEntry: Ref<StartRootEntry>;
   node: NodeKey;
   root: WorkspaceRoot;
   /** The root's folder on the node (Copy path), when known. */
@@ -140,6 +171,7 @@ export function FileTreeView({
   ignored: boolean;
   /** The order of a folder's entries (Paseo's explorer sort). */
   sort: ExplorerSort;
+  showHidden: boolean;
   /** The folders open, kept by the tab across a file opened. */
   open: ReadonlySet<RelPath>;
   /** The tab's setter: a set, or a change of the set as it is when it
@@ -151,14 +183,15 @@ export function FileTreeView({
   const [listings, setListings] = useState<ReadonlyMap<RelPath, Listing>>(
     () => new Map(),
   );
-  // The folders open when this tree was drawn (a refresh draws a new
-  // one): listed with the root, so they come back as they are on disk.
-  const [listedFirst] = useState(open);
+  const requests = useRef(new Map<RelPath, number>());
   // A folder's listing, asked of the node; until it answers, a folder
   // with no listing draws as loading (`treeRows`).
   const fetchListing = useCallback(
     (dir: RelPath) => {
+      const ticket = (requests.current.get(dir) ?? 0) + 1;
+      requests.current.set(dir, ticket);
       void listDir(fleet, node, root, dir, ignored).then((outcome) => {
+        if (requests.current.get(dir) !== ticket) return;
         setListings((known) =>
           new Map(known).set(
             dir,
@@ -171,12 +204,6 @@ export function FileTreeView({
     },
     [fleet, node, root, ignored],
   );
-  useEffect(() => {
-    fetchListing("");
-    for (const dir of listedFirst) {
-      fetchListing(dir);
-    }
-  }, [fetchListing, listedFirst]);
   const actions = useExplorerActions(
     { node, root, folder, session },
     {
@@ -185,17 +212,34 @@ export function FileTreeView({
       refresh: fetchListing,
       expand: (dir) => {
         if (open.has(dir)) return;
-        if (!listings.has(dir)) fetchListing(dir);
         onOpenChange(new Set(open).add(dir));
       },
       onFile,
     },
   );
+  useImperativeHandle(
+    startRootEntry,
+    () => (kind: "new-file" | "new-folder") => {
+      actions.act(kind, EXPLORER_ROOT);
+    },
+    [actions],
+  );
   const facts = useEntryFacts(node, root, ignored, listings, sort);
   const rows = useMemo(
-    () => withEdit(treeRows(listings, open, { by: sort, facts }), actions.edit),
-    [listings, open, sort, facts, actions.edit],
+    () =>
+      withEdit(
+        treeRows(listings, open, { by: sort, facts }, "", 0, showHidden),
+        actions.edit,
+      ),
+    [listings, open, sort, facts, actions.edit, showHidden],
   );
+  useEffect(() => {
+    for (const row of rows) {
+      if (row.kind === "loading" && !requests.current.has(row.dir)) {
+        fetchListing(row.dir);
+      }
+    }
+  }, [rows, fetchListing]);
   const windowed = useWindow(rows, null, { follow: false });
   const { scroller, span } = windowed;
   const onOpen = (path: RelPath, dir: boolean) => {
@@ -206,9 +250,6 @@ export function FileTreeView({
     const next = new Set(open);
     if (!next.delete(path)) {
       next.add(path);
-      if (!listings.has(path)) {
-        fetchListing(path);
-      }
     }
     onOpenChange(next);
   };
@@ -223,7 +264,12 @@ export function FileTreeView({
             last={span.start + offset === rows.length - 1}
             rows={windowed.rows}
           >
-            <TreeRowView row={row} onOpen={onOpen} actions={actions} />
+            <TreeRowView
+              row={row}
+              onOpen={onOpen}
+              retry={fetchListing}
+              actions={actions}
+            />
           </WindowRow>
         ))}
         <div style={{ height: span.after }} />

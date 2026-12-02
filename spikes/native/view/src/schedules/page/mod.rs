@@ -36,8 +36,8 @@ pub use mutation::{Mutation, WriteValue};
 use read::Read;
 pub use read::Snapshot;
 pub use rows::{EntryState, Feedback, MenuEntry, Row};
-use std::collections::BTreeMap;
-use vessel_proto::ScheduleId;
+use std::collections::{BTreeMap, BTreeSet};
+use vessel_proto::{ScheduleId, SessionId};
 
 /// Machine/schedule identity of one row and its menu.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -63,6 +63,8 @@ pub enum MachineFilter {
 pub enum Ask {
     /// List schedules.
     List,
+    /// Read one schedule's bounded run history.
+    History(ScheduleId),
     /// Pause automatic runs.
     Pause(ScheduleId),
     /// Resume automatic runs.
@@ -135,6 +137,7 @@ struct Cache {
     read: Read,
     rows: BTreeMap<ScheduleId, RowState>,
     scopes: Option<Vec<vessel_proto::Scope>>,
+    directory: Option<BTreeSet<SessionId>>,
 }
 
 #[derive(Debug, Default)]
@@ -151,6 +154,7 @@ pub struct Page {
     tickets: Tickets,
     in_flight: BTreeMap<Ticket, Request>,
     book: Book,
+    now: Option<DateTime<Utc>>,
     /// Current host filter.
     pub machine: MachineFilter,
     /// Current status filter.
@@ -166,6 +170,7 @@ impl Default for Page {
             tickets: Tickets::default(),
             in_flight: BTreeMap::new(),
             book: Book::Unread,
+            now: None,
             machine: MachineFilter::All,
             bucket: Bucket::Active,
             local_failure: None,
@@ -174,6 +179,11 @@ impl Default for Page {
 }
 
 impl Page {
+    /// One viewer clock for filtering, labeling and checking displayed actions.
+    pub fn set_clock(&mut self, now: DateTime<Utc>) {
+        self.now = Some(now);
+    }
+
     /// Keep the book's keys; removed machines cannot keep stale rows or filters.
     pub fn machines(&mut self, machines: &[MachineKey]) {
         self.book = Book::Ready;
@@ -269,7 +279,7 @@ impl Page {
             return false;
         }
         let answer = answer.and_then(|snapshot| {
-            let mut identities = std::collections::BTreeSet::new();
+            let mut identities = BTreeSet::new();
             if snapshot
                 .schedules
                 .iter()

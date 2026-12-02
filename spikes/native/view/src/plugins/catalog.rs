@@ -40,9 +40,13 @@ use crate::devices::{MachineKey, Ticket, Tickets};
 
 use super::{Call, Problem, Reply, Request};
 
+mod buttons;
+mod settings_screens;
 mod surfaces;
 mod watch;
 
+pub use buttons::{ButtonScope, ButtonSlot, ScopedButton};
+pub use settings_screens::{DeclaredSettingsScreen, SelectBinding};
 pub use surfaces::{
     ControlValue, FoundScreen, ScreenAddress, SidebarChoice, SidebarRow, action_needs_admin,
     control_input, needs_admin, screen_call,
@@ -279,6 +283,11 @@ pub struct Catalogs {
 }
 
 impl Catalogs {
+    /// Reserve a response identity for the settings screen on the catalog event channel.
+    pub fn document_ticket(&mut self) -> Option<Ticket> {
+        self.tickets.next_ticket().ok()
+    }
+
     /// Ask `call`: its answer comes back as [`Answered::Invoked`]. `None`
     /// when every answer identity was used.
     pub fn invoke(&mut self, call: PluginCall) -> Option<(MachineKey, Call)> {

@@ -88,3 +88,9 @@ about-role-code-face = Geist Mono, for code and ids
 
 # Under a bundled software name: its hangul role. Keep short.
 about-role-hangul = Pretendard, for Hangul
+
+# Heading for node versions of saved machines. Keep short.
+about-connected-machines = Connected machines
+
+# Replacing the version for an unreachable machine. Keep short.
+about-machine-offline = Offline

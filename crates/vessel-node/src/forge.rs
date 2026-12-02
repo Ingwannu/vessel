@@ -26,6 +26,7 @@
 
 mod answers;
 mod calls;
+mod change_watches;
 mod feedback;
 mod folder;
 mod hosts;
@@ -37,25 +38,28 @@ mod watcher;
 mod watches;
 
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
-use vessel_forge::{EnvTokens, Forge};
+use vessel_forge::{EnvTokens, Forge, GitLabWatch, Token};
 use vessel_harness::Lookup;
 use vessel_proto::forge::{
-    ForgeHost, ForgeKind, ForgeStatus, PullRequestList, PullRequestView, RepoLimit, RepoQuery,
-    RepositoryList, SessionPullRequest,
+    CHANGE_REQUEST_WATCH_PROTOCOL, ForgeHost, ForgeKind, ForgeStatus, PullRequestList,
+    PullRequestView, RepoLimit, RepoQuery, RepositoryList, SessionPullRequest,
 };
 use vessel_proto::{ErrorCode, ProjectId, SessionId, WireError};
 use vessel_session::SessionHandle;
-use vessel_store::Store;
+use vessel_store::{DataDir, Store};
 
+use crate::fleet::FleetFiles;
+use crate::sessions::Sessions;
 use crate::workspace::Workspaces;
 
+pub(crate) use change_watches::MAX_PER_CHAT as MAX_CHANGE_MONITORS;
 pub(crate) use watcher::MAX_WATCHES;
 
 /// How a node reaches forges: from its configuration.
@@ -65,6 +69,8 @@ pub struct ForgeSetup {
     pub env: EnvTokens,
     /// The machine's `gh`, found by the binary on its search path.
     pub gh: Option<PathBuf>,
+    /// Optional authenticated GitLab reads for explicit MR watches.
+    pub gitlab_watch: Option<GitLabWatch>,
     /// One forge for every host instead of the providers (the tests'
     /// in-memory forge). `dyn`: the trait's open extension point.
     pub custom: Option<Arc<dyn Forge>>,
@@ -74,16 +80,36 @@ impl ForgeSetup {
     /// What a binary finds: the tokens of the environment `read` gives
     /// (`GH_TOKEN`, `GITHUB_TOKEN`; `GH_ENTERPRISE_TOKEN` or
     /// `GITHUB_ENTERPRISE_TOKEN` for the host `GH_HOST` names) and `gh` on
-    /// `lookup`'s path. The library reads no environment: the binary
-    /// passes its own.
+    /// `lookup`'s path. The binary passes its own environment reader.
+    /// `VESSEL_GITLAB_HOST` pairs with the node's private fleet secret
+    /// `VESSEL_GITLAB_TOKEN`, so a child process cannot inherit the PAT.
     #[must_use]
-    pub fn found(read: impl Fn(&str) -> Option<OsString>, lookup: &Lookup) -> Self {
+    pub fn found(read: impl Fn(&str) -> Option<OsString>, lookup: &Lookup, data: &DataDir) -> Self {
         Self {
-            env: EnvTokens::from_vars(read),
+            env: EnvTokens::from_vars(&read),
             gh: lookup.find("gh"),
+            gitlab_watch: gitlab_watch(data, read("VESSEL_GITLAB_HOST")),
             custom: None,
         }
     }
+}
+
+fn gitlab_watch(data: &DataDir, host: Option<OsString>) -> Option<GitLabWatch> {
+    let host = host?
+        .into_string()
+        .ok()?
+        .trim()
+        .to_ascii_lowercase()
+        .parse()
+        .ok()?;
+    let name = "VESSEL_GITLAB_TOKEN".parse().ok()?;
+    let files = FleetFiles::new(data);
+    let Ok(secret) = files.resolved_secret(&name) else {
+        tracing::warn!("GitLab watches are unavailable because the local secret could not be read");
+        return None;
+    };
+    let token = Token::new(secret?.expose())?;
+    GitLabWatch::with_pat(host, token).ok()
 }
 
 /// What the watcher is told and asked.
@@ -138,6 +164,7 @@ pub(crate) struct Forges {
     workspaces: Arc<Workspaces>,
     store: Store,
     watched: Arc<AtomicU32>,
+    pub(crate) change_watches: Arc<change_watches::ChangeWatches>,
 }
 
 /// How many commands may wait for the watcher; past that a call answers
@@ -148,13 +175,13 @@ impl Forges {
     /// Start the watcher as one of the node's tasks.
     pub(crate) fn start(
         setup: ForgeSetup,
-        data: PathBuf,
+        data: &Path,
         store: Store,
-        workspaces: Arc<Workspaces>,
+        (workspaces, sessions): (Arc<Workspaces>, Arc<Sessions>),
         tasks: &TaskTracker,
         stop: CancellationToken,
     ) -> Arc<Self> {
-        let hosts = Arc::new(hosts::Hosts::new(setup, data));
+        let hosts = Arc::new(hosts::Hosts::new(setup, data.to_path_buf()));
         let (commands, received) = mpsc::channel(COMMANDS);
         let watched = Arc::new(AtomicU32::new(0));
         let task = watcher::Watcher::new(
@@ -164,13 +191,23 @@ impl Forges {
             received,
             Arc::clone(&watched),
         );
-        drop(tasks.spawn(task.run(stop)));
+        drop(tasks.spawn(task.run(stop.child_token())));
+        let change_watches = Arc::new(change_watches::ChangeWatches::new(
+            data,
+            Arc::clone(&hosts),
+            sessions,
+            Arc::clone(&workspaces),
+        ));
+        if CHANGE_REQUEST_WATCH_PROTOCOL.is_some() {
+            drop(tasks.spawn(Arc::clone(&change_watches).run(stop)));
+        }
         Arc::new(Self {
             commands,
             hosts,
             workspaces,
             store,
             watched,
+            change_watches,
         })
     }
 

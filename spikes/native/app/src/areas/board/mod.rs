@@ -15,6 +15,7 @@
 //!   pixel; it changes when the owner gives it a reference.
 
 mod acts;
+pub(crate) mod captions;
 
 /// The board's question about a card (kill, archive, delete), for a screen
 /// that asks it while the board is not drawn (the sidebar's row menu).
@@ -36,7 +37,7 @@ use vessel_app_kit::ui::{
     Styled as _, Window, div, px,
 };
 use vessel_app_kit::{
-    DialogState, TextField, Tokens, Tooltips, Type, TypeExt as _, button, glyph, tooltip,
+    DialogState, TextField, Tokens, Tooltips, Type, TypeExt as _, glyph, tooltip,
 };
 use vessel_app_view::Lane;
 use vessel_app_view::board::{ArchivePage, Board, TICK};
@@ -60,6 +61,8 @@ const LANE_HEAD: f32 = 48.0;
 pub(crate) struct BoardArea {
     /// The machine the board shows (the page's `?node=`); `None`: all.
     pub(crate) scope: Option<String>,
+    pub(crate) scoped_empty: Option<SharedString>,
+    pub(crate) archive_more: Vec<SharedString>,
     /// The confirm open over the board.
     pub(crate) confirm: Option<acts::Asking>,
     /// The confirm's dialog.
@@ -99,6 +102,8 @@ impl BoardArea {
         .detach();
         Self {
             scope: None,
+            scoped_empty: None,
+            archive_more: Vec::new(),
             confirm: None,
             dialog: DialogState::new(cx),
             archive: DialogState::new(cx),
@@ -128,6 +133,7 @@ impl Shell {
     /// strip, and the sidebar's "N more" under a machine).
     pub(crate) fn scope_board(&mut self, scope: Option<String>, cx: &mut Context<'_, Self>) {
         self.areas.board.scope = scope;
+        captions::refresh_scope(self);
         cx.notify();
     }
 
@@ -162,7 +168,7 @@ pub(crate) fn render(
     let scope = shell.board_scope();
     let board = shell.fleet.board(scope);
     let body = if board.is_empty() {
-        empty(shell, scope, tokens, cx).into_any_element()
+        captions::empty(shell, scope, tokens, cx).into_any_element()
     } else {
         div()
             .flex_1()
@@ -210,11 +216,11 @@ fn scope_bar(
     if shell.fleet.machines.len() < 2 {
         return None;
     }
-    let words = shell.t.lang.board();
+    let words = shell.words.board();
     let mut row = segmented(SegmentSize::Small).child(
         segment(
             "scope-all",
-            words.all_machines,
+            SharedString::new_static(words.all_machines()),
             scope.is_none(),
             true,
             SegmentSize::Small,
@@ -321,7 +327,7 @@ fn lane_view(
             ghost(
                 "lane-new",
                 Some(Glyph::Plus),
-                shell.t.lang.board().new_session,
+                shell.words.shell_nav().new_session(),
                 true,
                 tokens,
             )
@@ -344,7 +350,7 @@ fn lane_view(
                 .type_(Type::Meta)
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(color)
-                .child(shell.t.lane(lane)),
+                .child(shell.words.board().lane(lane)),
         )
         .child(
             div()
@@ -392,11 +398,10 @@ fn lane_view(
 
 /// The archive's bar under the lanes: a quiet count that opens it.
 fn archive_bar(shell: &Shell, count: usize, tokens: &Tokens, cx: &mut Context<'_, Shell>) -> Div {
-    let words = shell.t.lang.board();
     let open = ghost(
         "archive-open",
         Some(Glyph::Archive),
-        words.archive,
+        shell.words.shell_nav().archive(),
         count > 0,
         tokens,
     )
@@ -418,44 +423,6 @@ fn archive_bar(shell: &Shell, count: usize, tokens: &Tokens, cx: &mut Context<'_
         .border_t_1()
         .border_color(tokens.neutral.border)
         .child(open)
-}
-
-/// The empty board: what to do, and a button that does it.
-fn empty(shell: &Shell, scope: Option<&str>, tokens: &Tokens, cx: &mut Context<'_, Shell>) -> Div {
-    let words = shell.t.lang.board();
-    let neutral = tokens.neutral;
-    let title = scope.map_or_else(
-        || words.no_sessions.to_owned(),
-        |machine| words.no_sessions_on(machine),
-    );
-    div()
-        .flex_1()
-        .flex()
-        .flex_col()
-        .items_center()
-        .justify_center()
-        .gap(px(8.0))
-        .p(px(24.0))
-        .child(
-            div()
-                .type_(Type::Title)
-                .text_color(neutral.foreground)
-                .text_center()
-                .child(title),
-        )
-        .child(
-            div()
-                .max_w(px(360.0))
-                .type_(Type::Body)
-                .text_color(neutral.foreground_muted)
-                .text_center()
-                .child(words.empty_body),
-        )
-        .child(div().pt(px(8.0)).child(
-            button("board-new", words.new_session, true, tokens).on_click(
-                cx.listener(|shell, _event, window, cx| shell.start_from_board(window, cx)),
-            ),
-        ))
 }
 
 /// A quiet button: a glyph and words in the muted foreground, the

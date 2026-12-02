@@ -3,9 +3,9 @@
 //! New tab panel (TRACKER 336), as Paseo feeds both from
 //! `useWorkspaceTabLaunchCatalog`.
 //!
-//! Agent and Terminal start today. Agent opens the new-agent page, because
-//! a workspace draft tab cannot be created outside tests yet (W2's seed
-//! bridge); Terminal opens a shell as a tab (TRACKER 481). The other
+//! Terminal opens a shell as a tab (TRACKER 481). The standalone New tab
+//! panel opens the new-agent page. The pane's + menu uses its captured
+//! workspace admission when Agent is chosen (see `draft_tab`). The other
 //! launches are listed disabled, as Paseo's `item.disabled`, until their
 //! panels render in a pane: Changes, Diff and Files (the explorer panels),
 //! Browser (row 509) and Pull request. Change a launch here, and both

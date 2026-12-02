@@ -401,7 +401,7 @@ fn actions(
         .any(|asked| asked.machine == card.machine && asked.session == card.session);
     let id = |what: &str| ElementId::Name(format!("card-{what}-{}", card.session).into());
     let asking = |ask: Ask| Asking::of(ask, card);
-    let words = shell.t.lang.board();
+    let words = shell.words.board();
     // Each button says what it does when pointed at (the page's
     // `Tooltip`s), by the kit's tooltip; none on a phone, as Paseo's.
     let tip = |button: Stateful<Div>, what: &str, text: &'static str| {
@@ -429,7 +429,7 @@ fn actions(
                         shell.ask_card(asking.clone(), window, cx);
                     }))
                 });
-                vec![tip(button, "kill", words.kill).into_any_element()]
+                vec![tip(button, "kill", words.kill()).into_any_element()]
             }
             CardActions::Archive => {
                 let asking = asking(Ask::Archive);
@@ -442,7 +442,7 @@ fn actions(
                         }))
                     },
                 );
-                vec![tip(button, "archive", words.archive_session).into_any_element()]
+                vec![tip(button, "archive", words.archive_session()).into_any_element()]
             }
             CardActions::Restore { again } => {
                 let restore = asking(Ask::Delete);
@@ -462,13 +462,13 @@ fn actions(
                         }))
                     });
                 let restore_words = if again {
-                    words.restore_session
+                    words.restore_session()
                 } else {
-                    words.unarchive_hint
+                    words.unarchive_hint()
                 };
                 vec![
                     tip(restore_button, "restore", restore_words).into_any_element(),
-                    tip(delete_button, "delete", words.delete_permanently).into_any_element(),
+                    tip(delete_button, "delete", words.delete_permanently()).into_any_element(),
                 ]
             }
         };

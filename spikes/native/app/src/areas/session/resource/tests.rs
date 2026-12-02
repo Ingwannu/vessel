@@ -331,10 +331,10 @@ fn opened_address_requires_the_retained_binding_and_exact_original_target(cx: &m
             structured: true,
             live: true,
             archived_at: None,
-            binding: Some(vessel_app_link::sessions::Binding {
-                host: host.clone(),
+            binding: Some(vessel_app_link::sessions::Binding::for_address(
+                host.clone(),
                 address,
-            }),
+            )),
         });
         assert_eq!(
             shell.opened_session_address(&host, address.session),

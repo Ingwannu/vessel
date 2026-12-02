@@ -240,3 +240,40 @@ lead first, then G1. Consumer facade promotion, intent/visibility checks and
 its actual receiving assembly remain the consumer's work. The full retained
 file-owner join stays separate and unqualified. This final receipt is docs-only;
 no unchanged Rust run or new broader approval is inferred.
+
+## Native recent commit diffs
+
+F-D14 and F-D61 use Changes → comparison picker → Recent commits → changed
+file. The picker loads up to 20 commits from the selected checkout's existing
+`git.log`. It opens a `DiffScope::Commit` with the chosen full commit ID.
+The existing Changes owner supplies this same scope to `git.changes` and
+`git.diff`. The node compares against the first parent, or the empty tree
+for a root commit.
+
+The history request uses the existing selected connection's read admission and
+the CodePanel's root and picker-opening tickets. These checks keep a delayed
+history result or callback from changing another checkout's comparison. The
+scope is reset when following a different session or connection. Keeping
+history in the comparison picker avoids a second file-diff controller.
+Historical browsing is read-only and leaves working-comparison review drafts
+keyed to their existing comparisons. This path lists recent HEAD history.
+Base classification and additional history pages are outside this slice.
+
+The focused regression for the integration writer is
+`cargo test --manifest-path spikes/native/Cargo.toml -p vessel-app --bin vessel-app changes_displays_the_selected_historical_commit_file_diff`.
+
+## Copy a changed file's relative path
+
+In native Changes, right-click a file in a working comparison and choose
+**Copy relative path**. A rename copies the destination path shown by the
+row. This follows the working diff file action in Paseo's
+`git/diff-pane.tsx` and uses the native kit's existing menu and clipboard.
+
+The row and the menu retain the guarded summary. The clipboard action reuses
+the same currentness check as the separate **Add to chat** button because
+a refresh or navigation can replace the summary while the menu is open.
+There is no file read or remote operation to copy a path already displayed.
+Historical commit rows keep their read-only presentation.
+
+The focused fixture for the integration writer is
+`cargo test --manifest-path spikes/native/Cargo.toml -p vessel-app --bin vessel-app changes_copies_the_shown_relative_path_and_refuses_a_stale_checkout`.

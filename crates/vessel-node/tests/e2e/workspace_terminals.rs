@@ -43,6 +43,7 @@ async fn node_with_a_project(fixture: &Fixture) -> (Node, NodeClient, ProjectInf
         .call(AddProject {
             path: root,
             name: None,
+            exact_node: None,
         })
         .await
         .unwrap();

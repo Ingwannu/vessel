@@ -27,6 +27,9 @@
 mod cursor;
 mod ranking;
 mod subtitle;
+mod workspace;
+
+pub use workspace::{WorkspaceAction, WorkspaceSelection};
 
 pub use subtitle::{DisplayPath, MarkedSubtitle, Subtitle, TextPart};
 
@@ -39,6 +42,7 @@ use chrono::{DateTime, Utc};
 use vessel_proto::SessionId;
 
 use crate::board::{Fleet, Reach};
+use crate::localization::{Palette, Translator};
 use crate::matcher;
 use crate::text::Lang;
 
@@ -71,6 +75,21 @@ impl PaletteGroup {
     ];
 }
 
+impl<'a> Palette<'a> {
+    /// A built-in heading. A plugin supplies its own group name.
+    #[must_use]
+    pub fn group_label(self, group: PaletteGroup) -> Option<&'a str> {
+        match group {
+            PaletteGroup::Actions => Some(self.actions()),
+            PaletteGroup::GoTo => Some(self.go_to()),
+            PaletteGroup::Machines => Some(self.machines()),
+            PaletteGroup::Sessions => Some(self.sessions()),
+            PaletteGroup::Theme => Some(self.themes()),
+            PaletteGroup::Plugin(_) => None,
+        }
+    }
+}
+
 /// What choosing an entry does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PaletteTarget<S, T> {
@@ -86,6 +105,10 @@ pub enum PaletteTarget<S, T> {
     Settings(S),
     /// Open a machine's detail in Settings › Machines.
     Machine(String),
+    /// Enter the action list of the selected workspace.
+    WorkspaceActions(WorkspaceSelection),
+    /// Run a leaf on the exact workspace that offered it.
+    WorkspaceAction(WorkspaceSelection, WorkspaceAction),
     /// Open a session.
     Session {
         /// Its machine.
@@ -129,7 +152,7 @@ pub struct PaletteEntry<S, T> {
 impl<S, T> PaletteEntry<S, T> {
     /// The Schedule destination uses the same words as its sidebar row.
     #[must_use]
-    pub fn schedules(words: &crate::localization::Translator) -> Self {
+    pub fn schedules(words: &Translator) -> Self {
         let mut entry = Self::new(
             "schedules".to_owned(),
             words.sidebar().schedules().to_owned(),
@@ -187,52 +210,51 @@ impl<S, T> PaletteEntry<S, T> {
 
 /// Everything the palette lists for `fleet`, `selected` being the machine
 /// a new session starts on; `sections` Settings' sections with their
-/// names, `themes` the typed choices paired with their localized names. Live
+/// captions, `themes` the typed choices paired with their prepared captions. Live
 /// sessions come before ended ones, each newest first, so the one being
 /// worked on is near the top.
 #[must_use]
-pub fn palette_entries<S: Copy, T: Copy, const N: usize>(
+pub fn palette_entries<S: Copy, T: Copy>(
     fleet: &Fleet,
     selected: Option<&str>,
-    sections: &[(S, &str)],
-    themes: [(T, &str); N],
-    lang: Lang,
+    sections: &[(S, String)],
+    themes: &[(T, String)],
+    catalog: &Translator,
 ) -> Vec<PaletteEntry<S, T>> {
-    let words = lang.palette();
+    let words = catalog.palette();
     let actions = [
         PaletteEntry::new(
             "new-session".to_owned(),
-            words.new_session.to_owned(),
+            catalog.shell_nav().new_session().to_owned(),
             PaletteGroup::Actions,
             PaletteTarget::NewSession(selected.map(str::to_owned)),
         ),
         PaletteEntry::new(
             "add-machine".to_owned(),
-            words.add_machine.to_owned(),
+            catalog.settings_frame().add_machine().to_owned(),
             PaletteGroup::Actions,
             PaletteTarget::AddMachine,
         ),
     ];
     let board = PaletteEntry::new(
         "go-board".to_owned(),
-        words.board.to_owned(),
+        catalog.shell_nav().board().to_owned(),
         PaletteGroup::GoTo,
         PaletteTarget::Board,
     );
     let places = sections.iter().enumerate().map(|(at, (section, name))| {
         PaletteEntry::new(
             format!("go-settings-{at}"),
-            words.settings(name),
+            name.clone(),
             PaletteGroup::GoTo,
             PaletteTarget::Settings(*section),
         )
     });
-    let sidebar = lang.sidebar();
     let machines = fleet.machines.iter().map(|machine| PaletteEntry {
         detail: Some(Subtitle::Plain(
             match machine.reach {
-                Reach::Online => sidebar.connected,
-                Reach::Unreachable(_) => sidebar.offline,
+                Reach::Online => words.connected(),
+                Reach::Unreachable(_) => words.offline(),
             }
             .to_owned(),
         )),
@@ -251,7 +273,7 @@ pub fn palette_entries<S: Copy, T: Copy, const N: usize>(
         .collect();
     cards.sort_by_key(|card| Reverse(card.detail.created_at));
     cards.sort_by_key(|card| !card.live);
-    let text = lang.text();
+    let text = Lang::from_tag(catalog.locale().tag()).text();
     let sessions = cards.into_iter().map(|card| PaletteEntry {
         activity_at: Some(card.detail.active_at),
         detail: Some(Subtitle::StatusPath {
@@ -270,12 +292,12 @@ pub fn palette_entries<S: Copy, T: Copy, const N: usize>(
             },
         )
     });
-    let themes = themes.into_iter().enumerate().map(|(at, (theme, name))| {
+    let themes = themes.iter().enumerate().map(|(at, (theme, name))| {
         PaletteEntry::new(
             format!("theme-{at}"),
-            words.theme(name),
+            name.clone(),
             PaletteGroup::Theme,
-            PaletteTarget::Theme(theme),
+            PaletteTarget::Theme(*theme),
         )
     });
     actions

@@ -17,9 +17,9 @@
 //!   [`PreferenceChange`], applied by [`Preferences::changed`] with the
 //!   bridge's bounds (a change that would grow the document past them is
 //!   refused; one that does not grow it always applies).
-//! - Cost: the bridge also keeps what a newer page wrote and this one does
-//!   not know (unknown sections and fields) and writes it back; this
-//!   document drops it on the next save. Named in the track's notes.
+//! - Cost: the link's native file boundary carries unknown fields and
+//!   unchanged newer values across writes. The typed value exposes only
+//!   the choices this build can actually use.
 
 mod appearance;
 mod change;
@@ -33,7 +33,9 @@ mod order;
 mod projects;
 mod send;
 mod usage;
+mod width;
 pub use usage::UsagePreferences;
+pub use width::{ContentPixels, WidthError};
 
 use std::collections::BTreeMap;
 use std::str::FromStr;
@@ -48,7 +50,7 @@ pub use appearance::{
 };
 pub use change::{PreferenceChange, Refused, ShortcutEdit, ShortcutEdits, ShortcutTarget};
 pub use defaults::{AgentDefaults, AgentKind, Choices, MachineDefaults};
-pub use editors::{MAX_PREFERRED_EDITORS, PreferredEditor, PreferredEditors};
+pub use editors::{HeaderChoice, MAX_PREFERRED_EDITORS, PreferredEditor, PreferredEditors};
 pub use explorer::ExplorerSort;
 pub use folds::FoldedProjects;
 pub use keys::{ActionId, Bindings, InvalidActionId, InvalidKeyBinding, KeyBinding, TooMany};

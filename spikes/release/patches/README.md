@@ -1,11 +1,89 @@
-# Crates copied from crates.io and changed
+# GPUI compatibility source
 
-Each directory here is a crate as published on crates.io, with the
-smallest change that makes the app build where upstream's does not. They
-are used through `[patch.crates-io]` (this workspace's `Cargo.toml` and
-the app's), never edited beyond what this file lists, and each changed
-file says so at its top (Apache-2.0, section 4(b)). ADR 0035 named this
-way ("a pinned copy Vessel can patch"); this is its first use.
+The native and release manifests pin two GitHub forks. The GPUI core and
+platform packages come from [Ingwannu/zed](https://github.com/Ingwannu/zed).
+The editing engine and component layer come from
+[Ingwannu/gpui-kit](https://github.com/Ingwannu/gpui-kit).
+The descriptions below document the compatibility changes that existed at
+the time of extraction. Each fork retains the original Apache-2.0
+license and notices on modified files.
+
+| Fork | Upstream snapshot | Dependency revision |
+| --- | --- | --- |
+| Zed GPUI | [`08cbb88`](https://github.com/zed-industries/zed/commit/08cbb88a152c3751a43e853425a70e9f631a5918) | [`6698ebf0`](https://github.com/Ingwannu/zed/commit/6698ebf0bcad72cca75d58c8fbf7462b22ca979d) |
+| GPUI Kit | [`99576db`](https://github.com/longbridge/gpui-kit/commit/99576db58ec8103417c41a092e891b4022d24e7e) | [`346389631`](https://github.com/Ingwannu/gpui-kit/commit/346389631c3183222c194ecd90b76cdc153d65a2) |
+
+## Decision
+
+- Purpose. Keep the patched toolkit out of Vessel's source tree while
+  preserving the platform and editor behavior the app depends on.
+- Constraints. Cargo must resolve a single `gpui-pre` and a single
+  `gpui-base` for the native workspace. Patching just the app's direct
+  edges would let the published component pick a different core or
+  editor. The protocol and root workspace need no GPUI changes.
+- Alternatives. Registry-only resolution drops the patches.
+  Per-machine paths would change the build inputs outside the lock.
+- Choice. Both workspaces pin core and the platform facade directly
+  to the same Zed revision. The matching workspace-level
+  `[patch.crates-io]` entries unify registry callers and select the
+  Linux and Windows backends from that revision too. Native uses one
+  Kit revision for the editing engine and its component layer. The
+  consumer packages retain their published names and versions.
+- Consequences. Both workspaces fetch Git sources at the recorded
+  revisions. The registry retains the other compatible GPUI siblings.
+  The component resolves its base, macros and assets as members of the
+  same Git workspace.
+  Release archives include the two original Apache-2.0 texts.
+
+| Package | Native resolution | Release resolution |
+| --- | --- | --- |
+| `gpui-pre` 0.3.10 | Fork | Fork |
+| `gpui-pre-linux` 0.3.10 | Fork | Fork |
+| `gpui-pre-windows` 0.3.10 | Fork | Fork |
+| `gpui-base` 0.8.1 | Fork | Outside this graph |
+| `gpui-pre-platform` 0.3.10 | Fork | Fork |
+| `gpui-component` 0.8.1 | Fork | Outside this graph |
+| `gpui-component-macros`, `gpui-kit-assets` 0.8.1 | Fork through Component | Outside this graph |
+
+The platform facade uses the core and selects the Linux or
+Windows backend for those targets. Its other backends and GPUI siblings
+retain their registry entries. Component and Vessel's kit share the
+patched base and core in the native workspace. The release `hello`
+direct core requirement and the facade's and backends' core requirements
+resolve to that same Zed package. The facade uses the published package
+contents at the same fork revision. The updater, log and feed tool stay
+independent of GPUI.
+
+The Zed compatibility packages use the published `gpui-pre` names and
+versions. Zed's application workspace declares `gpui` 0.2.2 and sibling
+crates with workspace path edges. Their manifests would pull a different
+core into the graph and could introduce separate Git dependencies such
+as Zed's WGPU pin. The compatibility manifests keep the registry edges
+to the published macros, renderer and backends. The Kit
+workspace's core requirement stays on the registry edge that the
+native workspace patches. The current consumer graph has no second
+registry entry for the Kit macros and assets.
+
+## Fetching the pinned sources
+
+Cargo fetches the two forks by HTTPS at the full revisions in the
+manifests and lockfiles. The repository's native CI uses the checked-in
+locks for Clippy and tests, as the release builders do for compilation.
+A cold CI or release worker needs GitHub and registry access before cache
+setup or Cargo runs. Public fetch preserves ADR 0099's compiler
+environment.
+
+Keep pin changes to the selected packages. Before landing a pin change,
+the combined gate checks both locked resolves, including that each
+workspace has a single `gpui-pre` and native has a single `gpui-base`.
+The Zed adapters retain the versioned registry edges that the workspace
+patch replaces. Direct Zed workspace path or Git edges could pull extra
+packages or a second source for shared types.
+
+The existing Linux system libraries, fonts, Windows SDK and shader
+compiler remain build inputs. For cross-compiling, `build.sh` still sets
+`GPUI_FXC_PATH` to the existing Wine wrapper. The Zed fork retains the
+shader inputs and Cargo-target selection.
 
 ## `gpui-pre-windows` 0.3.10
 
@@ -246,12 +324,20 @@ the test server of change 16 (`ADDED by Vessel` at its top).
   `id 2 replaces 0`, `closed 2`. The click gives exactly one response.
   Needs `dbus-daemon`, `dbus-send` and Python's `dbus` and `gi` there.
 
+### Linux notification sound ownership
+
+The Linux adapter requests `suppress-sound=true` because Vessel plays its
+notification tone through the separate app audio path. This carries the
+earlier hint from `c7d29c2c6` onto the current tagged notification builder.
+The existing private D-Bus regression checks the hint on new and replaced
+banners. The check exercises the transport and uses no audio device.
+
 ## `gpui-base` 0.8.1
 
 Upstream: gpui-kit's input base (`longbridge/gpui-kit`), Apache-2.0
 (`LICENSE-APACHE` beside it). The `.crate` it was taken from had SHA-256
-`d862bc8f2e27710039013d075ac4995892e9687ff207fa530f880cbcd513936f`
-(the checksum in `spikes/native/Cargo.lock`). Removed from the copy: its
+`d862bc8f2e27710039013d075ac4995892e9687ff207fa530f880cbcd513936f`.
+Removed from the copy: its
 `Cargo.lock` (unused for a dependency). Only the app's workspace
 (`spikes/native`) uses it.
 

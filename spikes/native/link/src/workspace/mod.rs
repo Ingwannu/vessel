@@ -31,14 +31,17 @@
 
 mod answer;
 mod ask;
+pub mod background;
 // The calls run on the desktop's runtime through `vessel-client`; a browser
 // has neither (its demo refuses each ask, `web.rs`), so only the asks' and
 // answers' types build for wasm32.
 #[cfg(not(target_arch = "wasm32"))]
 mod calls;
 pub mod code_source;
+pub mod directory;
 #[cfg(not(target_arch = "wasm32"))]
 mod download;
+mod download_request;
 #[cfg(not(target_arch = "wasm32"))]
 mod entry;
 #[cfg(not(target_arch = "wasm32"))]
@@ -49,7 +52,10 @@ pub mod layout;
 mod pulls;
 #[cfg(not(target_arch = "wasm32"))]
 mod run;
+#[cfg(not(target_arch = "wasm32"))]
+mod scripts;
 mod start;
+pub mod title;
 
 #[cfg(not(target_arch = "wasm32"))]
 use std::collections::HashMap;
@@ -70,10 +76,12 @@ use vessel_client::NodeClient;
 #[cfg(not(target_arch = "wasm32"))]
 use vessel_proto::ProjectId;
 
-pub use answer::{Answer, Form, GitWritten};
+pub use answer::{Answer, Form, GitWritten, ScriptChangeReceipt};
 pub use ask::{
-    Ask, Download, FileAsk, GitAsk, GitWrite, PathChange, ProjectAsk, ReadImage, Save, WorktreeAsk,
+    Ask, FileAsk, GitAsk, GitWrite, PathChange, ProjectAsk, ProjectFlowTicket, ReadImage, Save,
+    ScriptAction, ScriptChange, ScriptRead, ScriptRequestId, WorktreeAsk,
 };
+pub use download_request::{Download, DownloadStatus};
 pub use pulls::{PullAnswer, PullAsk};
 pub use start::{StartAnswer, StartAsk, StartEnded, StartKey};
 

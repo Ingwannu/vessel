@@ -49,13 +49,11 @@ only, while the sheet's rows (the suggested parents `~/dev`, `~`, a typed
   (`git: false`, its state `Ready`). When registration fails it removes
   the folder (`remove_dir`, which only removes it empty) and answers the
   registration failure; a failed removal is named in the message.
-- Errors (`WireError`, the node's sentence as the message, which the
-  sheet shows as Paseo's shows `payload.error`), the node's usual kinds
-  as `project.add` answers them: an invalid name, a relative parent, a
-  parent that is missing or not a folder, or a refused root
-  `invalid_request`; a target that exists, or the projects' bound,
-  `conflict`; permission denied or any other disk failure `internal`
-  with the disk's words.
+- Errors use the node's existing `WireError` and a message the sheet can
+  display. An invalid name, relative parent or refused root is
+  `invalid_request`; a missing or non-directory parent `not_found`;
+  a target that exists or the projects' bound `conflict`; denied
+  filesystem access `forbidden`; other disk failures `internal`.
 - From the same protocol, `project.add`'s `path` and `project.clone`'s
   `parent` may also start with `~`, expanded the same way: only `~` alone
   or before `/`, to the node user's home that `folder.suggest` walks;
@@ -92,3 +90,23 @@ only, while the sheet's rows (the suggested parents `~/dev`, `~`, a typed
   registered as itself with `git: false`, not as the repository's top
   level (`project.add` resolves to the top level; Paseo's New directory
   registers the folder it made). The native app follows the same rule.
+
+## Reclassifying an existing project
+
+The project list refresh and re-adding the exact root can recognize Git
+initialized outside Vessel. A `.git` marker only selects candidates for
+inspection. The node opens the registered root through its normal root
+policy and asks Git for its top level. A repository enclosing the folder
+has a different top level and leaves the folder's classification alone.
+The verified repository is written under the existing project admission
+lock. Its ID, root, name and creation time are retained, and only then is
+the new revision published. This makes Git actions available through the
+original `WorkspaceRoot` and keeps sessions and workspace references valid.
+
+New directory starts with the selected host and creates a single empty
+folder. The parent step reuses the current host's project parents and
+usual home suggestions. The form correlates its result with the submitting
+visit and host. On native, Link uses that admission for the call and the
+form rechecks the connection epoch before using its result. A success
+from an earlier host or form visit cannot replace the current form or
+open a workspace on another host.

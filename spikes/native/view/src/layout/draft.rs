@@ -1,7 +1,29 @@
 //! Draft identity belongs to local composition, independent of node session lifetime.
 use serde::{Deserialize, Serialize};
 use std::{fmt, str::FromStr};
-use vessel_proto::SessionId;
+use vessel_proto::{NodeId, SessionId, WorkspaceId};
+
+/// Canonical draft content, including when presented in a legacy session frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceDraftRef {
+    /// Node whose registry admitted the workspace.
+    pub node: NodeId,
+    /// Exact registered workspace, independent of its checkout path.
+    pub workspace: WorkspaceId,
+    /// Retained editor identity.
+    pub draft: DraftId,
+}
+
+impl WorkspaceDraftRef {
+    /// The content owner key, independent of the frame holding the tab strip.
+    #[must_use]
+    pub const fn workspace_key(self) -> super::LayoutKey {
+        super::LayoutKey::Workspace {
+            node: self.node,
+            workspace: self.workspace,
+        }
+    }
+}
 
 /// A client-minted draft UUID; no public conversion to a node `SessionId` exists.
 /// The private backing reuses the protocol's UUID generator without a dependency.

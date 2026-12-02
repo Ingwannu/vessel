@@ -265,13 +265,13 @@ impl Shell {
             return;
         };
         let mut open = Open::of(&Card::from_session(&machine, info));
-        open.binding = Some(vessel_app_link::sessions::Binding {
+        open.binding = Some(vessel_app_link::sessions::Binding::for_address(
             host,
-            address: SessionAddress {
+            SessionAddress {
                 node: scope.context.node(),
                 session: info.id,
             },
-        });
+        ));
         area.opened = Some(open);
     }
 

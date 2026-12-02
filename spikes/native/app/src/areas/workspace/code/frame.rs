@@ -113,6 +113,20 @@ pub(crate) fn frame_row(width: f32) -> f32 {
 }
 
 impl Shell {
+    /// Track G1's read of what the Changes tab shows: the machine and the
+    /// root, only while the panel is out on Changes (G1 refreshes git's
+    /// status while it is). No reading, no change.
+    pub(crate) fn code_git_context(
+        &self,
+    ) -> Option<(&str, &vessel_proto::workspace::WorkspaceRoot)> {
+        let panel = &self.areas.workspace.code;
+        if panel.open && panel.tab == Tab::Changes {
+            panel.root()
+        } else {
+            None
+        }
+    }
+
     /// Where the code panel is drawn now on a desktop window, `None` when
     /// it is not out (`panels::code_placement`: beside the conversation
     /// when the row holds both leasts with the sidebar at its least, over
@@ -217,13 +231,13 @@ fn code_panel(
         });
     }
     let neutral = tokens.neutral;
-    let labels = shell.words().labels();
+    let labels = shell.words.file_browser();
     let phone = breakpoint::phone(window);
     let tabs = div()
         .child(
             tab(
                 "code-tab-changes",
-                labels.panel_changes,
+                shell.words.layout().changes(),
                 panel.tab == Tab::Changes,
                 None,
                 tokens,
@@ -233,7 +247,7 @@ fn code_panel(
         .child(
             tab(
                 "code-tab-files",
-                labels.panel_files,
+                shell.words.layout().files(),
                 panel.tab == Tab::Files,
                 None,
                 tokens,
@@ -255,8 +269,10 @@ fn code_panel(
             .on_click(cx.listener(|this, _event, window, cx| this.toggle_code(window, cx))),
     );
     let body: AnyElement = match panel.target.as_ref().map(|target| &target.place) {
-        None | Some(Place::Reading) => note(labels.loading, tokens).into_any_element(),
-        Some(Place::Outside) => note(labels.not_in_project, tokens).into_any_element(),
+        None | Some(Place::Reading) => {
+            localized_note(shell, labels.loading(), tokens).into_any_element()
+        }
+        Some(Place::Outside) => localized_note(shell, labels.outside(), tokens).into_any_element(),
         Some(Place::Failed(why)) => note(why.clone(), tokens).into_any_element(),
         Some(Place::Root(_)) => match panel.tab {
             Tab::Changes => super::changes::render(shell, tokens, window, cx),
@@ -332,6 +348,12 @@ pub(super) fn note(text: impl Into<vessel_app_kit::ui::SharedString>, tokens: &T
         .child(text.into())
 }
 
+/// Localized panel captions align at the reading edge; opaque node output
+/// continues to use the ordinary left-aligned note.
+pub(super) fn localized_note(shell: &Shell, text: &'static str, tokens: &Tokens) -> Div {
+    shell.reading_direction().align(note(text, tokens))
+}
+
 impl Shell {
     /// The composer's diff count opens this session's Changes tab (Paseo's
     /// pill). The panel comes out on Changes; a panel already there stays,
@@ -340,13 +362,16 @@ impl Shell {
         if self.areas.session.open.is_none() {
             return;
         }
-        let panel = &mut self.areas.workspace.code;
+        let panel = &self.areas.workspace.code;
         if panel.open && panel.tab == Tab::Changes {
             return;
         }
         let opening = !panel.open;
+        self.dismiss_editor_chooser();
+        let panel = &mut self.areas.workspace.code;
         if panel.tab != Tab::Changes {
             panel.changes.sources.invalidate();
+            panel.changes.close_changes_menus();
         }
         panel.tab = Tab::Changes;
         panel.open = true;
@@ -362,7 +387,9 @@ impl Shell {
 
     pub(super) fn code_tab(&mut self, tab: Tab, cx: &mut Context<'_, Self>) {
         if self.areas.workspace.code.tab != tab {
+            self.dismiss_editor_chooser();
             self.areas.workspace.code.changes.sources.invalidate();
+            self.areas.workspace.code.changes.close_changes_menus();
         }
         self.areas.workspace.code.tab = tab;
         self.code_read_tab();

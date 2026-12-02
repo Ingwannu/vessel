@@ -30,7 +30,7 @@ pub(crate) fn main() {
     // system's.
     let prefs = vessel_app_link::Prefs::load();
     let language = crate::language::Language::new();
-    let words = match language.prepare(prefs.settings.language) {
+    let words = match language.prepare_saved(prefs.settings.language) {
         Ok(words) => words,
         Err(error) => {
             tracing::error!(%error, "the embedded translations could not start");

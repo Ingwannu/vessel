@@ -14,7 +14,7 @@ import {
   type MachineFolders,
   machineFolders,
 } from "../../data/workspace/add-project/folders";
-import type { NodeKey } from "../../wire/bridge";
+import type { NodeKey, NodeStatus } from "../../wire/bridge";
 import { HOST_FOLDERS_PROTOCOL } from "../../wire/proto";
 
 export function useMachineFolders(
@@ -23,7 +23,7 @@ export function useMachineFolders(
   query: string,
   /** Whether the page searches folders (and the machine can). */
   wanted: boolean,
-  protocol: number,
+  status: NodeStatus | undefined,
 ): MachineFolders {
   const [debounced, setDebounced] = useState(query);
   useEffect(() => {
@@ -34,18 +34,32 @@ export function useMachineFolders(
       clearTimeout(timer);
     };
   }, [query]);
-  const searches = wanted && node !== null && protocol >= HOST_FOLDERS_PROTOCOL;
-  const [answer, setAnswer] = useState<FolderAnswer | null>(null);
+  const searches =
+    wanted &&
+    node !== null &&
+    status?.state === "connected" &&
+    status.protocol >= HOST_FOLDERS_PROTOCOL;
+  const [answer, setAnswer] = useState<{
+    status: NodeStatus;
+    value: FolderAnswer;
+  } | null>(null);
   useEffect(() => {
-    if (!searches) return;
-    const asked: NodeKey = node;
+    if (!searches || debounced !== query) return;
+    const asked = node;
     let current = true;
-    void askFolders(fleet, asked, debounced).then((outcome) => {
-      if (current) setAnswer(folderAnswer(asked, debounced, outcome));
+    void askFolders(fleet, asked, query).then((outcome) => {
+      if (current && fleet.store.get().statuses[asked] === status) {
+        setAnswer({ status, value: folderAnswer(asked, query, outcome) });
+      }
     });
     return () => {
       current = false;
     };
-  }, [fleet, node, debounced, searches]);
-  return machineFolders(answer, node, query, searches);
+  }, [fleet, node, status, debounced, query, searches]);
+  return machineFolders(
+    answer?.status === status ? (answer?.value ?? null) : null,
+    node,
+    query,
+    searches,
+  );
 }

@@ -11,7 +11,7 @@ use super::{
 
 /// Every migration, oldest first. Index `n` takes the schema from version
 /// `n` to `n + 1`.
-pub(in crate::schema) const MIGRATIONS: &[&str; super::super::WORKSPACE_LIFECYCLE_SCHEMA] = &[
+pub(in crate::schema) const MIGRATIONS: &[&str; super::super::PROMPT_RECEIPTS_SCHEMA] = &[
     V1,
     V2,
     V3,
@@ -38,4 +38,6 @@ pub(in crate::schema) const MIGRATIONS: &[&str; super::super::WORKSPACE_LIFECYCL
     crate::notification_claims::SCHEMA,
     super::super::restart_migration::RESTART,
     super::super::workspace_lifecycle::SQL,
+    "ALTER TABLE sessions ADD COLUMN provider_history_home TEXT;",
+    crate::timeline_admission::SQL,
 ];

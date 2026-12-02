@@ -1,13 +1,12 @@
 //! The sidebar grouped by status (the Display menu's "Status"; Paseo's
-//! status buckets in the board's words): Needs you, Working, Idle, and
-//! Ended when ended sessions are listed, each session naming its machine,
+//! five status buckets), each session naming its machine,
 //! each group's "N more" opening the board (the page's
 //! `sidebar-statuses.tsx`, `Fleet::sidebar_statuses`).
 
 use vessel_app_kit::theme::spacing;
 use vessel_app_kit::ui::{
-    Context, Div, ElementId, ParentElement as _, StatefulInteractiveElement as _, Styled as _, div,
-    px,
+    Context, Div, ElementId, FluentBuilder as _, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use vessel_app_kit::{Tokens, Type, TypeExt as _, kicker};
 use vessel_app_view::prefs::SidebarView;
@@ -29,7 +28,7 @@ pub(super) fn groups(
     touch: bool,
     cx: &mut Context<'_, Shell>,
 ) -> Div {
-    let words = shell.t.lang.sidebar();
+    let words = shell.words.sidebar();
     let groups = shell.fleet.sidebar_statuses(view, SIDEBAR_STATUS_SESSIONS);
     let mut list = div().flex().flex_col().gap(px(spacing::S3_5));
     if groups.is_empty() && shell.loaded {
@@ -38,7 +37,8 @@ pub(super) fn groups(
                 .px(px(INSET))
                 .type_(Type::Meta)
                 .text_color(tokens.text_tertiary)
-                .child(words.no_sessions),
+                .map(|note| shell.reading_direction().align(note))
+                .child(words.status_empty()),
         );
     }
     let final_group = groups.len().checked_sub(1);
@@ -59,12 +59,13 @@ fn status_group(
     touch: bool,
     cx: &mut Context<'_, Shell>,
 ) -> Div {
-    let words = shell.t.lang.sidebar();
+    let words = shell.words.sidebar();
     let mut rows = div().flex().flex_col().gap(px(spacing::S0_5)).child(
-        div()
-            .px(px(INSET))
-            .pb(px(spacing::S0_5))
-            .child(kicker(words.mark(group.mark), tokens)),
+        div().px(px(INSET)).pb(px(spacing::S0_5)).child(
+            shell
+                .reading_direction()
+                .align(kicker(words.bucket(group.bucket), tokens)),
+        ),
     );
     let last = group.sessions.len().checked_sub(1);
     for (index, card) in group.sessions.iter().enumerate() {
@@ -84,7 +85,7 @@ fn status_group(
         rows = rows.child(
             end.wrap(
                 more_row(
-                    ElementId::Name(format!("more-{:?}", group.mark).into()),
+                    ElementId::Name(format!("more-{:?}", group.bucket).into()),
                     group.more,
                     shell,
                     tokens,

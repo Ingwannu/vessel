@@ -11,6 +11,9 @@ use std::str::FromStr as _;
 
 use vessel_proto::workspace::RelPath;
 
+mod assistant_folder;
+pub use assistant_folder::AssistantFolder;
+
 /// What a target is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {

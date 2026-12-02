@@ -16,6 +16,8 @@ use vessel_store::{
 use super::*;
 use crate::workspace::{ArchiveResult, Occupant, WorkspaceActors, WorkspaceError};
 
+mod retained;
+
 struct Actors {
     scheduled: SessionId,
     foreign: WorkspaceResource,

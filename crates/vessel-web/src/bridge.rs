@@ -5,7 +5,9 @@
 //! - Purpose: route the browser's frames to the nodes' shared connections
 //!   ([`Registry`]) and back, without interpreting the protocol.
 //! - Calls are decoded into the protocol's typed `Call`, checked and
-//!   forwarded over the node's shared connection (`calls`).
+//!   forwarded over the node's shared connection (`calls`). A hidden
+//!   file pane cancels only its socket's observation task. Dropping the
+//!   node RPC releases the same watcher as a closed browser socket.
 //! - Streams follow sessions over the node's shared connection, gap-free
 //!   across drops (`streams`).
 //! - Ops are what the tab asks the bridge itself (`ops`).
@@ -32,7 +34,7 @@
 //!   reply could overtake a newer push); answering inside the read loop
 //!   (a slow disk would stop the tab reading).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::socket::WebSocket;
@@ -40,9 +42,9 @@ use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt as _, StreamExt as _};
 use serde::Deserialize;
 use tokio::sync::{Semaphore, broadcast, mpsc, oneshot, watch};
-use tokio::task::JoinSet;
+use tokio::task::{AbortHandle, JoinSet};
 use tokio_tungstenite::tungstenite::Message;
-use vessel_proto::RawJson;
+use vessel_proto::{Method, RawJson};
 
 use crate::calls;
 use crate::keep::{Answer, Keeper};
@@ -223,6 +225,7 @@ async fn read<S: NodeSource>(
         out,
         tasks: JoinSet::new(),
         follows: Follows::default(),
+        observations: HashMap::new(),
         calls: Arc::new(Semaphore::new(MAX_CALLS)),
     };
     loop {
@@ -307,6 +310,8 @@ struct Tab<S> {
     out: mpsc::Sender<ServerFrame>,
     tasks: JoinSet<()>,
     follows: Follows,
+    /// Only observation calls are cancelable by a pane on the same socket.
+    observations: HashMap<CallId, AbortHandle>,
     /// Permits for calls and ops in flight.
     calls: Arc<Semaphore>,
 }
@@ -318,6 +323,11 @@ impl<S: NodeSource> Tab<S> {
                 unreadable(&self.out, "this socket is already welcomed".to_owned()).await;
             }
             ClientFrame::Call { id, node, call } => self.call(id, node, call).await,
+            ClientFrame::CancelObservation { id } => {
+                if let Some(task) = self.observations.remove(&id) {
+                    task.abort();
+                }
+            }
             ClientFrame::Follow {
                 stream,
                 node,
@@ -354,18 +364,34 @@ impl<S: NodeSource> Tab<S> {
     }
 
     async fn call(&mut self, id: CallId, node: NodeKey, call: RawJson) {
+        self.observations.retain(|_, task| !task.is_finished());
+        if self.observations.contains_key(&id) {
+            return;
+        }
         let Ok(permit) = Arc::clone(&self.calls).try_acquire_owned() else {
             let outcome = CallOutcome::Err(calls::busy());
             let _gone = self.out.send(ServerFrame::Reply { id, outcome }).await;
             return;
         };
+        let call = match calls::decode(&call) {
+            Ok(call) => call,
+            Err(reason) => {
+                let outcome = CallOutcome::Err(reason);
+                let _gone = self.out.send(ServerFrame::Reply { id, outcome }).await;
+                return;
+            }
+        };
+        let observation = call.method() == Method::ObserveFile;
         let registry = Arc::clone(&self.registry);
         let out = self.out.clone();
-        let _call = self.tasks.spawn(async move {
+        let task = self.tasks.spawn(async move {
             let outcome = calls::forward(&registry, &node, call).await;
             let _gone = out.send(ServerFrame::Reply { id, outcome }).await;
             drop(permit);
         });
+        if observation {
+            let _previous = self.observations.insert(id, task);
+        }
     }
 
     async fn op(&mut self, id: CallId, op: Op) {

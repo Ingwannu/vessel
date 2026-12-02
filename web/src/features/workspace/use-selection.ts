@@ -14,6 +14,8 @@ import {
 } from "react";
 
 import { useFleet } from "../../context";
+import { composerDraft } from "../../data/composer-draft";
+import { draftConnection } from "../../data/draft-session";
 import {
   diffReference,
   fileReference,
@@ -21,6 +23,8 @@ import {
   withReference,
 } from "../../data/workspace/reference";
 import { WorkspaceChat } from "./workspace-chat";
+import { toast } from "../../ui/toasts";
+import type { NodeKey } from "../../wire/bridge";
 import type { SessionId } from "../../wire/proto";
 
 /** A selection the button would send, and where to draw the button. */
@@ -89,6 +93,7 @@ function referenceOf(
 /** Watch selections inside `container` and offer to send them. */
 export function useSelectionAsk(
   container: RefObject<HTMLElement | null>,
+  node: NodeKey,
   session: SessionId,
   fence: (path: string) => string,
 ): { ask: Ask | null; send: () => void; dismiss: () => void } {
@@ -138,12 +143,31 @@ export function useSelectionAsk(
     if (ask === null) {
       return;
     }
-    const key = { kind: "session" as const, session };
-    fleet.drafts.type(key, withReference(fleet.drafts.text(key), ask.text));
-    window.getSelection()?.removeAllRanges();
-    setAsk(null);
-    openChat?.();
-  }, [ask, fleet, openChat, session]);
+    const status = fleet.store.get().statuses[node];
+    if (
+      status?.state !== "connected" ||
+      draftConnection(fleet, node, status.node.id) !== status
+    )
+      return;
+    const draft = composerDraft(fleet, {
+      kind: "session",
+      node: status.node.id,
+      session,
+    });
+    void draft.open().then(() => {
+      if (
+        !draft.view.get().ready ||
+        draftConnection(fleet, node, status.node.id) !== status
+      ) {
+        toast("The original composer could not be opened.", "error");
+        return;
+      }
+      draft.type(withReference(draft.view.get().text, ask.text));
+      window.getSelection()?.removeAllRanges();
+      setAsk(null);
+      openChat?.();
+    });
+  }, [ask, fleet, node, openChat, session]);
   const dismiss = useCallback(() => {
     setAsk(null);
   }, []);

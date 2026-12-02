@@ -7,8 +7,8 @@
 use vessel_app_kit::assets::Glyph;
 use vessel_app_kit::ui::{
     AnyElement, Context, Div, FluentBuilder as _, Hsla, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
-    px,
+    MouseButton, MouseDownEvent, ParentElement as _, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use vessel_app_kit::{
     LineTone, OutputLine, Tokens, Type, TypeExt as _, diff_line, diff_line_with_review_room, glyph,
@@ -17,10 +17,13 @@ use vessel_app_view::workspace::changes::{
     ChangeRow, FileNote, FileState, Tone, split_path, status_letter,
 };
 use vessel_app_view::workspace::diff_rows::{DiffBody, DiffRow};
-use vessel_proto::workspace::LineKind;
+use vessel_app_view::workspace::words::WorkspaceWords;
+use vessel_proto::workspace::{FileChange, LineKind};
 
 use super::Summary;
 use crate::shell::Shell;
+
+mod attach;
 
 /// The tone's colour.
 fn tone_colour(tone: Tone, tokens: &Tokens) -> Hsla {
@@ -134,16 +137,41 @@ pub(super) fn row(
 fn file_header(
     shell: &Shell,
     index: usize,
-    change: &vessel_proto::workspace::FileChange,
+    change: &FileChange,
     open: bool,
     tokens: &Tokens,
     cx: &mut Context<'_, Shell>,
 ) -> AnyElement {
+    let path = change.path.clone();
+    file_header_frame(index, change, open, shell.words(), tokens)
+        .children(attach::button(shell, index, change, tokens, cx))
+        .when_some(
+            super::change_path::Target::capture(shell, &change.path),
+            |row, target| {
+                row.on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |shell, event: &MouseDownEvent, window, cx| {
+                        shell.open_changed_path_menu(target.clone(), event.position, window, cx);
+                        cx.stop_propagation();
+                    }),
+                )
+            },
+        )
+        .on_click(cx.listener(move |this, _event, _window, cx| this.fold_file(path.clone(), cx)))
+        .into_any_element()
+}
+
+/// Paint a shared header while each host attaches actions for its own checkout.
+pub(crate) fn file_header_frame(
+    index: usize,
+    change: &FileChange,
+    open: bool,
+    words: &dyn WorkspaceWords,
+    tokens: &Tokens,
+) -> Stateful<Div> {
     let neutral = tokens.neutral;
-    let words = shell.words();
     let (letter, tone) = status_letter(change.status);
     let (folder, name) = split_path(change.path.as_str());
-    let path = change.path.clone();
     let hover = neutral.surface2;
     let renamed = change
         .old_path
@@ -226,15 +254,13 @@ fn file_header(
                 .text_color(neutral.destructive)
                 .child(format!("\u{2212}{removed}"))
         }))
-        .on_click(cx.listener(move |this, _event, _window, cx| this.fold_file(path.clone(), cx)))
-        .into_any_element()
 }
 
 /// A row of a file's diff: a hunk's header, or a line as the kit draws a
 /// diff's line (its bar, its number, its wash), wrapped.
 /// `room`: a phone's row, with room right of the number for the review
 /// "+" (the kit's `diff_line_with_review_room`).
-pub(super) fn diff_row(line: &DiffRow, room: bool, tokens: &Tokens) -> AnyElement {
+pub(crate) fn diff_row(line: &DiffRow, room: bool, tokens: &Tokens) -> AnyElement {
     let neutral = tokens.neutral;
     match line {
         DiffRow::Hunk {
@@ -284,7 +310,7 @@ pub(super) fn diff_row(line: &DiffRow, room: bool, tokens: &Tokens) -> AnyElemen
 }
 
 /// A note in a file's place.
-fn note_row(text: String, tokens: &Tokens) -> Div {
+pub(crate) fn note_row(text: String, tokens: &Tokens) -> Div {
     div()
         .w_full()
         .px(px(28.0))

@@ -26,9 +26,16 @@ for (const width of [599, 600, 620, 700, 1024]) {
   test(`at ${String(width)}px the page is ${compact ? "compact" : "not compact"}, as Paseo's`, async ({
     page,
   }) => {
-    // The page opens at the configured width (its sidebar is the sign it
-    // is up), then narrows.
-    await openUi(page);
+    // The home route redirects to the composer once a node connects.
+    // Settle there at the configured width so startup does not dismiss
+    // the route-scoped sidebar while we check its responsive layout.
+    const origin = await openUi(page);
+    await expect(page).toHaveURL(`${origin}/new`);
+    const prompt = page
+      .getByRole("form", { name: "Prompt", exact: true })
+      .getByRole("textbox", { name: "Prompt", exact: true });
+    await expect(prompt).toBeVisible();
+    await expect(prompt).toBeEditable();
     await page.setViewportSize({ width, height: 800 });
     expect(await compactNow(page)).toBe(compact);
     const menu = page.getByRole("button", { name: "Open sidebar" });

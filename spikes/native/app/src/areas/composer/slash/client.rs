@@ -36,7 +36,7 @@ impl Shell {
         {
             return false;
         }
-        let context = if self.composer_has_files(target) || self.composer_has_context(target) {
+        let context = if self.session_has_files() {
             CommandContext::Attached
         } else {
             CommandContext::TextOnly

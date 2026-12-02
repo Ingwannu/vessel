@@ -35,10 +35,19 @@ use crate::forge::{ForgeHost, ForgeKind, RepoPath};
 /// plugin catalog's 41.
 pub const ORIGIN_LINK_PROTOCOL: Option<ProtocolVersion> = Some(ProtocolVersion::new(42));
 
+/// Advertise verified web authority for SSH aliases when integration assigns it.
+pub const ORIGIN_WEB_HOST_PROTOCOL: Option<ProtocolVersion> = Some(ProtocolVersion::new(58));
+
 /// Whether a peer of `protocol` is served `origin`.
 #[must_use]
 pub fn serves_origin(protocol: ProtocolVersion) -> bool {
     served_from(protocol, ORIGIN_LINK_PROTOCOL)
+}
+
+/// Whether the peer understands a separately verified origin web host.
+#[must_use]
+pub fn serves_origin_web_host(protocol: ProtocolVersion) -> bool {
+    serves_origin(protocol) && served_from(protocol, ORIGIN_WEB_HOST_PROTOCOL)
 }
 
 fn served_from(protocol: ProtocolVersion, since: Option<ProtocolVersion>) -> bool {
@@ -52,6 +61,9 @@ pub struct OriginRepo {
     /// The host, lower-cased; with its port only for an `http(s)` address
     /// on a port that is not the scheme's own.
     pub host: ForgeHost,
+    /// Node-verified web authority for an SSH origin; the original alias above stays intact.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub web_host: Option<ForgeHost>,
     /// `owner/name`, or nested groups; no `.git`.
     pub path: RepoPath,
     /// What the node knows the host to be (a self-hosted GitHub it holds a
@@ -61,6 +73,15 @@ pub struct OriginRepo {
     pub kind: Option<ForgeKind>,
 }
 
+impl OriginRepo {
+    /// Downgrade the origin for a peer that cannot distinguish an alias from a web host.
+    pub fn omit_verified_web_host(&mut self) {
+        if self.web_host.take().is_some() {
+            self.kind = None;
+        }
+    }
+}
+
 impl GitStatus {
     /// This status as a peer of `protocol` reads it: without `origin`
     /// below [`ORIGIN_LINK_PROTOCOL`]; `None` when nothing changes, so a
@@ -68,6 +89,14 @@ impl GitStatus {
     #[must_use]
     pub fn for_protocol(&self, protocol: ProtocolVersion) -> Option<Self> {
         self.served_since(protocol, ORIGIN_LINK_PROTOCOL)
+            .or_else(|| {
+                if serves_origin_web_host(protocol) || self.origin.as_ref()?.web_host.is_none() {
+                    return None;
+                }
+                let mut older = self.clone();
+                older.origin.as_mut()?.omit_verified_web_host();
+                Some(older)
+            })
     }
 
     /// As [`for_protocol`](Self::for_protocol), with the field starting at
@@ -106,9 +135,33 @@ mod tests {
     fn origin() -> OriginRepo {
         OriginRepo {
             host: "github.com".parse().unwrap(),
+            web_host: None,
             path: "owner/name".parse().unwrap(),
             kind: Some(ForgeKind::Github),
         }
+    }
+
+    #[test]
+    fn an_old_peer_keeps_the_alias_but_loses_web_authority_and_its_provider() {
+        let verified = status(Some(OriginRepo {
+            host: "github-work".parse().unwrap(),
+            web_host: Some("github.com".parse().unwrap()),
+            ..origin()
+        }));
+        for protocol in [42, 57] {
+            let older = verified
+                .for_protocol(ProtocolVersion::new(protocol))
+                .unwrap()
+                .origin
+                .unwrap();
+            assert_eq!(older.host.as_str(), "github-work");
+            assert!(older.web_host.is_none());
+            assert!(older.kind.is_none());
+        }
+        assert_eq!(verified.for_protocol(ProtocolVersion::new(58)), None);
+        let read: GitStatus =
+            serde_json::from_str(&serde_json::to_string(&verified).unwrap()).unwrap();
+        assert_eq!(read, verified);
     }
 
     #[test]

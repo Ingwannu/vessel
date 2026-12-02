@@ -265,6 +265,7 @@ impl StructuredActor {
         if self.parking.parked.is_none() {
             return Ok(());
         }
+        crate::delivery::require_prompt_directory(&self.launch.setup.cwd).await?;
         let mut launch: Launch = self.launch.clone();
         launch
             .setup

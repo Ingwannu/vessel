@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use chrono::{TimeDelta, Utc};
-use vessel_forge::{Credentials, Forge, ForgeError, Gh, GitHub, TokenFound};
+use vessel_forge::{Credentials, Forge, ForgeError, Gh, GitHub, GitLabWatch, TokenFound};
 use vessel_proto::forge::{
     ForgeAccess, ForgeHost, ForgeKind, ForgeLogin, ForgeStatus, HostStatus, RepoLimit, RepoQuery,
     RepositoryList, TokenSource,
@@ -73,6 +73,7 @@ pub(crate) struct Hosts {
     /// `None` when the HTTP client could not be built (no TLS roots): the
     /// node then watches nothing, and says so.
     forge: Option<Arc<dyn Forge>>,
+    pub(super) gitlab_watch: Option<GitLabWatch>,
     /// A test's in-memory forge: no token is asked for.
     custom: bool,
     credentials: Arc<Credentials>,
@@ -111,6 +112,7 @@ impl Hosts {
         }
         Self {
             forge,
+            gitlab_watch: setup.gitlab_watch,
             custom,
             credentials,
             known: Mutex::new(hosts),
@@ -183,6 +185,13 @@ impl Hosts {
     /// The provider, when there is one.
     pub(crate) fn forge(&self) -> Option<Arc<dyn Forge>> {
         self.forge.clone()
+    }
+
+    /// Admit a known GitHub host without using the supplied URL for discovery.
+    pub(crate) fn knows_change_watch_host(&self, host: &ForgeHost) -> bool {
+        let name = host.as_str();
+        GITHUB_HOSTS.contains(&name)
+            || (!OTHER_FORGE_HOSTS.contains(&name) && self.credentials.known(host) == Some(true))
     }
 
     /// Whether the node can reach `host` now, and as whom: `ready`, or why

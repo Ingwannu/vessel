@@ -221,6 +221,9 @@ fn draw(
             density,
             opening.clone(),
             cx,
+        ))
+        .children(super::card_options::rows(
+            shell, tokens, compact, &opening, cx,
         ));
     let handlers = PopoverHandlers {
         state: |shell: &mut Shell| &mut shell.areas.usage.options,

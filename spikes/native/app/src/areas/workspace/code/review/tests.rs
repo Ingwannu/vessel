@@ -78,7 +78,7 @@ fn a_comment_is_saved_under_its_line_for_the_diff_shown(cx: &mut TestAppContext)
         assert_eq!(comments[0].body, "Cap this.");
         assert_eq!(comments[0].target, target());
         // Another comparison has its own comments.
-        shell.areas.workspace.code.changes.scope = ScopeKind::Staged;
+        shell.areas.workspace.code.changes.scope = ScopeKind::Staged.scope();
         let staged = shell.review_key().unwrap();
         assert!(kept(shell, &staged).is_empty());
         scene.close(shell.fixture_link()).unwrap();

@@ -3,6 +3,7 @@ mod accounts;
 mod actions;
 mod answers;
 mod card;
+mod card_options;
 mod clock;
 mod sidebar;
 pub(crate) use sidebar::sidebar_summary;
@@ -88,7 +89,7 @@ impl State {
         window: &mut vessel_app_kit::ui::Window,
         cx: &mut vessel_app_kit::ui::Context<'_, crate::shell::Shell>,
     ) -> Self {
-        clock::start(cx);
+        clock::start(window, cx);
         Self {
             modal: vessel_app_view::usage::ModalCycle::default(),
             options: vessel_app_kit::popover::PopoverState::new(cx),

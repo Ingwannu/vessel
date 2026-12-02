@@ -93,9 +93,16 @@ none to done, or to a stated difference, without waiting on the node.
   - A click activates the window and opens the session (`open_session`). A stale or unknown tag only
     activates the window.
   - Text is the page's: "Session needs you" or "Session finished", with the session's name as the body.
-- **Sound.** The page's two drawn tones, with the same frequencies, lengths and gain, synthesised in
-  `view` (pure and tested) and played by `cpal` in `app` (not on wasm32). They play for the "Sound only"
-  and "Notifications with sound" modes.
+- **Sound.** The page's two drawn tones are synthesized in `view` and played by
+  `cpal` in the native link. Sound only and Notifications with sound allow
+  those tones. The final audio dispatch reads the current setting, so a
+  session or terminal claim queued before muting cannot play after the
+  setting changes. A batch still plays one tone, prioritizing a request
+  for input. Linux banners request sound suppression from the notification
+  server and Windows toasts declare silent audio. This keeps the persisted
+  alert mode authoritative without changing banners, notification claims or
+  the preferences schema. Tests use a synthetic audio sink and a private
+  notification-server fixture.
 - **Settings › Notifications (native):**
   - "Session notifications", the four modes.
   - "Count in the window's title".
@@ -421,3 +428,20 @@ and attention (`desktop-badge-state.ts:5-14`, `use-favicon-status.ts`).
   - the sidebar's and board's own marks for each session that needs the person or failed.
 - **Owed if the difference is lifted:** the count would come from the page's rule (`web/src/data/badge.ts`),
   ported to `view` as one function, and be set through a GPUI patch that goes through the lead.
+
+### A click while the original host reconnects
+
+The notification's OS tag remains opaque. The running native app keeps the
+authenticated node and session identities from the transition snapshot,
+including when the node's claim delays delivery. A click can wait for that
+node to reconnect. It then uses the existing identity-aware session
+lookup to read metadata and bind the opened session under a current alias.
+Cached sidebar cards can outlive an alias's connection and are insufficient
+evidence for that binding. A replacement node at the same alias cannot
+consume the click. Only the latest click is queued and manual navigation
+clears it.
+
+Legacy snapshots without a node identity can open a currently listed
+legacy session. Tags from another app run still have no retained route.
+Browser and standalone mobile notification sources have their own
+navigation lifecycle.

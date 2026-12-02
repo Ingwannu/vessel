@@ -142,6 +142,7 @@ impl Running {
                 content,
                 attachments: Attachments::new(),
                 context: side,
+                message: None,
                 reply,
             })
             .await
@@ -174,6 +175,7 @@ impl Running {
                     }
                 }
                 AgentOutput::Disconnected(end) => panic!("disconnected in a turn: {end:?}"),
+                AgentOutput::InputEcho { .. } => panic!("this fixture used unkeyed input"),
                 AgentOutput::Options(_)
                 | AgentOutput::Commands(_)
                 | AgentOutput::Usage(_)

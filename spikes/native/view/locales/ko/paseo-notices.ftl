@@ -1,0 +1,22 @@
+## 인증된 Paseo 호스트의 알림과 사용량.
+paseo-notices-notifications = 알림
+paseo-notices-usage = 사용량
+paseo-notices-connecting = 데몬에 연결하는 중…
+paseo-notices-offline = 호스트가 오프라인입니다. 다시 연결되면 알림을 받습니다.
+paseo-notices-subscribing = 알림 구독을 시작하는 중…
+paseo-notices-listening = 알림을 기다리는 중…
+paseo-notices-feed-failed = 알림 구독을 시작하지 못했습니다.
+paseo-notices-feed-gap = 일부 이전 알림을 받지 못했을 수 있습니다.
+paseo-notices-no-notices = 아직 받은 알림이 없습니다.
+paseo-notices-agent-error = 에이전트에 확인이 필요합니다
+paseo-notices-plugin-alert = 플러그인 알림
+paseo-notices-usage-disabled = 이 호스트에서 사용량 조회를 껐습니다.
+paseo-notices-account-unavailable = 계정 사용량을 조회할 수 없습니다
+paseo-notices-account-failed = 계정 사용량을 읽지 못했습니다
+paseo-notices-usd = USD
+paseo-notices-credits = 크레디트
+paseo-notices-requests = 건
+paseo-notices-tokens = 토큰
+paseo-notices-balance-used = { $amount } 사용
+paseo-notices-balance-remaining = { $amount } 남음
+paseo-notices-balance-limit = 한도 { $amount }

@@ -3,6 +3,7 @@
 //! commands on a conversation: its queue, answers, starting again, marks
 //! and deletion.
 
+use std::num::NonZeroU32;
 use std::path::PathBuf;
 
 use clap::{Args, Subcommand};
@@ -104,6 +105,20 @@ pub(crate) enum ConversationCommand {
     Resume {
         /// Session id, or a unique prefix of one.
         session: SessionSelector,
+    },
+    /// Restart a structured session's agent with fresh configuration and
+    /// read newer provider history into its log. Cancels a running turn.
+    Reload {
+        /// Session id, or a unique prefix of one.
+        session: SessionSelector,
+    },
+    /// Wait for a structured session to become idle, end or need input.
+    Wait {
+        /// Session id, or a unique prefix of one.
+        session: SessionSelector,
+        /// Maximum wait after opening the connection, in whole seconds.
+        #[arg(long, value_name = "SECONDS")]
+        timeout: Option<NonZeroU32>,
     },
     /// Stop a live session's idle agent now, keeping the session: its next
     /// prompt starts the agent again with the conversation (protocol 12).
@@ -207,6 +222,9 @@ pub(crate) enum QueueCommand {
     Remove {
         /// The entry.
         entry: IdPrefix,
+        /// Only remove the prompt at this revision (shown as r<N>).
+        #[arg(long)]
+        revision: Option<u32>,
     },
     /// Take a waiting prompt out and send it now: start a turn (refused
     /// while one runs), or with --steer or --interrupt as `vessel send`.

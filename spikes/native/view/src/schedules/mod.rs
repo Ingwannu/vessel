@@ -2,14 +2,9 @@
 //!
 //! [Decision Log]
 //! - Purpose: reproduce Paseo's active/ended list and editable schedule rows.
-//! - Constraint: the page has no schedule screen. Paseo schedule-format tests
-//!   provide the formatting cases; the node already
-//!   supplies authoritative states, typed cadence and bounded run history.
-//! - Alternatives: infer expiry or missing targets from a client clock/cache;
-//!   duplicate the cron parser; reuse the node's protocol values.
-//! - Choice: use protocol values and exhaustive decisions, with portable JSON
-//!   cases for a future page. Never infer target deletion from a partial fleet.
-//! - Why: local caches and clocks cannot overrule a node's runnable state.
+//! - Choice: expiry and missing-target display use the viewer clock and the
+//!   original admission's complete directory. The typed node state remains
+//!   the source for mutations. Missing or retired directory facts are unknown.
 //! - Cost: a newer unknown variant is readable but cannot be edited here.
 
 pub mod authority;
@@ -21,6 +16,7 @@ pub mod time;
 pub use crate::badge::Variant;
 pub mod description;
 pub mod editor;
+pub mod history;
 pub mod load;
 pub mod locale;
 pub mod page;
@@ -36,7 +32,7 @@ use vessel_proto::automation::{
 pub enum Bucket {
     /// Active and paused schedules.
     Active,
-    /// Schedules the node ended.
+    /// Schedules displayed as expired, finished or without a target.
     Ended,
     /// A newer node's state; kept separate from ended schedules.
     Unknown,
@@ -88,7 +84,7 @@ impl Status {
             },
         }
     }
-    /// Derive solely from the node, never from the session cache or local time.
+    /// Preserve the daemon reason when there is no stronger display fact.
     #[must_use]
     pub const fn of(state: &ScheduleState) -> Self {
         match state {
@@ -96,6 +92,21 @@ impl Status {
             ScheduleState::Paused { .. } => Self::Paused,
             ScheduleState::Ended { reason, .. } => Self::Ended(*reason),
             ScheduleState::Unknown => Self::Unknown,
+        }
+    }
+
+    /// Display precedence from Paseo's row derivation.
+    #[must_use]
+    pub fn displayed(info: &ScheduleInfo, now: Option<DateTime<Utc>>, target_gone: bool) -> Self {
+        if now
+            .zip(info.definition.ends_at)
+            .is_some_and(|(now, expiry)| expiry <= now)
+        {
+            Self::Ended(EndReason::Expired)
+        } else if target_gone {
+            Self::Ended(EndReason::TargetGone)
+        } else {
+            Self::of(&info.state)
         }
     }
 

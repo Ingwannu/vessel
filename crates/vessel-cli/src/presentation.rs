@@ -2,7 +2,10 @@
 //! Raw attach/log streams keep their contract by refusing data-format selection.
 
 use crate::{
-    args::{Cli, Command, ConversationCommand, NodeCommand, SessionCommand, parity::Presentation},
+    args::{
+        Cli, Command, ConversationCommand, NodeCommand, ScheduleCommand, SessionCommand,
+        UsageCommand, parity::Presentation,
+    },
     error::CliError,
 };
 
@@ -33,6 +36,17 @@ pub(crate) fn check(cli: &Cli) -> Result<(), CliError> {
     {
         return Ok(());
     }
+    if matches!(
+        cli.command,
+        Command::Usage {
+            command: UsageCommand::Report(_)
+        } | Command::Schedule {
+            command: ScheduleCommand::Runs { .. }
+        }
+    ) && requested == Presentation::Json
+    {
+        return Ok(());
+    }
     Err(CliError::UnsupportedPresentation)
 }
 
@@ -51,6 +65,17 @@ mod tests {
             vec!["vessel", "models", "--format", " YAML "],
             vec!["vessel", "models", "--quiet"],
             vec!["vessel", "models", "--no-headers"],
+            vec!["vessel", "usage", "ls", "--json"],
+            vec!["vessel", "schedule", "runs", "nightly", "--json"],
+            vec!["vessel", "schedule", "logs", "nightly", "-o", "json"],
+            vec![
+                "vessel",
+                "usage",
+                "inspect",
+                "codex-usage-source:a83f01",
+                "-o",
+                "json",
+            ],
         ] {
             let cli = Cli::try_parse_from(args).unwrap();
             assert!(check(&cli).is_ok());
@@ -63,6 +88,10 @@ mod tests {
             vec!["vessel", "status", "--quiet"],
             vec!["vessel", "status", "-o", "table"],
             vec!["vessel", "log", "abcd", "--json"],
+            vec!["vessel", "usage", "machine", "--json"],
+            vec!["vessel", "usage", "ls", "-o", "yaml"],
+            vec!["vessel", "schedule", "runs", "nightly", "-o", "yaml"],
+            vec!["vessel", "schedule", "list", "--json"],
         ] {
             let cli = Cli::try_parse_from(args).unwrap();
             assert!(matches!(

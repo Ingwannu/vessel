@@ -1,0 +1,111 @@
+name: GPUI hosted desktop
+
+on:
+  push:
+    branches: ['gpui/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gpui-hosted-desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  VESSEL_DAEMON_SHA: 7d74ecb74dc4502b90ad11a9c3a97d4ab9db2302
+  ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+
+jobs:
+  installed:
+    name: Installed GPUI on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: Ingwannu/vessel
+          ref: ${{ env.VESSEL_DAEMON_SHA }}
+          path: vessel-desktop/vessel-fork
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+      - name: Build the pinned Vessel daemon and CLI
+        working-directory: vessel-desktop/vessel-fork
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$VESSEL_DAEMON_SHA"
+          npm ci --no-audit --no-fund
+          npm run build:server
+      - name: Prepare inputs and build the icon rasterizer from source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          # npm workspace links retain their original checkout paths.
+          cd spikes/native
+          cargo install --locked --version '=0.50.0' resvg
+      - name: Fetch verified NSIS compiler and prepare native Windows build
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'nsis-3.11.zip'
+          $directory = Join-Path $env:RUNNER_TEMP 'nsis'
+          $url = 'https://downloads.sourceforge.net/project/nsis/NSIS%203/3.11/nsis-3.11.zip'
+          Invoke-WebRequest -Uri $url -OutFile $archive
+          $expected = 'c7d27f780ddb6cffb4730138cd1591e841f4b7edb155856901cdf5f214394fa1'
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) {
+              throw 'The NSIS vendor archive checksum did not match.'
+          }
+          Expand-Archive -LiteralPath $archive -DestinationPath $directory
+          $compiler = @(Get-ChildItem $directory -Filter makensis.exe -File -Recurse)
+          if ($compiler.Count -ne 1) { throw 'Expected one compiler in the verified NSIS archive.' }
+          "VESSEL_NSIS=$($compiler[0].FullName)" >> $env:GITHUB_ENV
+      - name: Build the Windows native MSVC package
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd web && npm ci --no-audit --no-fund)
+          spikes/native/scripts/fonts.sh "$RUNNER_TEMP/vessel-fonts"
+          python -B spikes/release/paseo-desktop/native-gate/build-windows.py \
+            "$GITHUB_WORKSPACE/vessel-desktop/packages" \
+            "$RUNNER_TEMP/vessel-windows-build" "$VESSEL_NSIS"
+      - name: Install, click and remove the Windows package
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./spikes/release/paseo-desktop/native-gate/hosted-windows.ps1 -Inputs (Join-Path $env:GITHUB_WORKSPACE 'vessel-desktop')
+      - name: Build the macOS app bundle
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          spikes/release/paseo-desktop/build-macos.sh 1.0.0 "$GITHUB_WORKSPACE/vessel-desktop/packages"
+          swiftc spikes/release/paseo-desktop/native-gate/macos-visual.swift -o "$RUNNER_TEMP/vessel-macos-visual"
+      - name: Install, click and remove the macOS bundle
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          inputs="$GITHUB_WORKSPACE/vessel-desktop"
+          manifest=$(shasum -a 256 "$inputs/packages/SHA256SUMS" | cut -d ' ' -f 1)
+          VESSEL_MACOS_VISUAL="$RUNNER_TEMP/vessel-macos-visual" \
+            python3 -B spikes/release/paseo-desktop/native-gate/smoke.py \
+              --inputs "$inputs" --report "$inputs/receipt.json" --commit "$GITHUB_SHA" \
+              --manifest-sha256 "$manifest" --suite ordinary
+      - name: Summarize reviewed results
+        if: always()
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == macOS ]]; then python=python3; else python=python; fi
+          "$python" -B spikes/release/paseo-desktop/native-gate/summary.py "$GITHUB_WORKSPACE/vessel-desktop/receipt.json"

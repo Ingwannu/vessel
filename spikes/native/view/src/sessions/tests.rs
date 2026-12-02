@@ -1,7 +1,15 @@
 //! Regressions use session records, never a provider or network.
-use super::{ClosePolicy, DateBucket, HistoryPage, close_policy};
+use super::{ClosePolicy, DateBucket, HistoryPage, HostScope, close_policy, history};
 use chrono::{Days, NaiveDate};
 use vessel_proto::{Creator, NodeId, SessionId};
+
+fn history_without_registry<'a>(
+    fleet: &'a crate::Fleet,
+    scope: &HostScope,
+    query: &str,
+) -> Vec<&'a crate::Card> {
+    history(fleet, scope, query, |_, _| None)
+}
 #[test]
 fn child_close_preserves_child_and_parent() {
     assert_eq!(close_policy(&Creator::Owner), ClosePolicy::Archive);
@@ -82,7 +90,7 @@ fn history_keeps_archived_rows_and_sorts_activity_across_hosts() {
         ],
         read_at: None,
     };
-    let rows = super::history(&fleet, &super::HostScope::All, "");
+    let rows = history_without_registry(&fleet, &HostScope::All, "");
     assert_eq!(
         rows.iter()
             .map(|card| card.title.as_str())
@@ -90,14 +98,14 @@ fn history_keeps_archived_rows_and_sorts_activity_across_hosts() {
         ["Fresh title", "Archived title"]
     );
     assert!(rows.last().unwrap().detail.marks.archived_at.is_some());
-    let matched = super::history(&fleet, &super::HostScope::All, "ARCHIVED");
+    let matched = history_without_registry(&fleet, &HostScope::All, "ARCHIVED");
     assert_eq!(matched.len(), 1);
     assert_eq!(matched.first().unwrap().machine, "older-host");
-    assert!(super::history(&fleet, &super::HostScope::All, "older-host").is_empty());
+    assert!(history_without_registry(&fleet, &HostScope::All, "older-host").is_empty());
     assert!(
-        super::history(
+        history_without_registry(
             &fleet,
-            &super::HostScope::Host(crate::machine_book::Name::parse("newer-host").unwrap()),
+            &HostScope::Host(crate::machine_book::Name::parse("newer-host").unwrap()),
             "archived"
         )
         .is_empty()
@@ -113,10 +121,10 @@ fn metadata_query_preserves_chronology_and_requires_every_term() {
         ],
         read_at: None,
     };
-    let rows = super::history(&fleet, &super::HostScope::All, "fix login");
+    let rows = history_without_registry(&fleet, &HostScope::All, "fix login");
     assert_eq!(rows.len(), 2);
     assert_eq!(rows.first().unwrap().title, "Login fix followup");
-    assert!(super::history(&fleet, &super::HostScope::All, "fix absent").is_empty());
+    assert!(history_without_registry(&fleet, &HostScope::All, "fix absent").is_empty());
 }
 
 #[test]
@@ -128,7 +136,7 @@ fn history_forgives_title_typos_without_relevance_reordering() {
         ],
         read_at: None,
     };
-    let rows = super::history(&fleet, &super::HostScope::All, "stripe bulling");
+    let rows = history_without_registry(&fleet, &HostScope::All, "stripe bulling");
     assert_eq!(rows.len(), 2);
     assert_eq!(rows.first().unwrap().title, "Fix stripe billing");
 }

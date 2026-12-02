@@ -1,12 +1,12 @@
-//! `vessel history` (protocol 17, ADR 0053): one page of an agent's own
-//! conversations, one line each, then how to go on and how to import one.
+//! `vessel history` lists an agent's conversations by cursor (ADR 0053)
+//! or searches the node's bounded ranked window (ADR 0109).
 
 use std::fmt::Write as _;
 
 use vessel_proto::HarnessRef;
 use vessel_proto::history::{AgentHistoryPage, GetAgentHistory, HistoryEntry};
 
-use crate::args::{History, Target};
+use crate::args::{DEFAULT_SEARCH_LIMIT, History, Target};
 use crate::commands::node_cwd;
 use crate::connect::connect_to;
 use crate::error::CliError;
@@ -20,14 +20,18 @@ pub(crate) async fn history(target: &Target, history: History) -> Result<(), Cli
         .map(|cwd| node_cwd(&resolved, cwd))
         .transpose()?;
     let client = connect_to(target, &resolved, &book).await?.client;
+    let limit = history
+        .search
+        .as_ref()
+        .map(|_| history.limit.unwrap_or(DEFAULT_SEARCH_LIMIT));
     let page = client
         .call(GetAgentHistory {
             harness: history.harness.clone(),
             profile: history.profile.clone(),
             cwd,
             cursor: history.more,
-            limit: None,
-            query: None,
+            limit,
+            query: history.search,
         })
         .await?;
     let import = Import {
@@ -49,11 +53,12 @@ struct Import<'a> {
 fn text(page: &AgentHistoryPage, import: &Import<'_>) -> String {
     let mut text = String::new();
     if page.conversations.is_empty() {
-        text.push_str("no conversations");
-        text.push_str(if page.next.is_some() {
-            " on this page\n"
+        text.push_str(if page.already_imported.is_some() {
+            "no matching conversations to import\n"
+        } else if page.next.is_some() {
+            "no conversations on this page\n"
         } else {
-            "\n"
+            "no conversations\n"
         });
     }
     for entry in &page.conversations {
@@ -61,6 +66,9 @@ fn text(page: &AgentHistoryPage, import: &Import<'_>) -> String {
     }
     if let Some(next) = &page.next {
         let _written = writeln!(text, "more: --more {next}");
+    }
+    if let Some(imported) = page.already_imported.filter(|&count| count > 0) {
+        let _written = writeln!(text, "{imported} matches already imported");
     }
     if !page.conversations.is_empty() {
         let profile = import
@@ -157,5 +165,23 @@ mod tests {
             already_imported: None,
         };
         assert_eq!(text(&empty, &import), "no conversations\n");
+    }
+
+    #[test]
+    fn ranked_empty_result_reports_the_number_of_known_matches() {
+        let page = AgentHistoryPage {
+            conversations: Vec::new(),
+            next: None,
+            already_imported: Some(2),
+        };
+        let harness = HarnessRef::Known(HarnessKind::ClaudeCode);
+        let import = Import {
+            harness: &harness,
+            profile: None,
+        };
+        assert_eq!(
+            text(&page, &import),
+            "no matching conversations to import\n2 matches already imported\n"
+        );
     }
 }

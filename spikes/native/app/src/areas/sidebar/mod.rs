@@ -151,10 +151,11 @@ impl SidebarState {
         &self,
         machine: &str,
         why: &str,
-        t: &vessel_app_view::Text,
+        words: &'static vessel_app_view::localization::Translator,
         tokens: &Tokens,
         touch: bool,
     ) -> vessel_app_kit::ui::AnyElement {
+        let nav = words.shell_nav();
         let line = div()
             .id(ElementId::Name(
                 format!("page-unreachable-{machine}").into(),
@@ -166,7 +167,11 @@ impl SidebarState {
             .type_(Type::Body)
             .text_color(tokens.neutral.foreground_muted)
             .child(dot(tokens.danger))
-            .child(format!("{} · {}", t.unreachable, t.unreachable_hint));
+            .child(format!(
+                "{} · {}",
+                nav.unreachable(),
+                nav.unreachable_hint()
+            ));
         let place = self.place(&format!("page:{machine}"));
         div()
             .child(self.page_tips.on(line, &place, why.to_owned(), touch))
@@ -220,7 +225,7 @@ pub(crate) fn render(
                 .px(px(INSET))
                 .type_(Type::Meta)
                 .text_color(tokens.text_tertiary)
-                .child(t.no_machines),
+                .child(shell.words.shell_nav().fleet_empty()),
         )
     } else {
         let numbers = Numbers::of_shell(shell, shell.shortcut_badges_visible(window, cx));
@@ -259,7 +264,7 @@ pub(crate) fn render(
         .child(
             row(
                 "add-machine",
-                t.add_machine,
+                shell.words.settings_frame().add_machine(),
                 shell.route == Route::Pair,
                 tokens,
             )
@@ -386,6 +391,7 @@ pub(crate) fn arrangement(
         | Route::Archive
         | Route::Session
         | Route::Pair
+        | Route::Workspace
         | Route::Plugin => SidebarContext::Workspace(shell.code_placement(window)),
     };
     let viewport = f32::from(window.viewport_size().width);

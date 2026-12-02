@@ -45,7 +45,8 @@ const BADGE_GLYPH: f32 = 16.0;
 
 /// The connected machines declaring the open screen, in book order.
 fn machines(shell: &Shell) -> Vec<MachineKey> {
-    let Some(at) = shell.areas.plugin_screen.open.as_ref() else {
+    let area = &shell.areas.plugin_screen;
+    let Some(at) = area.open.as_ref().filter(|_| area.settings.is_none()) else {
         return Vec::new();
     };
     let online: Vec<MachineKey> = shell

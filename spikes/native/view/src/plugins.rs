@@ -44,16 +44,19 @@ use vessel_proto::{ErrorCode, ProtocolVersion, RawJson};
 use crate::devices::Ticket;
 
 mod catalog;
+mod document;
 mod logs;
 mod page;
 mod words;
 
 pub use catalog::{
-    Answered as CatalogAnswered, CATALOG_PROTOCOL, Catalogs, ControlValue, FoundScreen,
-    Pause as CatalogPause, Place, PluginCall, PluginCommand, PluginRun, PluginSlash, QUIET_AFTER,
-    RETRY_AFTER, ScreenAddress, SidebarChoice, SidebarRow, action_needs_admin, context_at,
-    control_input, needs_admin, screen_call, speaks_catalog,
+    Answered as CatalogAnswered, ButtonScope, ButtonSlot, CATALOG_PROTOCOL, Catalogs, ControlValue,
+    DeclaredSettingsScreen, FoundScreen, Pause as CatalogPause, Place, PluginCall, PluginCommand,
+    PluginRun, PluginSlash, QUIET_AFTER, RETRY_AFTER, ScopedButton, ScreenAddress, SelectBinding,
+    SidebarChoice, SidebarRow, action_needs_admin, context_at, control_input, needs_admin,
+    screen_call, speaks_catalog,
 };
+pub use document::{Document, DocumentIssue, DocumentReply, DocumentRequest};
 pub use logs::{Logs, LogsView, log_head};
 pub use page::{Answered, Page, RowLook};
 pub use words::{change_words, problem_words, source_line, status_word};
@@ -243,6 +246,8 @@ pub enum Request {
     Catalog,
     /// `plugin.invoke`: a plugin method an item or a slash command runs.
     Invoke(InvokePlugin),
+    /// A settings call scoped to the exact authenticated connection.
+    Document(crate::connection::ConnectionContext, DocumentRequest),
 }
 
 /// What a call answered.
@@ -264,6 +269,8 @@ pub enum Reply {
     Catalog(PluginCatalog),
     /// What a plugin method answered.
     Output(RawJson),
+    /// A revisioned settings response.
+    Document(DocumentReply),
 }
 
 /// A call to send: what to ask, with the ticket its answer will carry.

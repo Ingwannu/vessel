@@ -191,6 +191,11 @@ impl Target for KillSession {
         Intervention::Kill
     }
 }
+impl Target for vessel_proto::timeline::ObservePromptReceipt {
+    fn target(&self) -> Option<SessionId> {
+        Some(self.request.session)
+    }
+}
 impl Target for vessel_proto::conversation::MarkSession {
     fn target(&self) -> Option<SessionId> {
         Some(self.session)
@@ -238,6 +243,7 @@ targets!(
     SetSessionOption,
     RenameSession,
     vessel_proto::conversation::PromptSession,
+    vessel_proto::timeline::SubmitPrompt,
     vessel_proto::conversation::ChangeQueue,
     vessel_proto::conversation::ResumeSession,
     vessel_proto::conversation::DeleteSession,
@@ -375,6 +381,9 @@ untargeted!(
     vessel_proto::workspace_labels::DeleteWorkspaceLabel,
     vessel_proto::registry::ListWorkspaces,
     vessel_proto::registry::GetWorkspace,
+    vessel_proto::registry::OpenProjectWorkspace,
+    vessel_proto::registry::RestoreWorkspace,
+    vessel_proto::registry::CreateWorkspaceSession,
     vessel_proto::registry::RenameWorkspace,
     vessel_proto::registry::PinWorkspace,
     vessel_proto::workspace::ListProjects,
@@ -452,6 +461,10 @@ untargeted!(
     // ADR 0088: the pane's reads, as `pr.get`.
     vessel_proto::forge::GetPullTimeline,
     vessel_proto::forge::GetCheckDetails,
+    vessel_proto::forge::StartChangeWatch,
+    vessel_proto::forge::StopOwnChangeWatch,
+    vessel_proto::forge::ListBackgroundWork,
+    vessel_proto::forge::StopBackgroundWork,
     // Protocol 11 (ADR 0031): a terminal names a session it is beside, not
     // one it operates; who may open one and use it is the terminals' rule
     // (`service::terminals`), which checks an agent's ownership of the

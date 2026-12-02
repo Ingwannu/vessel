@@ -54,7 +54,7 @@ mod body;
 mod draw;
 mod find;
 mod find_bar;
-mod input;
+pub(crate) mod input;
 mod key_bar;
 mod open;
 pub(crate) use open::shown_terminal;
@@ -164,6 +164,8 @@ pub(crate) struct Pane {
     /// width change re-wraps the text under it; another screen is other
     /// text).
     selected: Option<select::Selected>,
+    /// The selection a copy key owns while the parser has the grid.
+    pending_copy: Option<select::Selected>,
     /// A drag selecting: the pointer's moves extend the selection.
     selecting: bool,
     /// Find, while its bar is open.
@@ -312,6 +314,7 @@ impl Pane {
             sender: TerminalSender::default(),
             observers: Vec::new(),
             selected: None,
+            pending_copy: None,
             selecting: false,
             find: None,
             marks: 0,
@@ -416,6 +419,32 @@ pub(crate) fn place_of(shell: &Shell, workspace: &LayoutKey) -> Option<TerminalP
             .map_or(beside, |card| {
                 vessel_app_view::terminal_tabs::place_for(card, on.protocol)
             }),
+    )
+}
+
+/// Identifies the last terminal-list observation on this connection.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ListRevision {
+    connection: Option<vessel_app_view::connection::ConnectionEpoch>,
+    revision: u64,
+}
+
+/// The node-wide terminal revision from the existing workspace list poll.
+/// Other panels may invalidate their reads without starting another poll.
+pub(crate) fn list_revision(shell: &Shell, workspace: &LayoutKey) -> Option<ListRevision> {
+    let LayoutKey::Session { machine, .. } = workspace else {
+        return None;
+    };
+    let host = shell
+        .fleet
+        .online()
+        .find(|host| host.name == machine.as_str())?;
+    let (seen, place, revision) = shell.areas.terminal_tabs.revision.as_ref()?;
+    (seen == machine.as_str() && place_of(shell, workspace).as_ref() == Some(place)).then_some(
+        ListRevision {
+            connection: host.connection_epoch,
+            revision: *revision,
+        },
     )
 }
 

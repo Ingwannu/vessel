@@ -70,9 +70,9 @@ pub struct DirListing {
 /// - Choice (the join of wave 2's first half): the guard is the content's
 ///   SHA-256, which a page holds exactly as text; `modified` is shown only,
 ///   in milliseconds, which a JavaScript number holds exactly.
-/// - Cost: a file over 8 MiB has no hash, so it can be replaced only with
-///   `any` (the editor edits at most 1 MiB anyway); a guarded write hashes
-///   the file once more (at most 8 MiB, on the blocking pool).
+/// - Cost: a workspace page hashes its classified source (at most 64 MiB)
+///   so later pages and the observer can compare exact content. A guarded
+///   write still rehashes at most 8 MiB (the editor edits at most 1 MiB).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct FileVersion {
@@ -82,8 +82,8 @@ pub struct FileVersion {
     /// the file system says (0 when it does not, and for a blob): for
     /// showing only, never compared. A JavaScript number holds it exactly.
     pub modified: u64,
-    /// SHA-256 of its content, for a file of at most 8 MiB: what a later
-    /// write is guarded by ([`WriteExpect::Content`]).
+    /// SHA-256 of its content when available. A later guarded write uses
+    /// this hash for sources within its verification limit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hash: Option<ContentHash>,
 }
@@ -101,7 +101,7 @@ pub enum FileContent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         next: Option<u64>,
     },
-    /// Not text (a NUL byte in its first 8 KiB, or not UTF-8): not sent.
+    /// The source was classified as binary. The page carries no bytes.
     Binary,
     /// A kind a newer node knows.
     #[serde(other)]
@@ -128,8 +128,8 @@ pub enum WriteExpect {
     Absent,
     /// A file whose content is exactly this: the `hash` of the
     /// [`FileVersion`] the caller read or last wrote. `conflict` when
-    /// nothing is there, or its content is other than that (including a
-    /// file grown past 8 MiB, which has no hash). Protocol 11; it replaces
+    /// nothing is there, its content is other than that, or the current
+    /// file exceeds the 8 MiB guard verification limit. Protocol 11 replaces
     /// protocol 10's `version`, which compared a time a page cannot hold.
     Content {
         /// The SHA-256 of the content expected.

@@ -22,16 +22,12 @@ pub(crate) fn busy() -> Failure {
     }
 }
 
-/// Decode `call`, pass it to `node`, and say how it went.
+/// Pass a checked browser call to `node` and say how it went.
 pub(crate) async fn forward<S: NodeSource>(
     registry: &Arc<Registry<S>>,
     node: &NodeKey,
-    call: RawJson,
+    call: UnaryCall,
 ) -> CallOutcome {
-    let call = match decode(&call) {
-        Ok(call) => call,
-        Err(failure) => return CallOutcome::Err(failure),
-    };
     let client = match registry.client(node).await {
         Ok(client) => client,
         Err(failure) => return CallOutcome::Err(failure),
@@ -43,7 +39,7 @@ pub(crate) async fn forward<S: NodeSource>(
 }
 
 /// The browser's call, typed and checked.
-fn decode(call: &RawJson) -> Result<UnaryCall, Failure> {
+pub(crate) fn decode(call: &RawJson) -> Result<UnaryCall, Failure> {
     let call: Call = serde_json::from_str(call.as_text()).map_err(|error| Failure::Refused {
         message: format!("not a call this vessel knows: {error}"),
     })?;
@@ -144,7 +140,7 @@ const fn forwardable(method: Method) -> bool {
         | Method::UpdateWorkspaceLabel
         | Method::InspectWorkspaceLabelDelete
         | Method::DeleteWorkspaceLabel
-        | Method::ReleaseWorkspaceAutomation | Method::GetRegistry | Method::ListWorkspaces | Method::GetWorkspace | Method::RenameWorkspace | Method::PinWorkspace
+        | Method::ReleaseWorkspaceAutomation | Method::GetRegistry | Method::ListWorkspaces | Method::GetWorkspace | Method::OpenProjectWorkspace | Method::CreateWorkspaceSession | Method::RestoreWorkspace | Method::RenameWorkspace | Method::PinWorkspace
         | Method::ListProjects
         | Method::GetProject
         | Method::AddProject
@@ -205,6 +201,8 @@ const fn forwardable(method: Method) -> bool {
         | Method::GetPullRequest
         | Method::GetPullTimeline
         | Method::GetCheckDetails
+        | Method::ListBackgroundWork
+        | Method::StopBackgroundWork
         | Method::OpenPullRequest
         | Method::MergePullRequest
         | Method::SetFeedback
@@ -306,11 +304,16 @@ const fn forwardable(method: Method) -> bool {
         | Method::GitCompare
         | Method::GitCompareFile => true,
         Method::Subscribe
+        // Only the calling agent can register or retract its own watch.
+        | Method::StartChangeWatch
+        | Method::StopOwnChangeWatch
         // Values-only service methods have no qualified browser consumer yet.
         | Method::ListWorkspaceScripts
         | Method::StartWorkspaceScript
         | Method::StopWorkspaceScript
         | Method::RestartWorkspaceScript
+        | Method::SubmitPrompt
+        | Method::ObservePromptReceipt
         | Method::GetWorkspaceServiceEnv
         | Method::GetServiceSettings
         | Method::SetServiceGateway
@@ -404,6 +407,11 @@ mod tests {
                 "service.settings",
                 "service.set_gateway",
                 "service.set_exposure",
+                "session.submit_prompt",
+                "session.observe_prompt_receipt",
+                // Watch registration belongs to the authenticated agent connection.
+                "pr.watch",
+                "pr.unwatch",
             ]
         );
     }

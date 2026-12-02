@@ -45,6 +45,7 @@ impl<R: Runner, C: Clock> Actor<R, C> {
     ) {
         let run = ScheduleRun {
             archive: None,
+            output: None,
             number: next_number(&info),
             due_at,
             at: self.clock.now(),
@@ -78,6 +79,7 @@ impl<R: Runner, C: Clock> Actor<R, C> {
             .and_then(|entry| entry.current.clone());
         let run = ScheduleRun {
             archive: None,
+            output: None,
             number: next_number(&info),
             due_at,
             at: self.clock.now(),
@@ -235,6 +237,7 @@ impl<R: Runner, C: Clock> Actor<R, C> {
         let Followed {
             schedule,
             run,
+            reply,
             committed,
         } = followed;
         if matches!(
@@ -256,17 +259,25 @@ impl<R: Runner, C: Clock> Actor<R, C> {
             .last_run
             .as_ref()
             .is_some_and(|last| last.number == run.number);
-        let result = if last {
+        if last {
             info.last_run = Some(run.clone());
-            let result = self
-                .store
-                .put_schedule(info.clone(), Some(run.clone()))
-                .await;
-            self.book.put(info);
-            result
-        } else {
-            self.store.put_run(schedule, run.clone()).await
+        }
+        let result = match reply {
+            Some(reply) => {
+                self.store
+                    .put_run_reply(schedule, run.clone(), last.then(|| info.clone()), reply)
+                    .await
+            }
+            None if last => {
+                self.store
+                    .put_schedule(info.clone(), Some(run.clone()))
+                    .await
+            }
+            None => self.store.put_run(schedule, run.clone()).await,
         };
+        if last {
+            self.book.put(info);
+        }
         if let Err(error) = &result {
             tracing::warn!(%schedule, %error, "cannot record a run's outcome");
         }

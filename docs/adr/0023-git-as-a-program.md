@@ -61,13 +61,17 @@ Questions:
   its own process group, standard input closed. Every value a caller
   supplies goes after `--end-of-options` or `--`: a branch named `-f`
   is a branch.
-- **The environment of every run:** `GIT_TERMINAL_PROMPT=0`,
+- **The default environment:** `GIT_TERMINAL_PROMPT=0`,
   `GCM_INTERACTIVE=never`, `GIT_ASKPASS=` and `SSH_ASKPASS_REQUIRE=never`
   (a credential helper that needs no person still works; one that needs
   a person fails instead of waiting), `GIT_OPTIONAL_LOCKS=0`,
   `GIT_LITERAL_PATHSPECS=1` (no `*` or `:(magic)` in a path),
   `GIT_NO_LAZY_FETCH=1`, `LC_ALL=C` and `LANGUAGE=C` (messages are
   parsed), `GIT_PAGER=cat`, `GIT_EDITOR=true`.
+  Stash save with untracked files takes no caller pathspecs and disables
+  literal mode for that command. Otherwise Git can store the untracked files
+  in the stash's third parent and return success while its generated cleanup
+  pathspecs leave those same files in the working tree.
 - **The configuration of every run:** `-c core.fsmonitor=false -c
   core.quotePath=false -c diff.external= -c log.showSignature=false -c
   color.ui=false -c core.hooksPath=<an empty folder of the node's>`, and

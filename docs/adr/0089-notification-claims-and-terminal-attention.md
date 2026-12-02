@@ -632,3 +632,23 @@ Recorded, not owed (they fail closed or are allowed by the design):
   store error loses those pushes silently ("losing an opportunity");
 - `CredentialHash` serves device, agent and terminal secrets without domain
   separation.
+
+### Native terminal hook switch
+
+Settings › Terminals reads the selected node's `terminal_agent_hooks` policy
+at the existing terminal-attention protocol. A toggle patches only that field
+through the authenticated `node.set_settings` path. The UI waits for the node's
+confirmed saved policy and keeps the previous value on refusal. The node's
+installer applies that policy asynchronously on the selected host. The confirmed
+setting does not represent per-provider installer completion.
+
+The Terminals page shares the connection-fenced settings transport with
+Settings › Agents. The terminal profiles list stays separate because it is
+also read from the workspace launcher and edits a different settings field.
+An older node's absent hook field must not show a live Off switch. The card
+requires the assigned capability and disregards receipts from a retired
+connection or another Settings visit. Compact native windows use the same
+card. Returning to Terminals reads the policy again on the current host.
+The WASM shell withholds this card while its Link refuses node settings.
+The existing framed Link test checks both toggle values and a fresh read
+after each write.

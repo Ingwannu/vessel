@@ -136,6 +136,18 @@ on the first. Pages, their titles and their field's placeholder:
   node call and protocol number; "Start a new project" leaves the add
   flow (ruling 3).
 
+Folder and repository searches use a 250 ms page-owned timer and
+request 30 ranked results from the selected node. A user can leave and
+return with the same text before an earlier answer arrives. Native Link admits
+the original connection before sending. Both clients scope visible
+outcomes to the active page request and the observed host connection. The timer is
+canceled on page change. The rendered rows also drive the keyboard, so
+Enter cannot register a hidden folder while loading or after an error.
+GitHub keeps its typed options visible during a search or account error.
+A folder or clone submission holds the actual editor until it resolves
+or the person goes back. A reply can refresh the original node's known
+projects after Back without taking over the page the person moved to.
+
 Steps (each its own packet and gate):
 
 1. Model, page: the state machine and options with Paseo's tests, plus
@@ -186,9 +198,11 @@ Steps (each its own packet and gate):
 6. Completion: Paseo opens its new-workspace screen; Vessel opens a new
    session in the project (the page's "New session here", the native
    `chat_in_project`), the closest screen it has.
-7. A clone's progress: Vessel's `project.clone` answers at once with the
-   project `cloning` (the row then shows it); the sheet closes on that
-   answer rather than waiting for the clone to end as Paseo's does.
+7. A clone's progress: the initial `project.clone` acknowledgement can
+   still be `cloning`. The sheet keeps its progress until the existing
+   project watcher supplies a terminal result. Back still works during
+   that interval, and a later result stays in the originating project
+   list while the user's newer page keeps focus.
 8. New directory waits for step 4; until then, and on a machine below its
    protocol, the method shows disabled "Update this machine to create
    directories" (Paseo's own words for a host without it).
@@ -242,3 +256,36 @@ Steps (each its own packet and gate):
    macOS, `↑+↓` elsewhere, `⏎`, `Esc`), both sides.
 
 The other differences were accepted.
+
+## Search and navigation against Paseo 0.18.1
+
+F-C3 follows Paseo `57bdc689c`. Existing, Clone, and New folder are tabs
+on the same Add Project sheet. The existing form controllers still own
+folder registration, cloning and its watcher, and the C7/C9 New folder
+request and correlation. The tab controllers retain form text and an explicit
+row ID so ranked updates and tab switches preserve the person's selection.
+Escape closes the sheet. The tab and host controls cannot retarget a
+submission in progress.
+
+Retained results make slow searches usable. A replacement query can display
+the last successful rows for the same admitted host, but Enter needs a
+current typed choice or an explicit selection until the new results arrive.
+The browser uses the existing live connection status and effect lifetime.
+Native keeps the physical connection and the search ticket. A host change
+clears search ownership and explicit row selection. Errors belong to the
+request that returned them. Existing wire calls keep their 250 ms debounce,
+30-row limit, and capability checks.
+
+See the reference's `packages/app/src/add-project-flow/searches.ts` and
+`search-result.ts` for the search policy, and `existing-tab.tsx`,
+`clone-tab.tsx`, and `model.ts` in that directory for selection and keyboard
+navigation. The regular witnesses are the browser Add Project searches
+in `web/e2e/add-project-search.spec.ts` and `web/e2e/code.spec.ts`,
+and the native sidebar interaction and submission fixtures in
+`spikes/native/app/src/areas/workspace/add_flow/tests/interaction.rs`.
+
+The native visual fixtures locate painted controls with GPUI debug
+selectors and click them in the real shell. An element ID preserves widget
+identity across frames. The separate debug selector exposes its painted
+bounds to the fixture. This lets the fixtures cover the sidebar and
+Settings entries and distinguish loading, errors, and retained rows.

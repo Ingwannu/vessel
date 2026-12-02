@@ -6,10 +6,19 @@ use std::time::Duration;
 use gpui::TestAppContext;
 use vessel_app_link::Link;
 use vessel_app_link::labels::{Answer, Command, Event, Request};
-use vessel_app_view::connection::ConnectionContext;
+use vessel_app_view::connection::{ConnectionContext, ConnectionEpochs, MachineKey};
 use vessel_app_view::labels::{Color, HostState, Label, Name};
+use vessel_app_view::sessions::HostScope;
+use vessel_app_view::{Card, Machine, Reach};
+use vessel_proto::registry::{
+    RegistryRevision, WorkspaceAutomation, WorkspaceBacking, WorkspaceDescriptor,
+    WorkspaceLifecycle, WorkspacePin, WorkspaceVisibility,
+};
 use vessel_proto::workspace_labels::{CatalogCursor, CatalogList, CatalogMode, CatalogRead};
-use vessel_proto::{SessionId, WorkspaceId, WorkspaceLabelGeneration, WorkspaceLabelSeq};
+use vessel_proto::{
+    HarnessKind, ProjectId, SessionId, SessionInfo, SessionMode, SessionSpec, WorkspaceId,
+    WorkspaceLabelGeneration, WorkspaceLabelSeq,
+};
 
 use super::super::fixtures::{install, registry, sent};
 use crate::shell::Shell;
@@ -31,6 +40,98 @@ fn head() -> CatalogCursor {
     CatalogCursor {
         generation: WorkspaceLabelGeneration::random(),
         after: WorkspaceLabelSeq::new(1),
+    }
+}
+
+#[gpui::test]
+fn sessions_search_uses_the_workspace_title_for_the_admitted_host(cx: &mut TestAppContext) {
+    crate::shell::language_tests::init(cx);
+    let (link, mut commands) = Link::detached(COMMAND_CAPACITY).unwrap();
+    let (shell, cx) = cx.add_window_view(move |window, cx| Shell::with_test_link(window, cx, link));
+    let session = SessionId::random();
+    let workspace = WorkspaceId::random();
+    shell.update_in(cx, |shell, _window, cx| {
+        let connection = install(shell);
+        shell.labels_follow(cx);
+        let _catalog = sent(&mut commands);
+        let read = sent(&mut commands);
+        let card = history_card(session);
+        shell.fleet.machines = vec![Machine {
+            reach: Reach::Online,
+            node: Some(connection.node()),
+            connection_epoch: Some(connection.epoch()),
+            sessions: vec![card],
+            ..Machine::unreachable("fixture".to_owned(), "unused")
+        }];
+        let scope = HostScope::All;
+        assert!(shell.sessions_history(&scope, "billing").is_empty());
+        let mut snapshot = registry(connection.node(), session, workspace);
+        let titled = history_workspace(workspace, "Stripe billing");
+        snapshot.workspaces = vec![
+            WorkspaceDescriptor {
+                id: WorkspaceId::random(),
+                title: Some("Navigation".parse().unwrap()),
+                ..titled.clone()
+            },
+            titled,
+        ];
+        shell.labels_answer(
+            Event {
+                context: connection.clone(),
+                ticket: read.ticket,
+                answer: Answer::Registry(Ok(Box::new(snapshot))),
+            },
+            cx,
+        );
+        let found = shell.sessions_history(&scope, "bulling retry");
+        assert_eq!(found.first().unwrap().session, session);
+        assert_eq!(found.len(), 1);
+        assert!(shell.sessions_history(&scope, "navigation").is_empty());
+
+        // Cached metadata belongs to the old admission until the new one binds.
+        let mut epochs = ConnectionEpochs::default();
+        let alias = MachineKey::from_book("fixture");
+        assert_eq!(
+            epochs.admit(alias.clone(), connection.node()).unwrap(),
+            connection
+        );
+        let replacement = epochs.admit(alias, connection.node()).unwrap();
+        shell.fleet.machines[0].connection_epoch = Some(replacement.epoch());
+        assert!(shell.sessions_history(&scope, "billing").is_empty());
+        assert_eq!(shell.sessions_history(&scope, "retry").len(), 1);
+    });
+}
+
+fn history_card(session: SessionId) -> Card {
+    let spec = SessionSpec::new(
+        HarnessKind::Codex,
+        SessionMode::Structured {
+            model: None,
+            resume: None,
+            options: Vec::new(),
+        },
+    );
+    let when = "2026-11-15T09:00:00Z".parse().unwrap();
+    let mut info = SessionInfo::new(session, spec, when);
+    info.title = Some("Retry validation".parse().unwrap());
+    info.marks.archived_at = Some(when);
+    Card::from_session("fixture", &info)
+}
+
+fn history_workspace(id: WorkspaceId, title: &str) -> WorkspaceDescriptor {
+    let when = "2026-11-15T09:00:00Z".parse().unwrap();
+    WorkspaceDescriptor {
+        id,
+        project: ProjectId::random(),
+        path: "/fixture/shared".into(),
+        title: Some(title.parse().unwrap()),
+        automation: WorkspaceAutomation::Allowed,
+        pin: WorkspacePin::Unpinned,
+        backing: WorkspaceBacking::Local,
+        lifecycle: WorkspaceLifecycle::Archived { at: when },
+        visibility: WorkspaceVisibility::Foreground,
+        created_at: when,
+        revision: RegistryRevision::ZERO,
     }
 }
 
@@ -85,9 +186,13 @@ fn a_capable_host_is_followed_and_its_answers_reach_the_rows(cx: &mut TestAppCon
         assert_eq!(host.catalog.get(&name("Ready")), Some(&ready()));
         shell.labels_answer(
             Event {
-                context: connection,
+                context: connection.clone(),
                 ticket: read.ticket,
-                answer: Answer::Registry(Ok(Box::new(registry(session, workspace)))),
+                answer: Answer::Registry(Ok(Box::new(registry(
+                    connection.node(),
+                    session,
+                    workspace,
+                )))),
             },
             cx,
         );
@@ -170,7 +275,11 @@ fn a_row_s_labels_item_opens_the_picker_on_its_registry_workspace(cx: &mut TestA
             Event {
                 context: connection.clone(),
                 ticket: read.ticket,
-                answer: Answer::Registry(Ok(Box::new(registry(session, workspace)))),
+                answer: Answer::Registry(Ok(Box::new(registry(
+                    connection.node(),
+                    session,
+                    workspace,
+                )))),
             },
             cx,
         );

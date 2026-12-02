@@ -1,6 +1,7 @@
 //! Registered file-panel operations reuse workspace resolution, never an
 //! absolute path supplied by the caller. Disk work stays in vessel-workspace.
 
+use tokio_util::sync::CancellationToken;
 use vessel_proto::workspace::directory_metadata::{InspectDirectory, InspectedDirectory};
 use vessel_proto::workspace::host_folders::{
     FolderSuggestions, GetProjectIcon, ProjectIcon, SuggestFolders,
@@ -50,9 +51,16 @@ impl Workspaces {
     pub(crate) async fn observe_file(
         &self,
         request: ObserveFile,
+        cancel: &CancellationToken,
     ) -> Result<ObservedFile, WorkspaceError> {
         let resolved = self.resolve(request.root).await?;
-        Ok(files::observe::observe(&resolved.root, &request.path, request.after.as_ref()).await?)
+        Ok(files::observe::observe(
+            &resolved.root,
+            &request.path,
+            request.after.as_ref(),
+            cancel,
+        )
+        .await?)
     }
 
     pub(crate) async fn suggest_entries(

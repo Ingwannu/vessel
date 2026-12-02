@@ -44,6 +44,7 @@ fn list() -> ProjectList {
                     .unwrap(),
                 name: format!("project-{index}").parse().unwrap(),
                 root: format!("/fixture/project-{index}").into(),
+                directory_identity: None,
                 git: true,
                 default_branch: None,
                 state: ProjectState::Ready,

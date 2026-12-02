@@ -6,7 +6,7 @@ use vessel_app_view::timeline::{FindCache, Folds, Logs, Rows, RunSummary, find_a
 use vessel_proto::ToolKind;
 
 use crate::support::EN;
-use crate::support::make::{conversation, log, message, prompt, tool};
+use crate::support::make::{conversation, log, message, prompt, thought, tool};
 
 #[test]
 fn paseos_sentence() {
@@ -40,6 +40,24 @@ fn every_run_with_a_tool_call_is_folded_a_message_ends_a_run() {
         "Ran 1 command"
     );
     assert!(folds.run_of(2).is_none());
+}
+
+#[test]
+fn expanded_reasoning_stays_visible_between_folded_tool_calls() {
+    let entries = [tool(1, ToolKind::Read), thought(2), tool(3, ToolKind::Edit)];
+    let default = Folds::of(&entries);
+    assert_eq!(default.run_of(1).unwrap().summary.thoughts, 1);
+    let expanded = Folds::with_reasoning(&entries, true);
+    assert!(expanded.run_of(1).is_none());
+    assert_eq!(expanded.run_of(0).unwrap().end, 1);
+    assert_eq!(expanded.run_of(2).unwrap().lead, 2);
+    let rows = Rows::of(
+        entries.len(),
+        Some(&expanded),
+        &Logs::default(),
+        &HashSet::new(),
+    );
+    assert_eq!(rows.entry(1), Some(1));
 }
 
 #[test]

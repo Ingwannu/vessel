@@ -6,6 +6,7 @@
 // `HOST_FOLDERS_PROTOCOL`, `PROJECT_DIRECTORY_PROTOCOL` and
 // `REPOSITORY_SEARCH_PROTOCOL` (`wire/proto`).
 
+import { supportsWorkspaceOpening } from "../directory-entry";
 import type { NodeKey } from "../../../wire/bridge";
 import type {
   FolderSuggestions,
@@ -79,7 +80,12 @@ export async function addFolder(
   node: NodeKey,
   path: string,
 ): Promise<Submitted> {
-  const added = await addProject(fleet, node, path, null);
+  const status = fleet.store.get().statuses[node];
+  const exactOwner =
+    status?.state === "connected" && supportsWorkspaceOpening(status.protocol)
+      ? status.node.id
+      : null;
+  const added = await addProject(fleet, node, path, null, exactOwner);
   if (added.ok) return added;
   return {
     ok: false,

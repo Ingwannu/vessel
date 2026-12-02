@@ -16,8 +16,8 @@
 //!   most 48 pictures or 64 MiB kept, the least recently asked dropped
 //!   first; an image sent from here kept from its bytes, never read back.
 //! - Choice: the rules here, without a toolkit, so the desktop and the
-//!   phone decide alike; a failed read is not tried again while it is kept
-//!   (the row shows the frame without its picture).
+//!   phone decide alike. A failed read waits for an explicit retry, so row
+//!   repainting cannot repeatedly read a failing attachment.
 //! - Cost: an image dropped from the store and scrolled back to is read
 //!   again.
 
@@ -111,6 +111,18 @@ impl Pictures {
             }
         }
         wanted.into_iter().map(|(_, sent)| sent).collect()
+    }
+
+    /// Queue a failed image again after an explicit, admitted lightbox action.
+    /// A pending or finished read ignores repeat activation.
+    pub fn retry_failed(&mut self, sent: &Sent) -> bool {
+        let Some((used, picture @ Picture::Failed)) = self.kept.get_mut(sent) else {
+            return false;
+        };
+        self.clock = self.clock.saturating_add(1);
+        *used = self.clock;
+        *picture = Picture::Wanted;
+        true
     }
 
     /// `sent`'s read ended: its bytes, or `None` when it failed. A picture

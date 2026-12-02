@@ -57,6 +57,7 @@ mod forge_pane;
 #[cfg(test)]
 mod forge_repos;
 mod forge_rules;
+mod forge_watch;
 // A half-open TCP path, for the keepalive tests.
 #[cfg(test)]
 mod freezer;

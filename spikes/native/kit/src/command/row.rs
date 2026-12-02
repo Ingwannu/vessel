@@ -10,6 +10,7 @@ use gpui::{Div, ElementId, Hsla, SharedString, Stateful, Svg, div, px, svg};
 use crate::assets::Glyph;
 use crate::fonts::{self, Type};
 use crate::popup;
+use crate::reading_direction::ReadingDirection;
 use crate::theme::{Tokens, spacing};
 use crate::widgets::TypeExt as _;
 
@@ -117,17 +118,36 @@ pub fn command_row_parts(
     compact: bool,
     tokens: &Tokens,
 ) -> Stateful<Div> {
+    command_row_in_direction(id, row, compact, ReadingDirection::LeftToRight, tokens)
+}
+
+/// Lay out command chrome at the logical reading edge. The subtitle's
+/// literal code path and the individual key chords retain their own order.
+#[must_use]
+pub fn command_row_in_direction(
+    id: impl Into<ElementId>,
+    row: CommandRowParts,
+    compact: bool,
+    direction: ReadingDirection,
+    tokens: &Tokens,
+) -> Stateful<Div> {
     let neutral = tokens.neutral;
     let inset = if compact { spacing::S3 } else { spacing::S1_5 };
     let two = row.subtitle.is_some();
     let title_line = if two { 18.0 } else { 20.0 };
-    let title = div()
+    let title = direction
+        .align(div())
         .truncate()
         .type_(Type::Body)
         .line_height(px(fonts::ui(title_line)))
         .text_color(neutral.foreground)
         .child(marked(row.title.label, row.title.marks, tokens));
-    let subtitle = row.subtitle.map(|subtitle| subtitle.render(tokens));
+    let subtitle = row.subtitle.map(|subtitle| {
+        let prose = matches!(subtitle, CommandSubtitle::Text(_));
+        subtitle
+            .render(tokens)
+            .when(prose, |subtitle| direction.align(subtitle))
+    });
     let icon = row.glyph.map(|which| {
         div()
             .flex_none()
@@ -142,7 +162,7 @@ pub fn command_row_parts(
         .flex_1()
         .min_w(px(0.0))
         .flex()
-        .flex_row()
+        .map(|row| direction.row(row))
         .items_start()
         .gap(px(spacing::S3))
         .children(icon)
@@ -165,7 +185,7 @@ pub fn command_row_parts(
     div()
         .id(id.into())
         .flex()
-        .flex_row()
+        .map(|row| direction.row(row))
         .items_center()
         .justify_between()
         .gap(px(spacing::S3))

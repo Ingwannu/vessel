@@ -70,7 +70,10 @@ async fn a_prompt_learns_the_turn_it_started_joined_or_later_started() {
             panic!("a turn runs: it waits");
         };
         let _changed = handle
-            .change_queue(QueueChange::Remove { entry })
+            .change_queue(QueueChange::Remove {
+                entry,
+                expected_revision: None,
+            })
             .await
             .unwrap();
         assert!(never.await.is_err(), "a removed entry starts no turn");
@@ -92,6 +95,54 @@ async fn a_prompt_learns_the_turn_it_started_joined_or_later_started() {
         assert_eq!(queued.await.unwrap(), next);
         assert!(next > running);
 
+        handle.kill();
+        let _end = handle.ended().await;
+    }))
+    .await;
+}
+
+#[tokio::test]
+async fn a_background_digest_waits_for_the_actor_without_entering_the_queue() {
+    within(Box::pin(async {
+        let fixture = Fixture::new();
+        let handle = fixture.start(structured(Vec::new())).await;
+        let mut log = Log::of(&handle);
+        let _started = handle
+            .prompt(text("wait"), Delivery::Start, Creator::Owner)
+            .await
+            .unwrap();
+        let running = turn_of(&mut log, "wait").await.unwrap();
+        assert!(
+            !handle
+                .offer_background_prompt(text("withdrawn"))
+                .await
+                .unwrap()
+        );
+        assert!(handle.conversation().unwrap().queue.entries.is_empty());
+        let _finish = handle
+            .prompt(text("finish"), Delivery::Steer, Creator::Owner)
+            .await
+            .unwrap();
+        log.until(|event| {
+            matches!(
+                event,
+                SessionEvent::Agent {
+                    event: AgentEvent::TurnEnded { .. }
+                }
+            )
+        })
+        .await;
+        assert!(
+            handle
+                .offer_background_prompt(text("forge digest"))
+                .await
+                .unwrap()
+        );
+        assert!(turn_of(&mut log, "forge digest").await.unwrap() > running);
+        assert!(!log.records.iter().any(|record| matches!(&record.event,
+            SessionEvent::Agent { event: AgentEvent::TurnStarted { content } }
+                if *content == text("withdrawn")
+        )));
         handle.kill();
         let _end = handle.ended().await;
     }))

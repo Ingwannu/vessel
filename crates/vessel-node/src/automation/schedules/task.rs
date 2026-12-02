@@ -106,6 +106,7 @@ impl<R: Runner> RunTask<R> {
         };
         let session = match &run.outcome {
             RunOutcome::Started { session } => Some(*session),
+            RunOutcome::Prompted { session, .. } if made.turn.is_some() => Some(*session),
             RunOutcome::Making
             | RunOutcome::Waiting { .. }
             | RunOutcome::Finished { .. }
@@ -131,7 +132,7 @@ impl<R: Runner> RunTask<R> {
         let job = Job { run, ..job };
         tokio::select! {
             () = self.stop.cancelled() => return,
-            () = self.runner.follow(job, session, self.follow) => {}
+            () = self.runner.follow(job, session, made.turn, self.follow) => {}
         }
         if turn {
             let _stopping = self.back.send(Back::TurnOver { schedule, number }).await;

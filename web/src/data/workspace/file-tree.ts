@@ -34,8 +34,15 @@ export type TreeRow =
       open: boolean;
     }
   | { kind: "loading"; key: string; dir: RelPath; depth: number }
-  | { kind: "failed"; key: string; message: string; depth: number }
+  | {
+      kind: "failed";
+      key: string;
+      dir: RelPath;
+      message: string;
+      depth: number;
+    }
   | { kind: "more"; key: string; depth: number }
+  | { kind: "hidden"; key: string; depth: number }
   | { kind: "empty"; key: string; depth: number }
   /** A name being typed: a new entry's, or one renamed in its place. */
   | {
@@ -113,6 +120,7 @@ export function treeRows(
   sorting: Sorting = BY_NAME,
   dir: RelPath = "",
   depth = 0,
+  showHidden = true,
 ): TreeRow[] {
   const listing = listings.get(dir);
   if (listing === undefined || listing.kind === "loading") {
@@ -120,19 +128,33 @@ export function treeRows(
   }
   if (listing.kind === "failed") {
     return [
-      { kind: "failed", key: `failed:${dir}`, message: listing.message, depth },
+      {
+        kind: "failed",
+        key: `failed:${dir}`,
+        dir,
+        message: listing.message,
+        depth,
+      },
     ];
   }
   const rows: TreeRow[] = [];
   if (listing.listing.entries.length === 0) {
     rows.push({ kind: "empty", key: `empty:${dir}`, depth });
   }
-  for (const entry of sortedEntries(listing.listing.entries, dir, sorting)) {
+  const entries = showHidden
+    ? listing.listing.entries
+    : listing.listing.entries.filter((entry) => !entry.name.startsWith("."));
+  if (entries.length === 0 && listing.listing.entries.length > 0) {
+    rows.push({ kind: "hidden", key: `hidden:${dir}`, depth });
+  }
+  for (const entry of sortedEntries(entries, dir, sorting)) {
     const path = childPath(dir, entry.name);
     const isOpen = entry.kind === "dir" && open.has(path);
     rows.push({ kind: "entry", key: path, path, entry, depth, open: isOpen });
     if (isOpen) {
-      rows.push(...treeRows(listings, open, sorting, path, depth + 1));
+      rows.push(
+        ...treeRows(listings, open, sorting, path, depth + 1, showHidden),
+      );
     }
   }
   if (listing.listing.more) {
@@ -228,7 +250,7 @@ export function renamedOpen(
   );
 }
 
-/** The open folders once `gone` is deleted. */
+/** The open folders after collapsing or deleting a whole branch. */
 export function withoutWithin(
   open: ReadonlySet<RelPath>,
   gone: RelPath,

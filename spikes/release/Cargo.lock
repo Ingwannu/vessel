@@ -1672,8 +1672,7 @@ dependencies = [
 [[package]]
 name = "gpui-pre"
 version = "0.3.10"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "df4b5f8d0c278308df2f11e0bfe0212dd77d7848ce1bdc4b9d513334414396f6"
+source = "git+https://github.com/Ingwannu/zed?rev=6698ebf0bcad72cca75d58c8fbf7462b22ca979d#6698ebf0bcad72cca75d58c8fbf7462b22ca979d"
 dependencies = [
  "accesskit",
  "anyhow",
@@ -1842,6 +1841,7 @@ dependencies = [
 [[package]]
 name = "gpui-pre-linux"
 version = "0.3.10"
+source = "git+https://github.com/Ingwannu/zed?rev=6698ebf0bcad72cca75d58c8fbf7462b22ca979d#6698ebf0bcad72cca75d58c8fbf7462b22ca979d"
 dependencies = [
  "accesskit",
  "anyhow",
@@ -1920,8 +1920,7 @@ dependencies = [
 [[package]]
 name = "gpui-pre-platform"
 version = "0.3.10"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e8a7f07a15187e82ec76491492c7e3245db1b59633d3bedb00b828ffaf67c4b8"
+source = "git+https://github.com/Ingwannu/zed?rev=6698ebf0bcad72cca75d58c8fbf7462b22ca979d#6698ebf0bcad72cca75d58c8fbf7462b22ca979d"
 dependencies = [
  "anyhow",
  "console_error_panic_hook",
@@ -2052,6 +2051,7 @@ dependencies = [
 [[package]]
 name = "gpui-pre-windows"
 version = "0.3.10"
+source = "git+https://github.com/Ingwannu/zed?rev=6698ebf0bcad72cca75d58c8fbf7462b22ca979d#6698ebf0bcad72cca75d58c8fbf7462b22ca979d"
 dependencies = [
  "accesskit",
  "accesskit_windows",

@@ -8,9 +8,9 @@
 //! - Purpose: Paseo's Activity section lists reviews, comments and
 //!   threads with authors and ages; the feedback read (`read`) keeps only
 //!   the latest review per person and no times, so it cannot serve.
-//! - Choice: a separate query, asked only when the pane asks; a review
-//!   still pending (no `submittedAt`) is not activity; any `hasNextPage`
-//!   is `truncated`, as Paseo's.
+//! - Choice: a separate query shared by the pane and change-request watches.
+//!   A pending review (no `submittedAt`) is not activity. Any `hasNextPage`
+//!   or partial GraphQL error is `truncated`. Watches use background priority.
 
 use chrono::{DateTime, Utc};
 use reqwest::Method;
@@ -122,12 +122,12 @@ struct ThreadNode {
 }
 
 impl GitHub {
-    /// `number`'s reviews, comments and threads, oldest first (a person's
-    /// read: the pane asks it).
+    /// `number`'s reviews, comments and threads, oldest first.
     pub(super) async fn activity(
         &self,
         repo: &RepoRef,
         number: PullNumber,
+        priority: Priority,
     ) -> Result<Timeline, ForgeError> {
         let (owner, name) = owner_name(repo)?;
         let query = serde_json::json!({
@@ -135,13 +135,7 @@ impl GitHub {
             "variables": { "owner": owner, "name": name, "number": number.get() },
         });
         let url = self.graphql(&repo.host)?;
-        let ask = Ask::json(
-            Method::POST,
-            url,
-            Resource::Graphql,
-            Priority::Person,
-            &query,
-        )?;
+        let ask = Ask::json(Method::POST, url, Resource::Graphql, priority, &query)?;
         let Reply::Body { status, body } = self.send(&repo.host, ask).await? else {
             return Err(ForgeError::Unexpected {
                 what: "a GraphQL answer",
@@ -167,7 +161,11 @@ impl GitHub {
             });
         };
         let pull = pull.pull_request.ok_or(ForgeError::NotFound)?;
-        Ok(timeline(pull))
+        let mut activity = timeline(pull);
+        // GraphQL can return data beside field errors. A watch must not seed
+        // its deduplication state from that incomplete view.
+        activity.truncated |= !answer.errors.is_empty();
+        Ok(activity)
     }
 }
 

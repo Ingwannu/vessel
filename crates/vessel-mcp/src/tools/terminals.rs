@@ -18,6 +18,7 @@
 
 use rmcp::model::{JsonObject, Tool, ToolAnnotations};
 use serde_json::{Value, json};
+use vessel_client::NamedTerminalKey;
 use vessel_proto::ports::ListPorts;
 use vessel_proto::terminals::{
     CloseTerminal, CreateTerminal, ListTerminals, ReadTerminal, SendTerminal, TerminalPlace,
@@ -201,20 +202,9 @@ fn terminal(args: &JsonObject) -> Result<TerminalId, ToolError> {
 
 /// The bytes a named key sends (xterm's).
 fn key_bytes(name: &str) -> Option<&'static [u8]> {
-    Some(match name {
-        "enter" => b"\r",
-        "tab" => b"\t",
-        "escape" => b"\x1b",
-        "backspace" => b"\x7f",
-        "up" => b"\x1b[A",
-        "down" => b"\x1b[B",
-        "right" => b"\x1b[C",
-        "left" => b"\x1b[D",
-        "ctrl_c" => b"\x03",
-        "ctrl_d" => b"\x04",
-        "ctrl_z" => b"\x1a",
-        _ => return None,
-    })
+    name.parse::<NamedTerminalKey>()
+        .ok()
+        .map(NamedTerminalKey::bytes)
 }
 
 /// Terminal output as text a model reads: escape sequences (CSI, OSC and

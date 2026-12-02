@@ -18,12 +18,12 @@ use std::path::{Path, PathBuf};
 
 use vessel_proto::plugins::{
     DisablePlugin, EnablePlugin, GetPluginLogs, InstallPlugin, ListPlugins, LogStream, PluginId,
-    PluginListItem, PluginLogs, PluginStatus, ReloadPlugin, RemovePlugin,
+    PluginListItem, PluginLogs, PluginStatus, ReadPluginSettings, ReloadPlugin, RemovePlugin,
 };
 
 use crate::args::parity::Presentation;
 use crate::args::parity::output::Headers;
-use crate::args::{PluginCommand, Target};
+use crate::args::{PluginCommand, PluginSettingsCommand, Target};
 use crate::connect::connect;
 use crate::error::CliError;
 use crate::io;
@@ -110,6 +110,17 @@ pub(crate) async fn command(
                     output::single(presentation, id.as_str(), &logs).await
                 }
             }
+        }
+        PluginCommand::Settings {
+            command: PluginSettingsCommand::Show { id, document },
+        } => {
+            let state = client
+                .call(ReadPluginSettings {
+                    plugin: id,
+                    settings: document.clone(),
+                })
+                .await?;
+            output::single(presentation, document.as_str(), &state).await
         }
         PluginCommand::Init { .. } => Ok(()),
     }

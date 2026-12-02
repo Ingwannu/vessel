@@ -1,7 +1,7 @@
 //! Parse only UI preference keys here. Plugin addresses are supplied by
 //! their producer and are not reconstructed from these persisted strings.
 
-use super::{Section, Visibility};
+use super::Section;
 use serde::{Deserialize, Serialize};
 use std::{str::FromStr, sync::Arc};
 
@@ -37,16 +37,6 @@ impl Builtin {
         match self {
             Self::NewWorkspace | Self::History | Self::Search | Self::Schedules => Section::Header,
             Self::Usage => Section::Footer,
-        }
-    }
-    /// Usage is opt-in; every header row starts shown.
-    #[must_use]
-    pub const fn default_visibility(self) -> Visibility {
-        match self {
-            Self::Usage => Visibility::Hidden,
-            Self::NewWorkspace | Self::History | Self::Search | Self::Schedules => {
-                Visibility::Shown
-            }
         }
     }
     fn spelling(self) -> &'static str {

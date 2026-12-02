@@ -130,6 +130,7 @@ impl Render for ProposedBody {
                 find: None,
                 seat: Seat::SESSION,
                 entries: &[],
+                assistant_links: None,
                 agent: None,
                 rewinds: None,
                 forks: None,

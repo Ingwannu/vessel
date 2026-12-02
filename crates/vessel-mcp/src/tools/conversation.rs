@@ -111,6 +111,7 @@ impl VesselTools {
             "clear" => QueueChange::Clear,
             "remove" => QueueChange::Remove {
                 entry: entry(args, "entry")?,
+                expected_revision: None,
             },
             "move" => QueueChange::Move {
                 entry: entry(args, "entry")?,

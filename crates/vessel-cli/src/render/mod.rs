@@ -9,13 +9,15 @@ pub(crate) use inbox::inbox_entry;
 mod worktree;
 
 pub(crate) use conversation::{
-    commands, delivered, question, question_form, question_outcome, queue, queue_entries, usage,
+    commands, delivered, question, question_form, question_outcome, queue, queue_entries,
+    session_modes, usage,
 };
 pub(crate) use worktree::{clone_stage, deleted, refusal, removal, setup_failure};
 
 use vessel_proto::{
-    EnvName, Harness, ModelApi, ModelCall, ModelRoute, ModelStop, NodeInfo, NodeState, ProfileInfo,
-    ProfileName, SessionInfo, SessionMode, SessionOption, SessionStatus, StructuredSupport,
+    EnvName, Harness, ModelApi, ModelCall, ModelRoute, ModelStop, NodeId, NodeInfo, NodeState,
+    ProfileInfo, ProfileName, SessionInfo, SessionMode, SessionOption, SessionStatus, SessionTitle,
+    StructuredSupport,
 };
 
 /// A session's status in a few words.
@@ -295,6 +297,50 @@ pub(crate) fn sessions(sessions: &[SessionInfo]) -> String {
             let _infallible = write!(text, "  [{marks}]");
         }
         text.push('\n');
+    }
+    text
+}
+
+/// Inspect acknowledged metadata without exposing provider errors or process arguments.
+pub(crate) fn session_inspection(node: NodeId, info: &SessionInfo) -> String {
+    let title = info
+        .title
+        .as_ref()
+        .map_or("(untitled)", SessionTitle::as_str);
+    let profile = profile(info.profile.as_ref().or(info.spec.profile.as_ref()));
+    let status = if matches!(&info.status, SessionStatus::Failed { .. }) {
+        "failed".to_owned()
+    } else if info.parked.is_some() {
+        "parked".to_owned()
+    } else {
+        status(&info.status)
+    };
+    let (mode, requested_model) = match &info.spec.mode {
+        SessionMode::Structured { model, .. } => ("structured", model.as_ref()),
+        SessionMode::Terminal { .. } => ("terminal", None),
+    };
+    let mut text = format!(
+        "Node: {node}\nSession: {}\nTitle: {title}\nProvider: {}\nProfile: {profile}\n\
+         Mode: {mode}\nStatus: {status}\nCreated: {}\nNext log sequence: {}\n",
+        info.id,
+        info.spec.harness,
+        info.created_at.to_rfc3339(),
+        info.next_seq
+    );
+    if let Some(model) = info
+        .model
+        .as_ref()
+        .map(|model| &model.model)
+        .or(requested_model)
+    {
+        let _infallible = writeln!(text, "Model: {model}");
+    }
+    if let Some(cwd) = &info.spec.cwd {
+        let _infallible = writeln!(text, "Directory: {}", cwd.to_string_lossy().escape_debug());
+    }
+    let marks = conversation::marks(&info.marks);
+    if !marks.is_empty() {
+        let _infallible = writeln!(text, "Marks: {marks}");
     }
     text
 }

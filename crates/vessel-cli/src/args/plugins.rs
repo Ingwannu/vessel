@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 
 use clap::Subcommand;
-use vessel_proto::plugins::PluginId;
+use vessel_proto::plugins::{PluginId, SettingsId};
 
 /// What to do with the node's plugins.
 #[derive(Debug, Subcommand)]
@@ -56,6 +56,11 @@ pub(crate) enum PluginCommand {
         /// The installation.
         id: PluginId,
     },
+    /// Inspect a plugin's settings on the selected host.
+    Settings {
+        #[command(subcommand)]
+        command: PluginSettingsCommand,
+    },
     /// Write a new plugin into a directory (a theme, as a start). Writes
     /// files only, and downloads nothing.
     Init {
@@ -64,5 +69,17 @@ pub(crate) enum PluginCommand {
         /// The plugin's id; the directory's name by default.
         #[arg(long)]
         id: Option<PluginId>,
+    },
+}
+
+/// What to do with a plugin settings document on the selected host.
+#[derive(Debug, Subcommand)]
+pub(crate) enum PluginSettingsCommand {
+    /// Show one document's revision, values, or validation error.
+    Show {
+        /// The installation.
+        id: PluginId,
+        /// The settings document declared by that installation.
+        document: SettingsId,
     },
 }

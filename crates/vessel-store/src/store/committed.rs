@@ -32,10 +32,47 @@ impl Store {
         info: SessionInfo,
         eligibility: RestartEligibility,
     ) -> Result<SessionCommit<()>, StoreError> {
+        self.create_session_bound(info, eligibility, None).await
+    }
+
+    /// Create the session and bind its original local provider store in the
+    /// same commit. The binding is private to this node.
+    ///
+    /// # Errors
+    /// As with [`Self::create_session_with_restart`].
+    pub async fn create_session_bound(
+        &self,
+        info: SessionInfo,
+        eligibility: RestartEligibility,
+        provider_history_home: Option<String>,
+    ) -> Result<SessionCommit<()>, StoreError> {
         self.write(|done| Write::Create {
             info: Box::new(info),
             eligibility,
+            provider_history_home,
             done,
+        })
+        .await
+    }
+
+    /// The provider home captured at launch, if one was proven. Local use only.
+    ///
+    /// # Errors
+    /// The lookup failed.
+    pub async fn provider_history_home(
+        &self,
+        session: SessionId,
+    ) -> Result<Option<String>, StoreError> {
+        use rusqlite::OptionalExtension as _;
+
+        self.read(move |reader| {
+            reader.with(|connection| {
+                Ok(connection
+                    .prepare_cached("SELECT provider_history_home FROM sessions WHERE id = ?1")?
+                    .query_row([session.to_string()], |row| row.get::<_, Option<String>>(0))
+                    .optional()?
+                    .flatten())
+            })
         })
         .await
     }

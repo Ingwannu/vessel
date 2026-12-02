@@ -17,9 +17,8 @@
 //!   failure, naming a failed removal. `~` is expanded only alone or before
 //!   `/` (`~user` stays relative, so refused), to the home `folder.suggest`
 //!   walks (`Places::home`).
-//! - Cost: the errors are the node's usual kinds (`invalid_request`,
-//!   `conflict`, `internal` with the disk's words) rather than Paseo's own
-//!   codes; the sheet shows the message, as Paseo's shows `payload.error`.
+//! - Cost: failures use the node's existing wire codes. Missing parents,
+//!   denied access, collisions and other disk errors remain distinguishable.
 
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
@@ -28,12 +27,11 @@ use std::sync::Arc;
 use vessel_proto::registry::DirectoryName;
 use vessel_proto::workspace::{ProjectInfo, ProjectState};
 
-use super::adding::existing_folder;
 use crate::workspace::{WorkspaceError, Workspaces, policy};
 
 /// `path` with a leading `~` (alone, or before `/`) as `home`; any other
 /// path as given.
-pub(super) fn expand_home(home: &Path, path: PathBuf) -> PathBuf {
+pub(in crate::workspace) fn expand_home(home: &Path, path: PathBuf) -> PathBuf {
     let mut parts = path.components();
     match parts.next() {
         Some(Component::Normal(first)) if first == "~" => home.join(parts.as_path()),
@@ -51,15 +49,15 @@ impl Workspaces {
     /// and add it as a project without Git.
     ///
     /// # Errors
-    /// `invalid_request` for a parent that is not an existing absolute
-    /// folder or a refused root; `conflict` when the folder exists or past
-    /// the projects' bound; `internal` when the disk refuses.
+    /// `invalid_request` for a relative parent or refused root; `not_found`
+    /// for a missing directory parent; `forbidden` for denied access;
+    /// `conflict` when the folder exists or the project bound is reached.
     pub(crate) async fn create_project_directory(
         self: &Arc<Self>,
         parent: PathBuf,
         name: DirectoryName,
     ) -> Result<ProjectInfo, WorkspaceError> {
-        let parent = existing_folder(self.home_expanded(parent)).await?;
+        let parent = directory_parent(self.home_expanded(parent)).await?;
         let target = parent.join(name.as_str());
         // `DirectoryName` is one plain component; the join stays a child.
         if target.parent() != Some(parent.as_path()) {
@@ -83,19 +81,47 @@ impl Workspaces {
     }
 }
 
+async fn directory_parent(path: PathBuf) -> Result<PathBuf, WorkspaceError> {
+    if !path.is_absolute() {
+        return Err(WorkspaceError::Invalid(
+            "the parent folder must be an absolute path".to_owned(),
+        ));
+    }
+    let parent = tokio::fs::canonicalize(&path)
+        .await
+        .map_err(|error| disk_error(&path, &error))?;
+    let metadata = tokio::fs::metadata(&parent)
+        .await
+        .map_err(|error| disk_error(&parent, &error))?;
+    if metadata.is_dir() {
+        Ok(parent)
+    } else {
+        Err(WorkspaceError::MissingDirectoryParent(parent))
+    }
+}
+
 fn made_error(target: &Path, error: &std::io::Error) -> WorkspaceError {
-    // `ErrorKind` grows with each release; two kinds have words, the
-    // rest the disk's.
     let kind = error.kind();
     if kind == ErrorKind::AlreadyExists {
         WorkspaceError::Conflict(format!("`{}` already exists", target.display()))
-    } else if kind == ErrorKind::NotFound {
-        WorkspaceError::Invalid(format!(
-            "the parent of `{}` does not exist",
-            target.display()
-        ))
+    } else if matches!(kind, ErrorKind::NotFound | ErrorKind::NotADirectory) {
+        WorkspaceError::MissingDirectoryParent(target.parent().unwrap_or(target).to_path_buf())
     } else {
-        WorkspaceError::Io(format!("making `{}`: {error}", target.display()))
+        disk_error(target, error)
+    }
+}
+
+fn disk_error(path: &Path, error: &std::io::Error) -> WorkspaceError {
+    let kind = error.kind();
+    if matches!(kind, ErrorKind::NotFound | ErrorKind::NotADirectory) {
+        WorkspaceError::MissingDirectoryParent(path.to_path_buf())
+    } else if matches!(
+        kind,
+        ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem
+    ) {
+        WorkspaceError::DirectoryAccessDenied(path.to_path_buf())
+    } else {
+        WorkspaceError::Io(format!("`{}`: {error}", path.display()))
     }
 }
 
@@ -119,9 +145,43 @@ async fn rolled_back(target: &Path, error: WorkspaceError) -> WorkspaceError {
 
 #[cfg(test)]
 mod tests {
-    use super::{expand_home, rolled_back};
+    use super::{disk_error, expand_home, made_error, rolled_back};
     use crate::workspace::WorkspaceError;
+    use std::io::{Error, ErrorKind};
     use std::path::{Path, PathBuf};
+    use vessel_proto::ErrorCode;
+
+    #[test]
+    fn new_directory_distinguishes_disk_refusals_on_the_wire() {
+        let parent = Path::new("parent");
+        let target = parent.join("notes");
+        for kind in [ErrorKind::PermissionDenied, ErrorKind::ReadOnlyFilesystem] {
+            let error = Error::from(kind);
+            assert_eq!(disk_error(parent, &error).wire().code, ErrorCode::Forbidden);
+            assert_eq!(
+                made_error(&target, &error).wire().code,
+                ErrorCode::Forbidden
+            );
+        }
+        assert_eq!(
+            made_error(&target, &Error::from(ErrorKind::AlreadyExists))
+                .wire()
+                .code,
+            ErrorCode::Conflict
+        );
+        assert_eq!(
+            made_error(&target, &Error::from(ErrorKind::NotFound))
+                .wire()
+                .code,
+            ErrorCode::NotFound
+        );
+        assert_eq!(
+            disk_error(parent, &Error::from(ErrorKind::Other))
+                .wire()
+                .code,
+            ErrorCode::Internal
+        );
+    }
 
     #[tokio::test]
     async fn a_failed_registration_removes_the_folder_it_made() {

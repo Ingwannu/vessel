@@ -163,6 +163,16 @@ impl Toasts {
         id
     }
 
+    /// Update the words of the same held notice without replacing another
+    /// action's toast or turning an in-flight action into a timed notice.
+    pub fn update_held(&mut self, id: u64, text: String) {
+        if self.clock.is_none()
+            && let Some(toast) = self.shown.as_mut().filter(|toast| toast.id == id)
+        {
+            toast.text = text;
+        }
+    }
+
     /// Take toast `id` away; one already gone or replaced is no matter.
     pub fn dismiss(&mut self, id: u64) {
         if self.shown.as_ref().is_some_and(|toast| toast.id == id) {
@@ -235,6 +245,22 @@ fn at(now: Instant, millis: u64) -> Instant {
 #[cfg(test)]
 mod clock_tests {
     use super::*;
+
+    #[test]
+    fn workspace_download_progress_changes_only_its_held_toast() {
+        let mut toasts = Toasts::default();
+        let first = toasts.hold("Downloading first", ToastTone::Plain);
+        toasts.update_held(first, "2 / 5 bytes".to_owned());
+        assert_eq!(toasts.shown().unwrap().text, "2 / 5 bytes");
+        let second = toasts.hold("Downloading second", ToastTone::Plain);
+        toasts.update_held(first, "5 / 5 bytes".to_owned());
+        assert_eq!(toasts.shown().unwrap().id, second);
+        assert_eq!(toasts.shown().unwrap().text, "Downloading second");
+
+        let timed = toasts.push("Something else", ToastTone::Info, Instant::now());
+        toasts.update_held(timed.id(), "New progress".to_owned());
+        assert_eq!(toasts.shown().unwrap().text, "Something else");
+    }
 
     #[test]
     fn each_tone_lives_as_paseo_says() {

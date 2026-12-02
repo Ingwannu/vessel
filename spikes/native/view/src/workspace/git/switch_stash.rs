@@ -15,7 +15,9 @@
 //!   branch, which carries the edits along), and send the switch only after
 //!   the save succeeded.
 //! - Why: no edit is put away unasked, and a failed save stops before the
-//!   switch.
+//!   switch. Saving untracked files too lets a confirmed switch
+//!   proceed when the destination tracks one of those paths. Paseo's
+//!   stash-save handler also passes `--include-untracked`.
 //! - Cost: Paseo's later offer to restore an entry saved for the branch
 //!   switched back to is not here: the node's saved entries carry no
 //!   branch of their own (Paseo tags its own entries).
@@ -38,8 +40,8 @@ pub const fn offers_stash(intent: &WriteIntent, result: &Result<Written, Problem
     )
 }
 
-/// The save sent first, for the switch's root. Tracked changes only:
-/// untracked files are what git does not overwrite on a switch.
+/// The save sent first, for the switch's root. An untracked path can
+/// block the switch when the destination branch tracks it.
 #[must_use]
 pub fn stash_for(switch: &Switch) -> (StashChanges, WriteIntent) {
     (
@@ -47,10 +49,10 @@ pub fn stash_for(switch: &Switch) -> (StashChanges, WriteIntent) {
             root: switch.root,
             action: StashAction::Save {
                 message: None,
-                untracked: false,
+                untracked: true,
             },
         },
-        WriteIntent::SaveStash(StashScope::Tracked),
+        WriteIntent::SaveStash(StashScope::WithUntracked),
     )
 }
 
@@ -97,7 +99,7 @@ mod tests {
     }
 
     #[test]
-    fn the_save_keeps_new_files_where_they_are_and_names_its_scope() {
+    fn the_confirmed_switch_stashes_untracked_files_in_the_same_checkout() {
         let switch = Switch {
             root: root(),
             branch: "main".parse().unwrap(),
@@ -110,10 +112,10 @@ mod tests {
                     root: root(),
                     action: StashAction::Save {
                         message: None,
-                        untracked: false,
+                        untracked: true,
                     },
                 },
-                WriteIntent::SaveStash(StashScope::Tracked),
+                WriteIntent::SaveStash(StashScope::WithUntracked),
             )
         );
     }

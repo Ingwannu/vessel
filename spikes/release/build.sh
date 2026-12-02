@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build every artifact of the native app for one label, on Linux.
 #
-#   spikes/release/build.sh LABEL [TARGET...] --compile-only DIR [--commit REV]
+#   spikes/release/build.sh LABEL [TARGET...] --compile-only DIR [--commit REV] [--paseo-desktop]
 #   spikes/release/build.sh LABEL [TARGET...] --package-from DIR [--publish]
 #   spikes/release/build.sh LABEL [TARGET...] [--publish]
 #
@@ -112,10 +112,12 @@ publish=0
 compile_to=""
 package_from=""
 declared_commit=""
+paseo_desktop=0
 while [ $# -gt 0 ]; do
     case "$1" in
         windows-x64 | linux-x64) targets+=("$1") ;;
         --publish) publish=1 ;;
+        --paseo-desktop) paseo_desktop=1 ;;
         --compile-only) [ $# -ge 2 ] || usage; compile_to="$2"; shift ;;
         --package-from) [ $# -ge 2 ] || usage; package_from="$2"; shift ;;
         --commit) [ $# -ge 2 ] || usage; declared_commit="$2"; shift ;;
@@ -127,6 +129,8 @@ done
 [ -z "$compile_to" ] || [ -z "$package_from" ] || { echo "--compile-only and --package-from are two steps: one per run" >&2; exit 2; }
 [ -z "$compile_to" ] || [ "$publish" = 0 ] || { echo "--compile-only publishes nothing" >&2; exit 2; }
 [ -z "$declared_commit" ] || [ -n "$compile_to" ] || { echo "--commit goes with --compile-only" >&2; exit 2; }
+[ "$paseo_desktop" = 0 ] || [ -n "$compile_to" ] ||
+    { echo "--paseo-desktop goes with --compile-only" >&2; exit 2; }
 
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
@@ -156,6 +160,8 @@ trap cleanup EXIT
 # - The SIL Open Font License asks that each copy of the fonts carry the
 #   licence; the app embeds Geist, Geist Mono and Pretendard (fonts.sh
 #   puts their texts beside the fonts).
+# - The extracted GPUI sources retain their Apache-2.0 terms. Carry
+#   both upstream license texts into the app archive.
 # - The agents' marks (docs/design/agent-marks/README.md): every text
 #   beside the marks is carried, so a mark that comes with a licence brings
 #   it without a change here. 0.0.0.0.10-0.0.0.0.14 embedded Gemini marks
@@ -170,6 +176,7 @@ trap cleanup EXIT
 licenses() {
     mkdir -p "$1"
     cp "$app_ws"/assets/fonts/*-OFL.txt "$1/"
+    cp "$here"/licenses/gpui-{pre,base}-Apache-2.0.txt "$1/"
     local text
     for text in "$repo"/docs/design/agent-marks/*.txt; do
         [ -e "$text" ] || continue
@@ -232,15 +239,21 @@ compile_windows() {
     cp "$icons/vessel.ico" "$res_dir/vessel.ico"
     local version
     version="$(python3 -I -c 'import sys; p = ([0, 0, 0, 0] + [int(x) for x in sys.argv[1].split(".")])[-4:]; print(",".join(str(min(x, 65535)) for x in p))' "$label")"
-    sed -e "s/{LABEL}/$label/g" -e "s/{VERSION}/$version/g" "$here/windows/app.rc.in" >"$res_dir/app.rc"
+    sed -e "s/{LABEL}/$label/g" -e "s/{VERSION}/$version/g" \
+        -e "s/{PRODUCT}/$app_title/g" -e "s/{INTERNAL}/$app_internal/g" \
+        -e "s/{EXE}/$app_exe/g" "$here/windows/app.rc.in" >"$res_dir/app.rc"
     # Relative names: llvm-rc reads an argument starting with `/` as a switch.
     (cd "$res_dir" && llvm-rc /nologo /fo app.res app.rc)
     (
         export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS="-C target-feature=+crt-static -C link-arg=/IGNORE:4099 -C link-arg=/SUBSYSTEM:WINDOWS -C link-arg=/ENTRY:mainCRTStartup -C link-arg=$res_dir/app.res"
-        cd "$app_ws" && "$tools/bin/cargo-xwin" xwin build --release --locked --target "$triple" -p "$app_pkg" -j "$jobs"
+        cd "$app_ws" && "$tools/bin/cargo-xwin" xwin build --release --locked --target "$triple" -p "$app_pkg" "${app_features[@]}" -j "$jobs"
     )
     local built="$target_dir/$triple/release"
     cp "$built/$app_bin.exe" "$dir/$app_bin.exe"
+    if [ "$paseo_desktop" = 1 ]; then
+        # The separate installer skips the native feed packaging step.
+        check_imports "$dir/$app_bin.exe"
+    fi
     # The .pdb (about 20 MB) names a panic's frames: vessel-app-log writes
     # them as `exe+0x<rva>`; `llvm-symbolizer --obj=<exe> --relative-address
     # 0x<rva>` with this .pdb beside the exe. Taken now because the next
@@ -269,7 +282,7 @@ compile_windows() {
 compile_linux() {
     local dir="$1/linux-x64"
     mkdir -p "$dir"
-    (cd "$app_ws" && cargo build --release --locked -p "$app_pkg" -j "$jobs")
+    (cd "$app_ws" && cargo build --release --locked -p "$app_pkg" "${app_features[@]}" -j "$jobs")
     split_debug "$target_dir/release/$app_bin" "$dir"
     if [ "$package_node" = 1 ]; then
         web_bundle
@@ -321,6 +334,20 @@ compile_step() {
     # The release key's public half, compiled in (it is public; ADR 0099
     # says why it is committed beside this script).
     local key_file="${VESSEL_UPDATE_KEY_FILE:-$here/update-key.pub}" key=""
+    app_title="Vessel"
+    app_internal="vessel-app"
+    app_exe="Vessel.exe"
+    app_features=()
+    if [ "$paseo_desktop" = 1 ]; then
+        # The separately installed Vessel 1 client must start its Paseo
+        # shell without launcher flags and have a distinct Windows identity.
+        app_features=(--features paseo-desktop)
+        app_title="Vessel GPUI"
+        app_internal="vessel-gpui"
+        app_exe="vessel-gpui.exe"
+        package_node=0
+        key_file=none
+    fi
     if [ "$key_file" != none ]; then
         key="$(tail -n 1 "$key_file" | tr -d '[:space:]')"
         [ -n "$key" ] || { echo "$key_file holds no key" >&2; exit 2; }
@@ -349,16 +376,22 @@ compile_step() {
     # What the README says about updates must be true of this build: the
     # key compiled in, and the app linking the updater that reads it.
     local links_updater=0
-    (cd "$app_ws" && cargo metadata --format-version 1 --locked 2>/dev/null) |
-        grep -q '"name":"vessel-app-updater"' && links_updater=1
+    if [ "$paseo_desktop" = 0 ]; then
+        (cd "$app_ws" && cargo metadata --format-version 1 --locked 2>/dev/null) |
+            grep -q '"name":"vessel-app-updater"' && links_updater=1
+    fi
 
     # Every icon, from the owner's mark (docs/design/brand/, whose README
     # says how it is used); nothing generated is committed. resvg
     # rasterises (tools/make-icons.py says why not ImageMagick's). The
     # Windows link takes the .ico, the package step the rest.
     icons="$out/icons"
+    local icon_options=()
+    if [[ "$paseo_desktop" == 1 && " ${targets[*]} " != *" windows-x64 "* ]]; then
+        icon_options+=(--tiles-only)
+    fi
     PATH="${VESSEL_TOOLS_DIR:+$VESSEL_TOOLS_DIR/bin:}$PATH" \
-        python3 -I "$here/tools/make-icons.py" "$repo/docs/design/brand/vessel-mark.svg" "$icons"
+        python3 -I "$here/tools/make-icons.py" "$repo/docs/design/brand/vessel-mark.svg" "$icons" "${icon_options[@]}"
     licenses "$out/licenses"
 
     local target
@@ -379,12 +412,14 @@ compile_step() {
 
     # The feed tool, from this commit, for the package step to sign and
     # publish with: that machine runs no compiler.
-    (cd "$here" && cargo build --release --locked -p vessel-app-feed -j "$jobs")
-    local feed_target
-    feed_target="$(cd "$here" && cargo metadata --format-version 1 --no-deps |
-        python3 -I -c 'import json, sys; print(json.load(sys.stdin)["target_directory"])')"
-    mkdir -p "$out/tools"
-    install -m 0755 "$feed_target/release/vessel-app-feed" "$out/tools/vessel-app-feed"
+    if [ "$paseo_desktop" = 0 ]; then
+        (cd "$here" && cargo build --release --locked -p vessel-app-feed -j "$jobs")
+        local feed_target
+        feed_target="$(cd "$here" && cargo metadata --format-version 1 --no-deps |
+            python3 -I -c 'import json, sys; print(json.load(sys.stdin)["target_directory"])')"
+        mkdir -p "$out/tools"
+        install -m 0755 "$feed_target/release/vessel-app-feed" "$out/tools/vessel-app-feed"
+    fi
 
     {
         echo "format=1"
@@ -396,6 +431,7 @@ compile_step() {
         echo "update_key=$key"
         echo "links_updater=$links_updater"
         echo "app_bin=$app_bin"
+        if [ "$paseo_desktop" = 1 ]; then echo "app_variant=paseo-desktop"; fi
         echo "feed_slot=512"
         echo "rustc=$(cd "$app_ws" && rustc -V)"
         echo "compiled_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -418,6 +454,8 @@ compiled() {
 check_compiled() {
     [ -f "$from/compile.txt" ] && [ -f "$from/SHA256SUMS" ] || { echo "$from is not a compile step's output" >&2; exit 2; }
     (cd "$from" && sha256sum --quiet --strict -c SHA256SUMS) || { echo "$from does not match its SHA256SUMS" >&2; exit 1; }
+    [ -z "$(compiled app_variant)" ] ||
+        { echo "$from is a separate desktop compile; package it with its own recipe" >&2; exit 1; }
     [ "$(compiled format)" = 1 ] || { echo "$from: compile.txt is not format 1" >&2; exit 1; }
     [ "$(compiled label)" = "$label" ] || { echo "$from was compiled as $(compiled label), not $label" >&2; exit 1; }
     local target

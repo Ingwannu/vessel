@@ -132,6 +132,7 @@ mod support {
                         self.reports.push(report);
                     }
                     AgentOutput::Introduced(_) => {}
+                    AgentOutput::InputEcho { .. } => panic!("this fixture used unkeyed input"),
                     AgentOutput::Event(event) => {
                         self.events.push(event.clone());
                         return Some(event);
@@ -174,6 +175,7 @@ mod support {
                         self.reports.push(report);
                     }
                     AgentOutput::Introduced(_) => {}
+                    AgentOutput::InputEcho { .. } => panic!("this fixture used unkeyed input"),
                     AgentOutput::Event(event) => self.events.push(event),
                     AgentOutput::Disconnected(disconnect) => {
                         self.disconnect = Some(disconnect.clone());

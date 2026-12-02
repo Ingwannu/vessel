@@ -2,7 +2,7 @@
 //! I/O; a copy says so in Paseo's copied toast (TRACKER 804).
 use vessel_app_view::toasts::ToastTone;
 
-use crate::shell::language_tests;
+use crate::shell::{Shell, language_tests};
 
 const REPORT: &str = "Vessel app diagnostics\n  App version: fixture\n  Saved machines: 0";
 
@@ -72,5 +72,36 @@ fn each_dialog_gives_focus_back_to_its_opener_on_close(cx: &mut gpui::TestAppCon
             opener.is_focused(window),
             "the agent's Diagnostic gives it back"
         );
+    });
+}
+
+#[gpui::test]
+fn diagnostic_report_uses_localized_storage_reason_and_keeps_literal_paths(
+    cx: &mut gpui::TestAppContext,
+) {
+    use vessel_app_view::localization::{Locale, Translator};
+    use vessel_app_view::prefs::{Kept, LaunchOnly};
+
+    language_tests::init(cx);
+    let (shell, cx) = cx.add_window_view(Shell::without_io);
+    shell.update_in(cx, |shell, window, cx| {
+        let arabic = Translator::get(Locale::from_tag("ar").unwrap()).unwrap();
+        shell.prefs.kept = Kept::ThisLaunch {
+            why: LaunchOnly::NoPath {
+                message: "fixture only".to_owned(),
+            },
+        };
+        shell.refresh_general_words();
+        shell.apply_language(arabic, window, cx);
+        let facts = super::app_facts(shell, window);
+        assert_eq!(facts.preferences, arabic.general().kept_no_path());
+        assert!(!facts.preferences.contains("fixture only"));
+
+        let path = "/fixture/app-prefs.json";
+        shell.prefs.kept = Kept::File {
+            path: path.to_owned(),
+        };
+        shell.refresh_general_words();
+        assert_eq!(super::app_facts(shell, window).preferences, path);
     });
 }

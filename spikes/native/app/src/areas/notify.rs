@@ -46,9 +46,10 @@ use gpui::{
 use vessel_app_kit::ui::{Context, Window};
 use vessel_app_view::board::Fleet;
 use vessel_app_view::notices::{Announce, NoticeKind, Seen, Unseen, announce, notices, title_with};
+use vessel_app_view::sessions::SessionAddress;
 use vessel_proto::notifications::TerminalAttentionRevision;
 use vessel_proto::terminals::TerminalPlace;
-use vessel_proto::{SessionId, TerminalId};
+use vessel_proto::{NodeId, SessionId, TerminalId};
 
 use crate::routes::Route;
 use crate::shell::Shell;
@@ -75,6 +76,7 @@ pub(crate) struct NotifyArea {
     pub(crate) turns: u64,
     /// The last test's result, shown under Settings' section.
     pub(crate) tested: Option<Tested>,
+    audio: audio::Audio,
     /// The last terminal attention a view cleared, so a render does not
     /// clear it again (`notify/terminals.rs`).
     cleared: Option<(TerminalId, TerminalAttentionRevision)>,
@@ -82,6 +84,7 @@ pub(crate) struct NotifyArea {
     /// the holder it named, opened on the next frame (`notify/terminals.rs`).
     locating: Option<(String, TerminalId)>,
     located: Option<vessel_app_link::terminal_holder::Located>,
+    queued_session: Option<SessionAddress>,
     /// Whether this system can show a notification, read once: whether the
     /// window notifies is asked at every render (`window_notifies`).
     system: Readiness,
@@ -122,7 +125,10 @@ struct Shown {
 /// it lives (claims row 3, `notify/terminals.rs`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum About {
-    Session(SessionId),
+    Session {
+        session: SessionId,
+        node: Option<NodeId>,
+    },
     Terminal {
         terminal: TerminalId,
         place: TerminalPlace,
@@ -147,9 +153,11 @@ impl NotifyArea {
             next: 0,
             turns: 0,
             tested: None,
+            audio: audio::Audio::default(),
             cleared: None,
             locating: None,
             located: None,
+            queued_session: None,
             system: Readiness::of_this_system(),
             _activation: activation,
         }
@@ -232,6 +240,7 @@ impl Shell {
     /// Show `told`'s system notifications and play one sound for them: the
     /// needs-you tone when any needs the person, else the finished one.
     pub(crate) fn tell(&mut self, told: &[Announce], cx: &mut Context<'_, Self>) {
+        let alerts = self.prefs.settings.notifications.alerts;
         let area = &mut self.areas.notify;
         let words = self.words.notifications();
         for one in told.iter().filter(|one| one.system) {
@@ -241,24 +250,23 @@ impl Shell {
             } else {
                 notice.title.clone()
             };
+            let about = About::Session {
+                session: notice.session,
+                node: notice.node,
+            };
             cx.show_system_notification(SystemNotification {
-                tag: area.tag(&notice.machine, About::Session(notice.session), notice.kind),
-                title: self.t.lang.notices().title(notice.kind).into(),
+                tag: area.tag(&notice.machine, about, notice.kind),
+                title: notice.kind.session_title(self.words).into(),
                 body: body.into(),
                 actions: Vec::new(),
             });
         }
-        let sound = told
-            .iter()
-            .filter(|one| one.sound)
-            .map(|one| one.notice.kind)
-            .min_by_key(|kind| match kind {
-                NoticeKind::NeedsYou => 0,
-                NoticeKind::Finished => 1,
-            });
-        if let Some(kind) = sound {
-            vessel_app_link::sound::play(kind);
-        }
+        area.audio.dispatch(
+            alerts,
+            told.iter()
+                .filter(|one| one.sound)
+                .map(|one| one.notice.kind),
+        );
     }
 
     /// Whether this window tells notices as the system's notifications:
@@ -295,8 +303,11 @@ impl Shell {
             (false, _) if system.built => Tested::Sounded,
             (false, _) => Tested::Failed(Unavailable::Build),
         };
-        if alerts.sound() && !matches!(tested, Tested::Failed(_)) {
-            vessel_app_link::sound::play(NoticeKind::NeedsYou);
+        if !matches!(tested, Tested::Failed(_)) {
+            self.areas
+                .notify
+                .audio
+                .dispatch(alerts, std::iter::once(NoticeKind::NeedsYou));
         }
         if alerts.system() || alerts.sound() {
             self.areas.notify.tested = Some(tested);
@@ -310,23 +321,54 @@ impl Shell {
         let Some((machine, about)) = self.areas.notify.target(tag) else {
             return;
         };
-        let session = match about {
-            About::Session(session) => session,
+        self.cancel_session_navigation();
+        match about {
+            About::Session {
+                session,
+                node: Some(node),
+            } => {
+                self.areas.notify.queued_session = Some(SessionAddress { node, session });
+                self.settle_session_notice(cx);
+            }
+            About::Session {
+                session,
+                node: None,
+            } => {
+                // Legacy snapshots can open a currently listed session, but have
+                // no stable identity with which to queue a future navigation.
+                let open = self
+                    .fleet
+                    .online()
+                    .filter(|known| known.name == machine && known.node.is_none())
+                    .flat_map(|known| &known.sessions)
+                    .find(|card| card.session == session)
+                    .map(crate::areas::session::Open::of);
+                if let Some(open) = open {
+                    self.open_session(open, window, cx);
+                }
+            }
             About::Terminal { terminal, place } => {
                 self.terminal_notice_clicked(&machine, terminal, &place, window, cx);
-                return;
             }
+        }
+    }
+    /// Manual navigation cancels any notice waiting for a disconnected node.
+    pub(crate) fn cancel_queued_session_notice(&mut self) {
+        self.areas.notify.queued_session = None;
+    }
+
+    /// The next connected snapshot can resolve the newest notification click.
+    pub(crate) fn settle_session_notice(&mut self, cx: &mut Context<'_, Self>) {
+        let Some(address) = self.areas.notify.queued_session else {
+            return;
         };
-        let open = self
+        if self
             .fleet
-            .machines
-            .iter()
-            .filter(|known| known.name == machine)
-            .flat_map(|known| &known.sessions)
-            .find(|card| card.session == session)
-            .map(crate::areas::session::Open::of);
-        if let Some(open) = open {
-            self.open_session(open, window, cx);
+            .online()
+            .any(|host| host.node == Some(address.node))
+        {
+            self.areas.notify.queued_session = None;
+            self.open_session_address(address, cx);
         }
     }
 }
@@ -416,6 +458,7 @@ fn clicked(
     }
 }
 
+mod audio;
 mod claims;
 mod terminals;
 

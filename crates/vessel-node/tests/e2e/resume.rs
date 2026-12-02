@@ -5,6 +5,9 @@
 //! leaves the session as it was. Sessions end by a restart of the node,
 //! after which the store serves them.
 
+mod directory;
+mod provider_history;
+
 use vessel_harness::Lookup;
 use vessel_proto::mcp::Injection;
 use vessel_proto::settings::SetNodeSettings;

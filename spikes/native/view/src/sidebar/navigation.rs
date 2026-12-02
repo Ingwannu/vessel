@@ -117,7 +117,7 @@ impl Navigation {
             .items()
             .iter()
             .find(|item| item.key.builtin() == Some(builtin))
-            .map_or_else(|| builtin.default_visibility(), |item| item.visible)
+            .map_or(Visibility::Shown, |item| item.visible)
     }
 
     /// Replace only one band through the existing preference writer.
@@ -167,7 +167,7 @@ impl Entries {
             if !items.iter().any(|item| item.key == key) {
                 items.push(Item {
                     key,
-                    visible: builtin.default_visibility(),
+                    visible: Visibility::Shown,
                 });
             }
         }

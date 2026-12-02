@@ -3,6 +3,7 @@ use super::tests::{context, key, loaded, now, rebound, snapshot};
 use super::*;
 use crate::connection::{ConnectionEpochs, MachineKey as AdmittedKey};
 use crate::schedules::{Action, tests::info};
+use vessel_proto::automation::{EndReason, ScheduleTarget};
 
 #[test]
 fn absent_or_legacy_admission_never_dispatches_a_read() {
@@ -73,6 +74,93 @@ fn same_node_new_epoch_keeps_cached_facts_but_blocks_actions_until_admitted() {
     assert_eq!(
         page.row(&row).unwrap().mutation.failure(),
         Some(&Failure::Unconfirmed)
+    );
+}
+
+#[test]
+fn a_heartbeat_uses_only_its_live_admitted_directory_and_expiry_wins() {
+    use crate::schedules::{Bucket, Status};
+    use vessel_proto::{HarnessKind, SessionInfo, SessionMode, SessionSpec};
+
+    let key = key("laptop");
+    let original = context(&key);
+    let mut page = Page::default();
+    page.machines(&[key.clone(), MachineKey::of("alternate").unwrap()]);
+    assert!(page.admitted(original.clone()));
+    let target = SessionId::random();
+    let mut heartbeat = info();
+    let expiry = now()
+        .checked_add_signed(chrono::TimeDelta::minutes(1))
+        .unwrap();
+    heartbeat.definition.ends_at = Some(expiry);
+    heartbeat.definition.target = ScheduleTarget::Session { session: target };
+    let row = RowKey {
+        machine: key.clone(),
+        schedule: heartbeat.id,
+    };
+    let read = page.due().remove(0);
+    page.listed(&read, Ok(snapshot(vec![heartbeat])));
+    page.set_clock(now());
+    assert_eq!(page.row(&row).unwrap().status(), Status::Active);
+
+    let mut owner = crate::Machine::unreachable("laptop".into(), "directory pending");
+    owner.node = Some(original.node());
+    owner.connection_epoch = Some(original.epoch());
+    let mut alternate = owner.clone();
+    alternate.name = "alternate".into();
+    alternate.reach = crate::Reach::Online;
+    let session = SessionInfo::new(
+        target,
+        SessionSpec::new(
+            HarnessKind::ClaudeCode,
+            SessionMode::Structured {
+                model: None,
+                resume: None,
+                options: Vec::new(),
+            },
+        ),
+        now(),
+    );
+    let card = crate::Card::from_session("alternate", &session);
+    alternate.sessions.push(card);
+    let mut fleet = crate::Fleet {
+        machines: vec![owner, alternate],
+        read_at: Some(now()),
+    };
+    assert!(page.admissions(&fleet));
+    assert_eq!(page.row(&row).unwrap().status(), Status::Active);
+
+    fleet.machines.first_mut().unwrap().reach = crate::Reach::Online;
+    assert!(page.admissions(&fleet));
+    assert!(page.visible_rows().is_empty());
+    page.bucket = Bucket::Ended;
+    assert_eq!(
+        page.visible_rows().first().unwrap().status(),
+        Status::Ended(EndReason::TargetGone)
+    );
+    let actions: Vec<_> = page
+        .row(&row)
+        .unwrap()
+        .menu_entries()
+        .into_iter()
+        .map(|entry| entry.action)
+        .collect();
+    assert_eq!(actions, [Action::Delete]);
+
+    fleet
+        .machines
+        .first_mut()
+        .unwrap()
+        .sessions
+        .push(crate::Card::from_session("laptop", &session));
+    assert!(page.admissions(&fleet));
+    assert_eq!(page.row(&row).unwrap().status(), Status::Active);
+    fleet.machines.first_mut().unwrap().sessions.clear();
+    assert!(page.admissions(&fleet));
+    page.set_clock(expiry);
+    assert_eq!(
+        page.visible_rows().first().unwrap().status(),
+        Status::Ended(EndReason::Expired)
     );
 }
 #[test]

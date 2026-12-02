@@ -36,6 +36,7 @@ async fn script(owner: &NodeClient, root: &Path) -> TerminalId {
         .call(AddProject {
             path: root.to_path_buf(),
             name: Some("app".parse().unwrap()),
+            exact_node: None,
         })
         .await
         .unwrap();

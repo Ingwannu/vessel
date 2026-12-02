@@ -355,7 +355,7 @@ impl SessionError {
                 | InputError::Refused { .. }
                 | InputError::SteerRefused { .. },
             )
-            | Self::Queue(QueueError::Full | QueueError::Stale { .. })
+            | Self::Queue(QueueError::Full | QueueError::Stale { .. } | QueueError::RevisionExhausted)
             // The file is not the one kept: the node's state changed.
             | Self::Attachment(AttachmentError::Changed(_)) => ErrorCode::Conflict,
             Self::ShuttingDown | Self::VersionCleanup(_) | Self::Preparation(_) | Self::Delivery(DeliveryError::TurnDidNotEnd) => {

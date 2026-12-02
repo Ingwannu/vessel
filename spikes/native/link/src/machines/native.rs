@@ -1,7 +1,7 @@
 //! Commands remain ordered with the link actor. The configured book path is
 //! fixed at startup, so every operation reads the same file and tests need no
 //! process-wide environment changes. File I/O always uses the blocking pool.
-use super::{Answer, Ask, Machine, edits};
+use super::{Answer, Ask, Machine, RetrySelected, edits};
 use crate::{Event, State};
 use std::collections::HashMap;
 use vessel_app_view::machine_book::{Edit, Failure};
@@ -15,6 +15,7 @@ impl State {
                 self.refresh().await;
                 self.machine_snapshot().await;
             }
+            Ask::RetrySelected(request) => self.retry_selected(request).await,
             Ask::Edit(edit) => {
                 let result = self.machine_edit(edit.clone()).await;
                 let succeeded = result.is_ok();
@@ -31,6 +32,12 @@ impl State {
                 self.machine_snapshot().await;
             }
         }
+    }
+
+    async fn retry_selected(&mut self, request: RetrySelected) {
+        let result = self.refresh_selected(&request.machine).await.map(Box::new);
+        self.emit(Event::Machines(Answer::Retried { request, result }))
+            .await;
     }
 
     async fn machine_snapshot(&self) {

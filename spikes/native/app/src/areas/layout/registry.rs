@@ -18,7 +18,8 @@ pub(crate) enum PanelFocus {
 }
 /// The single immutable adapter context passed to feature-owned renderers.
 pub(crate) struct PanelContext<'a> {
-    /// Logical ownership, independent from the selected session or cwd.
+    /// The owning pane layout. A draft hosted by a legacy session layout
+    /// carries its canonical workspace key in the target.
     pub(crate) workspace: &'a LayoutKey,
     /// Current host pane; moving does not change resource identity.
     pub(crate) pane: PaneId,
@@ -62,8 +63,13 @@ pub(super) fn render(
                 .map_or_else(div, |render| render(shell, tokens, window, cx))
                 .into_any_element()
         }
-        Target::Draft(_) => crate::areas::draft::workspace_panel(shell, panel, tokens, window, cx),
+        Target::Draft(_) | Target::WorkspaceDraft(_) => {
+            crate::areas::draft::workspace_panel(shell, panel, tokens, window, cx)
+        }
         Target::Terminal(_) => crate::areas::terminal_tabs::panel(shell, panel, tokens, window, cx),
+        Target::Scripts => {
+            crate::areas::workspace::scripts::panel(shell, panel, tokens, window, cx)
+        }
         Target::NewTab => super::new_tab::panel(
             shell,
             &super::new_tab::Owner::Tab(panel.workspace.clone(), panel.tab),
@@ -76,7 +82,6 @@ pub(super) fn render(
         | Target::Browser(_)
         | Target::Changes
         | Target::Files
-        | Target::Scripts
         | Target::PullRequest
         | Target::File { .. }
         | Target::WorkingDiff

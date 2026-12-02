@@ -6,6 +6,7 @@ mod draw;
 mod editor;
 pub(crate) use editor::refuse as refuse_form;
 mod filters;
+mod history;
 mod overlays;
 mod row;
 mod state;
@@ -18,6 +19,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     rc::Rc,
 };
+use tokio::sync::oneshot;
 use vessel_app_kit::{
     ComboboxState,
     dialog::DialogState,
@@ -29,6 +31,7 @@ use vessel_app_view::schedules::{
     page::{Intent, RowKey},
     time::RefreshTier,
 };
+use vessel_app_view::sessions::NavigationTicket;
 
 pub(crate) struct Area {
     data: data::Data,
@@ -44,6 +47,10 @@ struct Ui {
     selected: Option<Rc<Intent>>,
     deleting: Option<Rc<DeletePrompt>>,
     dialog: DialogState,
+    history: Option<vessel_app_view::schedules::history::reader::Visit>,
+    history_dialog: DialogState,
+    history_open: Option<(NavigationTicket, oneshot::Sender<()>)>,
+    history_open_failure: Option<vessel_app_link::sessions::Failure>,
     anchors: BTreeMap<RowKey, RowControl>,
     pending_focus: BTreeSet<Popup>,
 }
@@ -78,6 +85,10 @@ impl Area {
                 selected: None,
                 deleting: None,
                 dialog: DialogState::new(cx),
+                history: None,
+                history_dialog: DialogState::new(cx),
+                history_open: None,
+                history_open_failure: None,
                 anchors: BTreeMap::new(),
                 pending_focus: BTreeSet::new(),
             },

@@ -16,8 +16,10 @@
 //! - Why: ordinary pages retain `PageLayout` while details follow `BackHeader`.
 //! - Cost: each caller owns its return callback and stale-machine guard.
 
+use gpui::AnimationExt as _;
 use std::rc::Rc;
 use vessel_app_kit::assets::Glyph;
+use vessel_app_kit::theme::spacing;
 use vessel_app_kit::ui::{
     AnyElement, Context, Div, ElementId, FluentBuilder as _, InteractiveElement as _,
     IntoElement as _, ParentElement as _, SharedString, StatefulInteractiveElement as _,
@@ -25,6 +27,9 @@ use vessel_app_kit::ui::{
 };
 use vessel_app_kit::{Tokens, Type, TypeExt as _, glyph};
 
+use vessel_app_view::settings::Section;
+
+use super::{agents, sections};
 use crate::shell::Shell;
 
 /// Paseo's page column.
@@ -42,6 +47,52 @@ impl std::fmt::Debug for DetailHeader {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("DetailHeader").finish_non_exhaustive()
     }
+}
+
+/// The section shown, as a page: its title, a refused change above its
+/// body, the body fading in when it has just arrived.
+pub(super) fn section(
+    shell: &Shell,
+    tokens: &Tokens,
+    phone: bool,
+    window: &mut Window,
+    cx: &mut Context<'_, Shell>,
+) -> AnyElement {
+    let state = &shell.areas.settings;
+    let section = super::active_section(shell);
+    let title = section.title(shell.words);
+    let body = sections::draw(section, shell, tokens, phone, window, cx)
+        .unwrap_or_else(|| div().into_any_element());
+    let body = div()
+        .flex()
+        .flex_col()
+        .children(state.refused.as_ref().map(|refused| {
+            div()
+                .mb(px(spacing::S4))
+                .px(px(spacing::S1))
+                .type_(Type::Body)
+                .text_color(tokens.neutral.destructive)
+                .child(refused.words.clone())
+        }))
+        .child(body);
+    let body = if state.turn == 0 {
+        body.into_any_element()
+    } else {
+        body.with_animation(
+            ElementId::NamedInteger("settings-page".into(), state.turn),
+            vessel_app_kit::motion::transition(vessel_app_kit::motion::STANDARD),
+            gpui::Styled::opacity,
+        )
+        .into_any_element()
+    };
+    // Providers (the agents' page) keeps a scroll position per machine and
+    // per agent, and an agent's detail has its own header.
+    let (scroll_id, detail) = if section == Section::Providers {
+        (agents::scroll_id(shell), agents::header(shell))
+    } else {
+        ("settings-page".into(), None)
+    };
+    layout(title, body, phone, scroll_id, detail, tokens, cx).into_any_element()
 }
 
 /// A section's page: `title` over `body`; `compact` on a phone (the title

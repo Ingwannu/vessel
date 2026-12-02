@@ -13,7 +13,7 @@ use vessel_proto::automation::{RunError, RunErrorCode, RunOutcome, ScheduleRun};
 
 use vessel_store::Store;
 
-use super::{Command, FollowSender, Job, Made, Parts, Runner, SystemClock, start};
+use super::{Command, FollowSender, Job, Made, Parts, RunTurn, Runner, SystemClock, start};
 use crate::guard::Guarded;
 
 /// Reconcile exact receipts before the scheduler reads its book or
@@ -75,9 +75,15 @@ impl Runner for NodeRunner {
         service.0.make_run(&job).await
     }
 
-    async fn follow(&self, job: Job, session: SessionId, follow: FollowSender) {
+    async fn follow(
+        &self,
+        job: Job,
+        session: SessionId,
+        turn: Option<RunTurn>,
+        follow: FollowSender,
+    ) {
         if let Some(service) = self.service.upgrade() {
-            service.0.follow_run(job, session, follow).await;
+            service.0.follow_run(job, session, turn, follow).await;
         }
     }
 

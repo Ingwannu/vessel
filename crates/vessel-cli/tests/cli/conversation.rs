@@ -120,6 +120,135 @@ fn refused(ran: &Ran, why: &str) {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn session_rename_by_prefix_returns_the_nodes_committed_title() {
+    within(async {
+        let fixture = Fixture::start().await;
+        let owner = fixture.owner().await;
+        let id = structured(&fixture).await;
+        let before = owner.session(parse(&id)).await.unwrap();
+
+        let renamed = fixture
+            .vessel(
+                &["session", "rename", short(&id), " New fixture title "],
+                b"",
+            )
+            .await;
+        assert!(renamed.ok, "{}", renamed.stderr);
+        assert_eq!(renamed.stdout, format!("{id}: New fixture title\n"));
+
+        let exact = fixture
+            .vessel(&["session", "rename", &id, "Exact fixture title"], b"")
+            .await;
+        assert!(exact.ok, "{}", exact.stderr);
+        assert_eq!(exact.stdout, format!("{id}: Exact fixture title\n"));
+
+        let invalid = fixture
+            .vessel(&["session", "rename", &id, "two\nlines"], b"")
+            .await;
+        refused(&invalid, "a title is one line");
+        assert!(invalid.stdout.is_empty());
+
+        let after = owner.session(parse(&id)).await.unwrap();
+        assert_eq!(after.id, before.id);
+        assert_eq!(after.spec, before.spec);
+        assert!(after.status.is_live());
+        assert_eq!(
+            after.title.as_ref().map(vessel_proto::SessionTitle::as_str),
+            Some("Exact fixture title")
+        );
+        fixture.stop().await;
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn session_reload_by_prefix_restarts_the_existing_conversation() {
+    within(async {
+        let fixture = Fixture::start().await;
+        let owner = fixture.owner().await;
+        let id = structured(&fixture).await;
+        let sent = fixture.vessel(&["send", &id, "plain"], b"").await;
+        assert!(sent.ok, "{}", sent.stderr);
+        assert_eq!(turns(&owner, &id, EventSeq::ZERO, 1).await, "echo: plain");
+        let before = owner.session(parse(&id)).await.unwrap();
+
+        let output = session(&fixture, "reload", short(&id)).await;
+        assert!(output.ok, "{}", output.stderr);
+        let after = owner.session(parse(&id)).await.unwrap();
+        assert_eq!(
+            output.stdout,
+            format!("reloaded {id} (next log sequence {})\n", after.next_seq)
+        );
+        assert_eq!(after.harness_session, before.harness_session);
+        assert!(after.next_seq > before.next_seq);
+        let log = fixture
+            .vessel(&["log", &id, "--from", &before.next_seq.to_string()], b"")
+            .await;
+        assert!(log.ok, "{}", log.stderr);
+        assert!(log.stderr.contains("[agent reloaded"), "{}", log.stderr);
+
+        let terminal = fixture.run_detached().await;
+        refused(&session(&fixture, "reload", &terminal).await, "Unsupported");
+        fixture.stop().await;
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn session_wait_reports_pending_input_idle_and_timeout_without_mutating_the_turn() {
+    within(async {
+        let fixture = Fixture::start().await;
+        let owner = fixture.owner().await;
+        let id = structured(&fixture).await;
+        let from = mark(&owner, &id).await;
+        assert!(fixture.vessel(&["send", &id, "ask"], b"").await.ok);
+        let (_, question) = until(&owner, &id, from, |event| {
+            if let AgentEvent::QuestionAsked(question) = event {
+                Some(question.id)
+            } else {
+                None
+            }
+        })
+        .await;
+        let input = session(&fixture, "wait", short(&id)).await;
+        assert!(input.ok, "{}", input.stderr);
+        assert_eq!(input.stdout, format!("needs-input {id}\n"));
+        let active = owner.conversation(parse(&id)).await.unwrap();
+        assert_eq!(active.questions[0].id, question);
+        assert!(
+            answer(
+                &fixture,
+                &id,
+                &question.to_string(),
+                &["way=left", "sure=yes"]
+            )
+            .await
+            .ok
+        );
+        let _said = turns(&owner, &id, from, 1).await;
+        let idle = session(&fixture, "wait", &id).await;
+        assert!(idle.ok, "{}", idle.stderr);
+        assert_eq!(idle.stdout, format!("idle {id}\n"));
+
+        let from = mark(&owner, &id).await;
+        assert!(fixture.vessel(&["send", &id, "wait"], b"").await.ok);
+        let timed_out = fixture
+            .vessel(&["session", "wait", &id, "--timeout", "1"], b"")
+            .await;
+        refused(&timed_out, "session did not settle within the 1s limit");
+        assert!(
+            fixture
+                .vessel(&["send", &id, "finish", "--steer"], b"")
+                .await
+                .ok
+        );
+        let _said = turns(&owner, &id, from, 1).await;
+        fixture.stop().await;
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn send_queues_steers_and_attaches_files() {
     within(async {
         let fixture = Fixture::start().await;

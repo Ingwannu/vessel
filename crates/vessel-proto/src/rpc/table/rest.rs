@@ -142,6 +142,12 @@ macro_rules! method_table_rest {
             ListWorkspaces / list_workspaces / "workspace.list" [Read, (pending $crate::registry::PROJECT_WORKSPACE_REGISTRY), unary]: $crate::registry::ListWorkspaces => Vec<$crate::registry::ServedWorkspace>;
             /// Inspect one workspace including its archived lifecycle.
             GetWorkspace / get_workspace / "workspace.get" [Read, (pending $crate::registry::PROJECT_WORKSPACE_REGISTRY), unary]: $crate::registry::GetWorkspace => $crate::registry::ServedWorkspace;
+            /// Find or create the foreground workspace for an existing directory.
+            OpenProjectWorkspace / open_project_workspace / "workspace.open_project" [Operate, (pending $crate::registry::OPEN_PROJECT_WORKSPACE_PROTOCOL), unary]: $crate::registry::OpenProjectWorkspace => $crate::registry::WorkspaceDescriptor;
+            /// Restore the observed archived workspace in its retained managed checkout.
+            RestoreWorkspace / restore_ordinary_workspace / "workspace.restore" [Operate, (pending $crate::registry::WORKSPACE_RESTORE_PROTOCOL), unary]: $crate::registry::RestoreWorkspace => $crate::Ack;
+            /// Start a chat in the exact existing workspace and its current backing.
+            CreateWorkspaceSession / create_workspace_session / "workspace.session.create" [Operate, (pending $crate::registry::WORKSPACE_SESSION_PROTOCOL), unary]: $crate::registry::CreateWorkspaceSession => $crate::SessionInfo;
             /// Rename one active workspace without changing its filesystem placement.
             RenameWorkspace / rename_workspace / "workspace.rename" [Operate, (pending $crate::registry::PROJECT_WORKSPACE_REGISTRY), unary]: $crate::registry::RenameWorkspace => $crate::registry::WorkspaceDescriptor;
             /// Persist one workspace pin without changing client-local ordering.
@@ -266,6 +272,18 @@ macro_rules! method_table_rest {
             WritePluginSettings / write_plugin_settings / "plugin.settings.write" [Admin, (pending $crate::plugins::PLUGIN_SETTINGS_PROTOCOL), unary]: $crate::plugins::WritePluginSettings => $crate::plugins::PluginSettingsWrite;
             /// Replace a settings document with its defaults, as Paseo's `settings.<id>.reset` (ADR 0115, "Settings").
             ResetPluginSettings / reset_plugin_settings / "plugin.settings.reset" [Admin, (pending $crate::plugins::PLUGIN_SETTINGS_PROTOCOL), unary]: $crate::plugins::ResetPluginSettings => $crate::plugins::PluginSettingsWrite;
+            /// Admit the original keyed prompt on the actor after its receipt reservation commits.
+            SubmitPrompt / submit_prompt / "session.submit_prompt" [Operate, (pending $crate::timeline::PROMPT_RECEIPT_PROTOCOL), unary]: $crate::timeline::SubmitPrompt => $crate::timeline::SubmitPromptReply;
+            /// Read one original authenticated receipt without admitting or dispatching work.
+            ObservePromptReceipt / observe_prompt_receipt / "session.observe_prompt_receipt" [Read, (pending $crate::timeline::PROMPT_RECEIPT_PROTOCOL), unary]: $crate::timeline::ObservePromptReceipt => $crate::timeline::ObservePromptReceiptReply;
+            /// The calling agent watches an explicit change request in its checkout.
+            StartChangeWatch / start_change_watch / "pr.watch" [Operate, (pending $crate::forge::CHANGE_REQUEST_WATCH_PROTOCOL), unary]: $crate::forge::StartChangeWatch => $crate::forge::WatchStarted;
+            /// The calling agent retracts its pending change request updates.
+            StopOwnChangeWatch / stop_own_change_watch / "pr.unwatch" [Operate, (pending $crate::forge::CHANGE_REQUEST_WATCH_PROTOCOL), unary]: $crate::forge::StopOwnChangeWatch => $crate::forge::WatchStopped;
+            /// List the chat's current idle monitors.
+            ListBackgroundWork / list_background_work / "session.background_work" [Read, (pending $crate::forge::CHANGE_REQUEST_WATCH_PROTOCOL), unary]: $crate::forge::ListBackgroundWork => $crate::forge::BackgroundWork;
+            /// Stop the exact monitor shown in the chat.
+            StopBackgroundWork / stop_background_work / "session.background_stop" [Operate, (pending $crate::forge::CHANGE_REQUEST_WATCH_PROTOCOL), unary]: $crate::forge::StopBackgroundWork => $crate::forge::WatchStopped;
         }
     };
 }

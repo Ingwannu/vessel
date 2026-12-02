@@ -7,6 +7,7 @@ mod preferences;
 mod tests;
 
 use crate::{routes::Route, shell::Shell};
+use chrono::{DateTime, FixedOffset, Utc};
 pub(super) use draw::{new_button, render};
 use inputs::Inputs;
 use pick::Field;
@@ -30,7 +31,7 @@ use vessel_app_view::{
 };
 use vessel_proto::{
     GetHarnessOptions,
-    automation::{PreviewCount, PreviewSchedule},
+    automation::{Cadence, PreviewCount, PreviewSchedule, TimeZoneName},
 };
 
 const PREVIEW_DELAY: Duration = Duration::from_millis(240);
@@ -287,7 +288,7 @@ impl Shell {
         };
         self.schedule_form_issue(Ask::Preview(PreviewSchedule {
             cadence,
-            after: Some(chrono::Utc::now()),
+            after: Some(Utc::now()),
             count,
         }));
         cx.notify();
@@ -370,7 +371,6 @@ fn preview_label(
     form: &Form,
     catalog: &vessel_app_view::localization::Translator,
 ) -> Option<SharedString> {
-    use vessel_app_view::localization::Date;
     if form.draft.opened().is_some_and(|opened| {
         matches!(
             opened.state,
@@ -382,26 +382,46 @@ fn preview_label(
     let Ok(preview) = form.preview()? else {
         return None;
     };
-    let at = preview.runs.first()?;
-    let device = form
-        .targets()
-        .and_then(|facts| facts.as_ref().ok())
-        .and_then(|facts| facts.device_zone.as_ref());
-    let (local, zone) = device
-        .and_then(|zone| {
-            let offset = *at.with_timezone(&chrono::Local).offset();
-            Some((at.naive_utc().checked_add_offset(offset)?, zone.to_string()))
-        })
-        .unwrap_or_else(|| (at.naive_utc(), "UTC".to_owned()));
-    let rule = vessel_app_view::schedules::locale::cadence(&preview.cadence, catalog).ok()?;
-    let at = Date::DateTime {
-        date: local.date(),
-        time: local.time(),
-        zone,
+    let zone = match &preview.cadence {
+        Cadence::Cron { zone, .. } => Some(zone),
+        Cadence::Every { .. } => form
+            .targets()
+            .and_then(|facts| facts.as_ref().ok())
+            .and_then(|facts| facts.device_zone.as_ref()),
+        Cadence::Unknown => None,
     };
+    let at = preview_date(*preview.runs.first()?, zone);
+    let rule = vessel_app_view::schedules::locale::cadence(&preview.cadence, catalog).ok()?;
     catalog
         .schedules()
         .form_preview_line(&at, &rule)
         .ok()
         .map(Into::into)
+}
+
+fn preview_date(
+    at: DateTime<Utc>,
+    zone: Option<&TimeZoneName>,
+) -> vessel_app_view::localization::Date {
+    use vessel_app_view::localization::Date;
+
+    // Keep the node's instant. Resolve the offset at that instant so the shown
+    // clock and zone agree even across a daylight-saving change.
+    let resolved = zone.and_then(|name| {
+        let zone = jiff::tz::TimeZoneDatabase::bundled()
+            .get(name.as_str())
+            .ok()?;
+        let nanos = i32::try_from(at.timestamp_subsec_nanos()).ok()?;
+        let instant = jiff::Timestamp::new(at.timestamp(), nanos).ok()?;
+        let offset = FixedOffset::east_opt(zone.to_offset(instant).seconds())?;
+        let local = at.naive_utc().checked_add_offset(offset)?;
+        Some((local, name.as_str()))
+    });
+    // A node can know a zone missing from this client's bundled data.
+    let (local, zone) = resolved.unwrap_or_else(|| (at.naive_utc(), "UTC"));
+    Date::DateTime {
+        date: local.date(),
+        time: local.time(),
+        zone: zone.to_owned(),
+    }
 }

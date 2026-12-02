@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use vessel_client::book::BookError;
 use vessel_client::{CallError, ConnectError, InvalidAddress, NodeUrl, StreamError};
 use vessel_node::NodeError;
-use vessel_proto::NodeId;
+use vessel_proto::{NodeId, SessionId};
 use vessel_remote::{
     BuildError, InstallError, PlatformError, ProvisionError, ReleaseError, SshConnectError,
     SshError,
@@ -20,6 +20,10 @@ pub(crate) enum CliError {
         "this command does not support explicit output selection; omit --json/-o/-q/--no-headers"
     )]
     UnsupportedPresentation,
+    #[error(
+        "the selected node did not provide current status for every session; retry or update the node"
+    )]
+    SessionPriorityUnavailable,
     #[error("cannot encode command output")]
     ParityEncode(#[source] serde_json::Error),
     /// Shareable diagnostic output must not print the private source chain.
@@ -38,6 +42,12 @@ pub(crate) enum CliError {
     /// Formatting a usage report failed.
     #[error("could not format the usage report")]
     UsageFormat(#[from] std::fmt::Error),
+    /// The selected host cannot supply account report IDs or their values.
+    #[error("update the selected host to use account usage reports")]
+    UsageReportsUnsupported,
+    /// The node could not resolve an exact report after cached discovery.
+    #[error("unknown account usage report {0}; run `vessel usage ls` to find report IDs")]
+    UsageReportNotFound(vessel_proto::usage_reports::UsageReportId),
     /// Directory authority must come from identity equality, not loopback alone.
     #[error("cannot inspect the local node identity")]
     LocalIdentity(#[source] vessel_node::StoreError),
@@ -197,6 +207,9 @@ pub(crate) enum CliError {
     /// Arguments that do not fit together.
     #[error("{0}")]
     Usage(&'static str),
+    /// A read-only session wait stopped before a usable outcome.
+    #[error(transparent)]
+    SessionWait(#[from] crate::conversation::wait::WaitError),
     /// `vessel plugin init` could not write its files (ADR 0115).
     #[error("{0}")]
     PluginInit(String),
@@ -243,10 +256,20 @@ pub(crate) enum CliError {
     Connect(#[from] ConnectError),
     #[error(transparent)]
     Call(#[from] CallError),
+    /// Creation returned an ID, while delivery may have failed or be uncertain.
+    #[error("session {session} was created but initial prompt delivery was not confirmed")]
+    InitialPrompt {
+        session: SessionId,
+        #[source]
+        source: CallError,
+    },
     #[error(transparent)]
     Stream(#[from] StreamError),
     #[error("no session matches `{0}`")]
     NoSuchSession(String),
+    /// A response did not confirm the renamed session and its resulting title.
+    #[error("the node did not confirm a title for renamed session {0}")]
+    RenameSessionReceipt(SessionId),
     /// A project or worktree selector that names none, or more than one
     /// (protocol 10).
     #[error("{0}")]
@@ -257,6 +280,10 @@ pub(crate) enum CliError {
     Automation(String),
     #[error("`{prefix}` matches {matches} sessions; type more of the id")]
     AmbiguousSession { prefix: String, matches: usize },
+    #[error("the selected node returned a different session while inspecting {0}")]
+    InspectSessionReceipt(SessionId),
+    #[error("session {0} did not confirm the requested mode")]
+    SessionModeReceipt(SessionId),
     /// An id prefix naming none of a session's queued prompts or waiting
     /// requests.
     #[error("no {what} matches `{prefix}`")]

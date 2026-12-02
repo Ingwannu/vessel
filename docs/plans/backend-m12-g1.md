@@ -764,13 +764,15 @@ one, and is read again five seconds later.
   since the node offers them and Paseo has no screen for them.
 - **Stash & Switch** is Paseo's (`hooks/use-branch-switcher.ts`): a switch
   refused because it would overwrite local changes asks "Uncommitted
-  changes", and on yes saves the tracked changes, then switches
+  changes", and on yes saves tracked changes and untracked files, then switches
   (`view::workspace::git::switch_stash`). Paseo recognises the case from
   git's message text; the node types it (`GitRefusal::WouldOverwrite`).
   Paseo's later offer to restore an entry saved for the branch switched
   back to is not built: the node's saved entries carry no branch of their
   own (Paseo tags its own entries), so which entry belongs to a branch
-  could only be guessed from its message.
+  could only be guessed from its message. Users can select the entry in
+  **Stashes** and explicitly **Pop** it on the original branch. The node
+  checks both the saved commit and its current stash index.
 
 ### Motion and idle cost (the owner's word 39)
 

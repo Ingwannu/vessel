@@ -98,3 +98,124 @@ fn a_read_on_a_claiming_machine_is_one_inbox_read_and_no_mark(cx: &mut TestAppCo
         assert_eq!(marks, 1, "the read mark stays");
     }
 }
+
+#[gpui::test]
+fn attention_arriving_while_viewed_survives_focus_entry_until_the_prompt(cx: &mut TestAppContext) {
+    use crate::areas::session::Open;
+    use crate::routes::Route;
+    use vessel_app_view::layout::{HostAlias, LayoutKey, OpenIntent, Placement, Target};
+
+    language_tests::init(cx);
+    let (link, mut commands) = Link::detached(32).unwrap();
+    let (entity, cx) =
+        cx.add_window_view(move |window, cx| Shell::with_test_link(window, cx, link));
+    cx.run_until_parked();
+    // GPUI's test platform delivers activation from its foreground executor.
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    let session = SessionId::random();
+    entity.update_in(cx, |shell, window, cx| {
+        shell.route = Route::Session;
+        shell.areas.session.open = Some(Open {
+            machine: "lab".to_owned(),
+            session,
+            title: String::new(),
+            agent: String::new(),
+            structured: true,
+            live: true,
+            archived_at: None,
+            binding: None,
+        });
+        let key = LayoutKey::Session {
+            machine: HostAlias::parse("lab").unwrap(),
+            session,
+        };
+        let _ = shell
+            .layout_open_target(
+                &key,
+                Target::Agent(session),
+                OpenIntent::New,
+                Placement::Focused,
+                window,
+                cx,
+            )
+            .unwrap();
+        while commands.try_recv().is_ok() {}
+
+        let area = &mut shell.areas.conversation;
+        area.shown = Some(Shown {
+            machine: "lab".to_owned(),
+            session,
+        });
+        let mut info = unread(session);
+        info.marks.unread = false;
+        area.info = Some(Box::new(info));
+        drop(area.timeline.apply(&[EventRecord {
+            seq: EventSeq::ZERO,
+            at: chrono::DateTime::UNIX_EPOCH,
+            event: SessionEvent::Forked {
+                from: SessionId::random(),
+                after: None,
+            },
+        }]));
+        assert_eq!(area.timeline.next(), EventSeq::new(1));
+        area.observe_read_focus(true);
+        area.info.as_mut().unwrap().marks.unread = true;
+        area.observe_read_focus(true);
+        assert!(area.read.focus.get().deferred);
+        area.observe_read_focus(false);
+        assert!(shell.conversation_is_front(window));
+        shell.conversation_read(window, cx);
+        assert!(commands.try_recv().is_err());
+
+        shell.submit_prompt("Acknowledge and continue".to_owned(), window, cx);
+        let first = commands
+            .try_recv()
+            .expect("expected a read mark before the prompt");
+        assert!(
+            matches!(
+                &first,
+                Command::Act { machine, session: addressed, act: Act::Mark(Mark::Read { through }) }
+                    if machine == "lab" && *addressed == session && *through == EventSeq::new(1)
+            ),
+            "unexpected first command: {}",
+            read_command_summary(&first)
+        );
+        let second = commands
+            .try_recv()
+            .expect("expected the prompt after the read mark");
+        assert!(
+            matches!(
+                &second,
+                Command::Prompt { machine, session: addressed, .. }
+                    if machine == "lab" && *addressed == session
+            ),
+            "unexpected second command: {}",
+            read_command_summary(&second)
+        );
+    });
+}
+
+fn read_command_summary(command: &Command) -> String {
+    // Deliberately leave the prompt payload out of diagnostics.
+    if let Command::Act {
+        machine,
+        session,
+        act: Act::Mark(Mark::Read { through }),
+    } = command
+    {
+        format!("session.mark {machine}/{session} through {through}")
+    } else if let Command::ReadInbox(read) = command {
+        format!(
+            "inbox.read {}/{} through {}",
+            read.machine, read.session, read.through
+        )
+    } else if let Command::Prompt {
+        machine, session, ..
+    } = command
+    {
+        format!("prompt {machine}/{session}")
+    } else {
+        format!("command variant {:?}", std::mem::discriminant(command))
+    }
+}

@@ -111,6 +111,7 @@ pub(super) struct HeaderMenu {
     /// The workspace whose layout the menu was opened on.
     pub(super) workspace: LayoutKey,
     context: LayoutActionContext,
+    agent: Option<super::draft_tab::AgentEntry>,
 }
 
 /// What a header control or menu row does to its pane.
@@ -166,6 +167,7 @@ pub(super) fn controls(
             pane: pane_id,
             workspace: workspace.clone(),
             context: context.clone(),
+            agent: None,
         };
         let button = button(shell, control, (pane_id, maximized, sizing), tokens)
             .on_click(cx.listener({
@@ -188,6 +190,7 @@ pub(super) fn controls(
                         op: PaneOp::ToggleMaximize,
                         pane: pane_id,
                         context: opened.context.clone(),
+                        agent: None,
                     }
                     .run(shell, window, cx),
                 }
@@ -260,7 +263,7 @@ fn button(
 /// measured yet).
 fn open_menu(
     shell: &mut Shell,
-    menu: HeaderMenu,
+    mut menu: HeaderMenu,
     bounds: Option<vessel_app_kit::ui::Bounds<vessel_app_kit::ui::Pixels>>,
     at: vessel_app_kit::ui::Point<vessel_app_kit::ui::Pixels>,
     window: &mut Window,
@@ -268,6 +271,9 @@ fn open_menu(
 ) {
     if !shell.layout_action_context_is_current(&menu.context) {
         return;
+    }
+    if menu.kind == MenuKind::NewTab {
+        menu.agent = Some(super::draft_tab::AgentEntry::capture(shell));
     }
     let state = &mut shell.areas.layout.header_menu;
     match (menu.kind, bounds) {
@@ -311,6 +317,7 @@ pub(super) fn menu_overlay(
                 op: op.clone(),
                 pane: open.pane,
                 context: open.context.clone(),
+                agent: open.agent.clone(),
             }
             .run(shell, window, cx);
         }),
@@ -373,10 +380,15 @@ struct PaneAction {
     op: PaneOp,
     pane: PaneId,
     context: LayoutActionContext,
+    agent: Option<super::draft_tab::AgentEntry>,
 }
 impl PaneAction {
     fn run(&self, shell: &mut Shell, window: &mut Window, cx: &mut Context<'_, Shell>) {
         if !shell.layout_action_context_is_current(&self.context) {
+            return;
+        }
+        if let (PaneOp::Launch(Launch::Agent), Some(agent)) = (&self.op, &self.agent) {
+            agent.open(shell, self.context.workspace(), self.pane, window, cx);
             return;
         }
         let pane_id = self.pane;

@@ -2,7 +2,7 @@
 //! registry or allocator. Only the canonical Fleet can supply a new context.
 use super::super::load::MachineKey;
 use super::{Cache, Page};
-use crate::{Fleet, connection::ConnectionContext};
+use crate::{Fleet, Reach, connection::ConnectionContext};
 
 impl Cache {
     fn invalidate(&mut self) {
@@ -30,6 +30,7 @@ impl Cache {
         });
         self.connection = context;
         self.scopes = None;
+        self.directory = None;
         if other_node {
             // A reused alias does not make another node's schedule id ours.
             self.read = super::read::Read::default();
@@ -50,7 +51,20 @@ impl Page {
         let mut changed = false;
         for machine in &fleet.machines {
             if let Some(cache) = self.caches.get_mut(machine.name.as_str()) {
-                changed |= cache.bind(machine.connection_context());
+                let context = machine.connection_context();
+                changed |= cache.bind(context.clone());
+                // Link presents Online only after session.list succeeds.
+                // The same node on a different book key is a different directory.
+                let directory = context
+                    .filter(|candidate| {
+                        matches!(machine.reach, Reach::Online)
+                            && cache.connection.as_ref() == Some(candidate)
+                    })
+                    .map(|_| machine.sessions.iter().map(|card| card.session).collect());
+                if cache.directory != directory {
+                    cache.directory = directory;
+                    changed = true;
+                }
             }
         }
         changed
@@ -79,6 +93,7 @@ impl Page {
     pub fn connected(&mut self, machine: &MachineKey) {
         if let Some(cache) = self.caches.get_mut(machine) {
             cache.connection = None;
+            cache.directory = None;
             // A fresh connection is in progress; do not invent an Offline
             // refusal before its canonical snapshot can actually settle.
             cache.invalidate();

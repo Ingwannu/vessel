@@ -3,6 +3,7 @@
 //! the ports their processes listen on.
 
 use clap::{Args, Subcommand};
+use vessel_client::NamedTerminalKey;
 use vessel_proto::EventSeq;
 
 use crate::selector::SessionSelector;
@@ -62,6 +63,17 @@ pub(crate) enum ShellCommand {
         #[arg(long, default_value = "0", value_parser = crate::args::parse_seq)]
         from: EventSeq,
     },
+    /// Send literal text and named keys to an existing shell without attaching.
+    SendKeys {
+        /// The target terminal, by ID or unique prefix.
+        terminal: String,
+        /// Send this text first, without an implicit Enter.
+        #[arg(long, value_name = "TEXT")]
+        literal: Option<String>,
+        /// Named keystrokes in order, such as enter, tab or `ctrl_c`.
+        #[arg(required_unless_present = "literal", value_name = "KEY")]
+        keys: Vec<NamedTerminalKey>,
+    },
     /// Rename a terminal.
     Rename {
         /// The terminal.
@@ -101,6 +113,9 @@ pub(crate) enum ScriptCommand {
     List {
         #[command(flatten)]
         place: ScriptPlaceArgs,
+        /// Show one lifecycle row per service, identifying its current supervisor.
+        #[arg(long)]
+        services: bool,
     },
     /// Run a script or start a service, and follow its output.
     Run {

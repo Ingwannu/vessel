@@ -3,11 +3,12 @@
 //! the moment it is sent, before the node records it), and the agent's
 //! reply in the owner's mirrored bubble beside the agent's circle.
 
+use vessel_app_kit::chat_markdown::{Options, chat_markdown_with};
 use vessel_app_kit::ui::{
-    AnyElement, Context, Div, ElementId, FluentBuilder as _, IntoElement as _, ParentElement as _,
-    Styled as _, Window, div, px, relative,
+    AnyElement, Context, Div, ElementId, FluentBuilder as _, InteractiveElement as _,
+    IntoElement as _, ParentElement as _, Styled as _, Window, div, px, relative,
 };
-use vessel_app_kit::{FindMarks, Type, TypeExt as _, chat_markdown};
+use vessel_app_kit::{FindMarks, Type, TypeExt as _};
 use vessel_app_view::timeline::{Prompt, first_reply, spans_of};
 
 use super::entries::{Paint, id, marked_text};
@@ -125,6 +126,22 @@ pub(super) fn message(
     // column at most: a wide table or code block takes the column and
     // scrolls sideways inside it. The agent's mark in a circle beside a
     // turn's first reply, its place kept beside the rest so they line up.
+    let markdown = chat_markdown_with(
+        ElementId::NamedInteger("message".into(), id(index)),
+        text,
+        u64::from(rev),
+        Options {
+            marks: marks.as_ref(),
+            actions: Some(super::assistant_links::actions(
+                paint.assistant_links.clone(),
+                cx,
+            )),
+            ..Options::default()
+        },
+        paint.tokens,
+        window,
+        cx,
+    );
     let bubble = div()
         .max_w(relative(BUBBLE_SHARE))
         .min_w(px(0.0))
@@ -136,15 +153,11 @@ pub(super) fn message(
         .border_color(paint.look.border)
         .type_(Type::Body)
         .text_color(paint.tokens.neutral.foreground)
-        .child(chat_markdown(
-            ElementId::NamedInteger("message".into(), id(index)),
-            text,
-            u64::from(rev),
-            marks.as_ref(),
-            paint.tokens,
-            window,
-            cx,
-        ));
+        .child(
+            div()
+                .debug_selector(move || format!("assistant-reply-{index}"))
+                .child(markdown),
+        );
     div()
         .flex()
         .flex_row()

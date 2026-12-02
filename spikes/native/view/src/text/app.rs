@@ -5,7 +5,7 @@
 use vessel_proto::DisplayStatus;
 
 use super::Lang;
-use crate::{Lane, Notice, Phrase, ToolState};
+use crate::{Notice, Phrase, ToolState};
 
 impl Lang {
     /// The words of the lead's areas in this language.
@@ -25,31 +25,9 @@ pub struct Text {
     pub lang: Lang,
     // The sidebar.
     pub app: &'static str,
-    pub new_session: &'static str,
-    pub board: &'static str,
-    pub archive: &'static str,
-    pub add_machine: &'static str,
-    pub no_machines: &'static str,
-    pub online: &'static str,
-    /// A machine's state beside its name in the sidebar, and its row's
-    /// detail in the composer's machine list, when it did not answer (the
-    /// transport's own text is only the sidebar's tooltip).
-    pub unreachable: &'static str,
-    /// The line under an unreachable machine's name in the sidebar: what
-    /// to do.
-    pub unreachable_hint: &'static str,
-    /// The session's bar when its machine's connection is lost (once; the
-    /// transport's words are only that line's tooltip).
-    pub session_lost: &'static str,
     /// What waits on a command the app's link did not take (its queue
     /// full, or stopped) says this, once: nothing reached a machine.
     pub unsent: &'static str,
-    pub reload: &'static str,
-    // The board.
-    pub building: &'static str,
-    pub validating: &'static str,
-    pub in_review: &'static str,
-    pub ready: &'static str,
     // A session.
     /// A terminal session's screen while its earlier output is read.
     pub terminal_loading: &'static str,
@@ -65,9 +43,6 @@ pub struct Text {
     pub resuming: &'static str,
     pub a_tool_call: &'static str,
     // Starting a session.
-    pub welcome: &'static str,
-    pub suggestions: [&'static str; 4],
-    pub home_folder: &'static str,
     pub getting_ready: &'static str,
     pub machine: &'static str,
     pub agent: &'static str,
@@ -94,17 +69,6 @@ pub struct Text {
 }
 
 impl Text {
-    /// A lane's heading.
-    #[must_use]
-    pub const fn lane(&self, lane: Lane) -> &'static str {
-        match lane {
-            Lane::Building => self.building,
-            Lane::Validating => self.validating,
-            Lane::InReview => self.in_review,
-            Lane::Ready => self.ready,
-        }
-    }
-
     /// A session's title as shown: its own, or "Untitled session".
     #[must_use]
     pub fn title<'a>(&self, title: &'a str) -> &'a str {
@@ -270,26 +234,6 @@ impl Text {
         }
     }
 
-    /// A session's composer while empty, naming the key that sends
-    /// (`key`, Settings' send shortcut as a person reads it).
-    #[must_use]
-    pub fn composer_placeholder(&self, key: &str) -> String {
-        match self.lang {
-            Lang::En => format!("Ask the agent… ({key} sends)"),
-            Lang::Ko => format!("에이전트에게 요청하세요… (보내기: {key})"),
-        }
-    }
-
-    /// The new chat's composer while empty and no suggestion is shown,
-    /// naming the key that starts.
-    #[must_use]
-    pub fn prompt_placeholder(&self, key: &str) -> String {
-        match self.lang {
-            Lang::En => format!("What should the agent do? ({key} starts)"),
-            Lang::Ko => format!("에이전트가 할 일을 적으세요 (시작: {key})"),
-        }
-    }
-
     /// The status line while a new session's agent starts.
     #[must_use]
     pub fn starting_on(&self, agent: &str, machine: &str) -> String {
@@ -303,31 +247,9 @@ impl Text {
 const EN: Text = Text {
     lang: Lang::En,
     app: "Vessel",
-    new_session: "New session",
-    board: "Board",
-    archive: "Archive",
-    add_machine: "Add a machine",
-    no_machines: "No machines yet. Add one to begin.",
-    online: "online",
-    unreachable: "unreachable",
-    unreachable_hint: "Check that the machine is on and its node is running.",
-    session_lost: "Not connected to the machine",
     unsent: "Could not send. Try again.",
-    reload: "reload",
-    building: "Building",
-    validating: "Validating",
-    in_review: "In review",
-    ready: "Ready",
     terminal_loading: "Reading the terminal's output…",
     terminal_unread: "The terminal's earlier output could not be read.",
-    welcome: "What do you want to work on?",
-    suggestions: [
-        "Fix a failing test in this project",
-        "Explain how this project is structured",
-        "Plan the next step for this feature",
-        "Find and fix a bug in this project",
-    ],
-    home_folder: "Home folder",
     getting_ready: "gets ready…",
     send: "Send",
     queue: "Queue",
@@ -362,31 +284,9 @@ const EN: Text = Text {
 const KO: Text = Text {
     lang: Lang::Ko,
     app: "Vessel",
-    new_session: "새 세션",
-    board: "보드",
-    archive: "아카이브",
-    add_machine: "머신 추가",
-    no_machines: "아직 머신이 없습니다. 머신을 추가해 시작하세요.",
-    online: "연결됨",
-    unreachable: "연결할 수 없음",
-    unreachable_hint: "머신이 켜져 있고 노드가 실행 중인지 확인하세요.",
-    session_lost: "머신과 연결이 끊겼습니다",
     unsent: "보내지 못했습니다. 다시 시도하세요.",
-    reload: "새로고침",
-    building: "작업 중",
-    validating: "검증 중",
-    in_review: "리뷰 중",
-    ready: "준비됨",
     terminal_loading: "터미널 출력을 읽는 중…",
     terminal_unread: "터미널의 이전 출력을 읽지 못했습니다.",
-    welcome: "어떤 작업을 할까요?",
-    suggestions: [
-        "이 프로젝트에서 실패하는 테스트를 고쳐 줘",
-        "이 프로젝트의 구조를 설명해 줘",
-        "이 기능의 다음 단계를 계획해 줘",
-        "이 프로젝트에서 버그를 찾아 고쳐 줘",
-    ],
-    home_folder: "홈 폴더",
     getting_ready: "준비하는 중…",
     send: "보내기",
     queue: "대기열에 넣기",

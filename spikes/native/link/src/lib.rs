@@ -55,6 +55,9 @@ pub mod attachments;
 // files, a session started again, an input.
 #[cfg(not(target_arch = "wasm32"))]
 mod pairing;
+#[cfg(all(not(target_arch = "wasm32"), feature = "paseo-desktop"))]
+pub mod paseo;
+pub mod preference_store;
 mod prefs;
 #[cfg(not(target_arch = "wasm32"))]
 mod presence;

@@ -1,4 +1,4 @@
-//! Date buckets and session rows keep archived, active and failed sessions visible.
+//! Date buckets and actions for archived, active and failed session rows.
 use crate::shell::Shell;
 use chrono::Local;
 use vessel_app_kit::agent_mark::{Size, Space};
@@ -8,7 +8,7 @@ use vessel_app_kit::ui::{
     StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use vessel_app_kit::{Tokens, Type, TypeExt as _, outline_button};
-use vessel_app_view::sessions::{DateBucket, HostScope};
+use vessel_app_view::sessions::{DateBucket, HostScope, SessionAddress};
 use vessel_app_view::{Card, Reach};
 
 pub(super) fn failures(shell: &Shell, tokens: &Tokens) -> Vec<AnyElement> {
@@ -102,6 +102,7 @@ fn row(shell: &Shell, card: &Card, tokens: &Tokens, cx: &mut Context<'_, Shell>)
                 .min_h(px(vessel_app_kit::breakpoint::TOUCH_TARGET))
                 .child(content(shell, card, tokens)),
         )
+        .children(copy_link(shell, card, &id, tokens, cx))
         .child(
             outline_button(
                 ElementId::Name(format!("{id}-archive").into()),
@@ -123,6 +124,41 @@ fn row(shell: &Shell, card: &Card, tokens: &Tokens, cx: &mut Context<'_, Shell>)
             })),
         )
         .into_any_element()
+}
+
+fn copy_link(
+    shell: &Shell,
+    card: &Card,
+    row_id: &str,
+    tokens: &Tokens,
+    cx: &mut Context<'_, Shell>,
+) -> Option<AnyElement> {
+    let node = shell
+        .fleet
+        .machines
+        .iter()
+        .find(|machine| machine.name == card.machine)?
+        .node?;
+    // Capture the stable identity while the row is drawn. A saved alias may
+    // point at a different authenticated node by the time it is pressed.
+    let address = SessionAddress {
+        node,
+        session: card.session,
+    };
+    Some(
+        outline_button(
+            ElementId::Name(format!("{row_id}-copy-link").into()),
+            shell.words.sessions().copy_link(),
+            true,
+            tokens,
+        )
+        .debug_selector(|| "session-history-copy-link".to_owned())
+        .min_h(px(vessel_app_kit::breakpoint::TOUCH_TARGET))
+        .on_click(cx.listener(move |shell, _, _, cx| {
+            shell.copy_session_history_link(address, cx);
+        }))
+        .into_any_element(),
+    )
 }
 
 fn content(shell: &Shell, card: &Card, tokens: &Tokens) -> vessel_app_kit::ui::Div {
@@ -167,3 +203,6 @@ fn content(shell: &Shell, card: &Card, tokens: &Tokens) -> vessel_app_kit::ui::D
                 )),
         )
 }
+
+#[cfg(test)]
+mod tests;

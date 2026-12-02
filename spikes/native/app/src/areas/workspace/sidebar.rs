@@ -260,6 +260,7 @@ fn add_project(name: &'static str, tokens: &Tokens, cx: &mut Context<'_, Shell>)
     let wash = hover(tokens);
     div()
         .id("sidebar-add-project")
+        .debug_selector(|| "sidebar-add-project".to_owned())
         .size(px(24.0))
         .flex()
         .items_center()
@@ -339,7 +340,7 @@ fn project_row(
     let leading = if removing {
         archiving(&group, row.compact, tokens)
     } else {
-        let words = shell.t.lang.sidebar();
+        let words = shell.words.sidebar();
         let knockout = Knockout {
             group: group.clone(),
             selected: false,

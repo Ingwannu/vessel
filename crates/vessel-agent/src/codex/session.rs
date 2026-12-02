@@ -35,6 +35,7 @@
 //! - Other threads' notifications (Codex's sub-agents run threads of their
 //!   own) are not this session's and are ignored here.
 
+mod prompt;
 mod thread;
 
 use std::collections::{HashMap, HashSet};
@@ -55,7 +56,7 @@ use super::protocol::{
     ClientInfo, CommandApproval, DeltaNotification, ErrorNotification, FileChangeApproval,
     InitializeCapabilities, InitializeParams, ItemNotification, PermissionsApproval,
     PlanNotification, RequestResolved, TokenUsageBreakdown, TurnInterruptParams, TurnNotification,
-    TurnStartParams, TurnStartResponse, TurnSteerParams, UsageNotification, UserInputRequest,
+    TurnStartResponse, TurnSteerParams, UsageNotification, UserInputRequest,
 };
 use super::wire::{self, Ended, Incoming, Outgoing, RpcError};
 use crate::error::{Disconnect, InputError};
@@ -711,7 +712,12 @@ impl Session {
                 reply,
                 ..
             } => answer(reply, Err(InputError::ContextNotTaken)),
-            Command::Prompt { content, reply, .. } => self.prompt(content, reply).await,
+            Command::Prompt {
+                content,
+                message,
+                reply,
+                ..
+            } => self.prompt(content, message, reply).await,
             Command::CancelTurn { reply } => {
                 self.cancel().await;
                 answer(reply, Ok(()));
@@ -766,45 +772,6 @@ impl Session {
                 let _gone = reply.send(result);
             }
         }
-    }
-
-    async fn prompt(&mut self, content: Vec<ContentBlock>, reply: Reply) {
-        if self.turn != TurnState::Idle {
-            answer(reply, Err(InputError::TurnInProgress));
-            return;
-        }
-        let Some(thread) = self.thread.clone() else {
-            answer(reply, Err(InputError::Closed));
-            return;
-        };
-        let input = match mapper::user_input(&content) {
-            Ok(input) => input,
-            Err(error) => {
-                answer(reply, Err(error));
-                return;
-            }
-        };
-        let params = TurnStartParams {
-            thread_id: thread,
-            input,
-            approval_policy: self.mode.approval(),
-            approvals_reviewer: self.mode.reviewer(),
-            sandbox_policy: self.mode.sandbox_policy(),
-        };
-        if !self
-            .request("turn/start", &params, Pending::TurnStart)
-            .await
-        {
-            answer(reply, Err(InputError::Closed));
-            return;
-        }
-        self.turn = TurnState::Starting { cancel: false };
-        self.streamed.clear();
-        self.announced.clear();
-        self.cancelling = false;
-        self.before = self.total;
-        self.emit(AgentEvent::TurnStarted { content }).await;
-        answer(reply, Ok(()));
     }
 
     /// Cancel the turn: what waits on a person is withdrawn first (a

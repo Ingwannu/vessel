@@ -1,0 +1,360 @@
+#!/usr/bin/env python3
+"""Run immutable desktop packages in a disposable real GUI login."""
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import secrets
+import shutil
+import signal
+import socket
+import subprocess
+import struct
+import sys
+import tempfile
+import time
+
+from desktop import Failure, HERE, Mac, Windows, require, run
+
+PIN = "7d74ecb74dc4502b90ad11a9c3a97d4ab9db2302"
+PORT = 7767
+PROJECT_MARKER = "Vessel Fixture Project"
+SHA = re.compile(r"[a-f0-9]{40}")
+
+
+def wait_for(probe, failure, seconds=35):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        result = probe()
+        if result:
+            return result
+        time.sleep(0.4)
+    raise Failure(failure)
+
+
+def select_artifacts(packages, commit, manifest_digest, windows):
+    checksum_file = packages / "SHA256SUMS"
+    require(checksum_file.is_file() and not checksum_file.is_symlink(),
+            "artifact_checksum_manifest_missing")
+    manifest = checksum_file.read_bytes()
+    require(hashlib.sha256(manifest).hexdigest() == manifest_digest,
+            "artifact_checksum_manifest_mismatch")
+    metadata = {}
+    for line in (packages / "build.txt").read_text(encoding="ascii").splitlines():
+        key, value = line.split("=", 1)
+        require(key not in metadata, "artifact_metadata_duplicate")
+        metadata[key] = value
+    require(metadata.get("source_commit") == commit, "artifact_commit_mismatch")
+    label = metadata.get("build_label", "")
+    require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?", label),
+            "artifact_label")
+    names = ({"setup": f"Vessel-GPUI-{label}-windows-x64-setup.exe",
+              "zip": f"Vessel-GPUI-{label}-windows-x64.zip"} if windows else
+             {"zip": f"Vessel-GPUI-{label}-macos-arm64.zip"})
+    sums = {}
+    for line in manifest.decode("ascii").splitlines():
+        digest, name = line.split(maxsplit=1)
+        name = name.removeprefix("*").removeprefix("./")
+        require(name not in sums and re.fullmatch(r"[a-f0-9]{64}", digest),
+                "artifact_checksum_manifest")
+        sums[name] = digest
+    for name in ("build.txt", *names.values()):
+        path = packages / name
+        require(path.is_file() and not path.is_symlink(), "artifact_file_missing")
+        with path.open("rb") as stream:
+            require(hashlib.file_digest(stream, "sha256").hexdigest() == sums.get(name),
+                    "artifact_checksum_mismatch")
+    return {key: packages / name for key, name in names.items()}, {name: sums[name] for name in names.values()}
+
+
+def private_environment(scratch, home):
+    profile = scratch / "daemon profile"
+    profile.mkdir()
+    keep = ("PATH", "SystemRoot", "SYSTEMDRIVE", "COMSPEC", "PATHEXT", "WINDIR")
+    env = {key: os.environ[key] for key in keep if key in os.environ}
+    for key, relative in {
+        "HOME": ".", "USERPROFILE": ".", "APPDATA": "roaming", "LOCALAPPDATA": "local",
+        "XDG_CONFIG_HOME": "config", "XDG_DATA_HOME": "data", "XDG_CACHE_HOME": "cache",
+        "XDG_STATE_HOME": "state", "TMP": "tmp", "TEMP": "tmp", "TMPDIR": "tmp",
+    }.items():
+        folder = profile / relative
+        folder.mkdir(exist_ok=True)
+        env[key] = str(folder)
+    env.update({
+        "CI": "true",
+        "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_TERMINAL_PROMPT": "0", "VESSEL_APP_HOME": str(home),
+        "PASEO_NODE_ENV": "development", "PASEO_SERVER_ID": "srv_vessel_desktop_fixture",
+        "PASEO_LISTEN": f"127.0.0.1:{PORT}", "PASEO_RELAY_ENABLED": "false",
+        "PASEO_SERVICE_PROXY_ENABLED": "false", "PASEO_WEB_UI_ENABLED": "false",
+        "PASEO_DICTATION_ENABLED": "0", "PASEO_VOICE_MODE_ENABLED": "0",
+        "PASEO_LOCAL_SPEECH_AUTO_DOWNLOAD": "0",
+    })
+    return env
+
+
+class Daemon:
+    def __init__(self, checkout, scratch):
+        self.checkout = checkout
+        self.home = Path.home() / ".vessel-app"
+        require(not self.home.exists() and not self.home.is_symlink(), "daemon_home_not_fresh")
+        self.env = private_environment(scratch, self.home)
+        self.cli = checkout / "packages/cli/dist/index.js"
+        self.proc = None
+        self.launch_attempted = False
+        self.log = scratch / "daemon-private.log"
+
+    def start(self):
+        require(run(["git", "-C", self.checkout, "rev-parse", "HEAD"], capture=True)
+                .decode().strip() == PIN, "daemon_checkout_pin")
+        run(["git", "-C", self.checkout, "diff", "--quiet", "HEAD", "--"])
+        require(self.cli.is_file(), "daemon_cli_not_built")
+        # An existing endpoint belongs to someone else; fail before touching the home.
+        with socket.socket() as port:
+            if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+                port.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            port.bind(("127.0.0.1", PORT))
+        self.home.mkdir(mode=0o700)
+        self.launch_attempted = True
+        with self.log.open("xb") as log:
+            self.proc = subprocess.Popen(
+                ["node", self.cli, "daemon", "run", "--home", self.home],
+                cwd=self.checkout, env={**self.env, "PASEO_PASSWORD": secrets.token_urlsafe(32)},
+                stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                start_new_session=sys.platform != "win32",
+                creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+            )
+        wait_for(self.ready, "daemon_listen_readiness", 45)
+
+    def ready(self):
+        require(self.proc.poll() is None, "daemon_exited_before_ready")
+        try:
+            info = json.loads((self.home / "paseo.pid").read_bytes())
+            return (info.get("listen") == "127.0.0.1:7767"
+                    and (self.home / "server-id").is_file()
+                    and (self.home / "local-credential").is_file())
+        except (FileNotFoundError, json.JSONDecodeError):
+            return False
+
+    def seed(self, scratch):
+        repo = scratch / PROJECT_MARKER
+        repo.mkdir()
+        (repo / "fixture.txt").write_text("Private desktop package fixture\n", encoding="utf-8")
+        git = ["git", "-C", repo]
+        run([*git, "init", "-q", "-b", "main"], env=self.env)
+        run([*git, "add", "fixture.txt"], env=self.env)
+        run([*git, "-c", "user.name=Vessel Gate", "-c", "user.email=gate@example.invalid",
+             "commit", "-qm", "Seed package fixture"], env=self.env)
+        manifest = scratch / "fixture.json"
+        run(["node", HERE / "fixture.mjs", self.checkout, self.home, repo, manifest],
+            cwd=self.checkout, env=self.env, timeout=65)
+        return json.loads(manifest.read_bytes())
+
+    def close(self):
+        if not self.launch_attempted:
+            return
+        if self.proc is not None and self.proc.poll() is None:
+            try:
+                run(["node", self.cli, "daemon", "stop", "--home", self.home, "--json"],
+                    cwd=self.checkout, env=self.env, timeout=23)
+                self.proc.wait(timeout=8)
+            except (OSError, subprocess.SubprocessError):
+                if self.proc.poll() is None:
+                    if sys.platform == "win32":
+                        run(["taskkill.exe", "/PID", str(self.proc.pid), "/T", "/F"], timeout=12)
+                    else:
+                        os.killpg(self.proc.pid, signal.SIGKILL)
+                    self.proc.wait(timeout=10)
+        require(not (self.home / "paseo.pid").exists(), "daemon_fixture_lock_remains")
+        if self.home.is_dir() and not self.home.is_symlink():
+            shutil.rmtree(self.home)
+
+
+def normalize(value):
+    return re.sub(r"[^a-z0-9]+", "", value.casefold())
+
+
+class Gate:
+    def __init__(self, desktop, scratch, suite):
+        self.desktop = desktop
+        self.scratch = scratch
+        self.suite = suite
+        self.windows = []
+        self.evidence = {}
+
+    def observe(self, executable, marker, stage, *, click=False):
+        frame = self.scratch / "sample.png"
+        expected = executable.resolve()
+
+        def sample():
+            window = self.desktop.foreground()
+            if window is None or window.executable.resolve() != expected:
+                return None
+            if window not in self.windows:
+                self.windows.append(window)
+            frame.unlink(missing_ok=True)
+            self.desktop.screenshot(window, frame)
+            point = label_position(self.desktop.ocr(frame), marker)
+            after = self.desktop.foreground()
+            if point and after and (window.pid, window.handle) == (after.pid, after.handle):
+                return window, point
+            return None
+
+        window, point = wait_for(sample, stage)
+        if click:
+            with frame.open("rb") as png:
+                header = png.read(24)
+            require(header.startswith(b"\x89PNG\r\n\x1a\n"), "desktop_frame_format")
+            self.desktop.click(window, point, struct.unpack(">II", header[16:24]))
+        self.evidence[stage] = {"pid": window.pid, "window": window.handle, "shown": marker}
+        return window
+
+    def focus_other(self, window):
+        self.desktop.distract(self.scratch)
+        wait_for(lambda: foreground_other(self.desktop, window), "desktop_focus_witness", 12)
+
+    def close(self, window):
+        if self.desktop.alive(window.pid):
+            self.desktop.post_close(window)
+            wait_for(lambda: not self.desktop.alive(window.pid), "app_window_close", 15)
+        self.windows = [seen for seen in self.windows if seen.pid != window.pid]
+
+    def cleanup(self):
+        for window in self.windows.copy():
+            self.close(window)
+        self.desktop.cleanup()
+
+    def scenarios(self, portable, fixture):
+        self.desktop.launch()
+        ordinary = self.observe(self.desktop.exe, PROJECT_MARKER, "ordinary_authenticated_launch", click=True)
+        selected = self.observe(self.desktop.exe, "Vessel Fixture Workshop", "ordinary_project_click")
+        require((selected.pid, selected.handle) == (ordinary.pid, ordinary.handle), "project_click_replaced_window")
+        self.close(selected)
+        if portable is not None:
+            self.desktop.launch(portable)
+            self.close(self.observe(portable, PROJECT_MARKER, "portable_authenticated_launch"))
+        if self.suite == "ordinary":
+            return
+        cold, warm = fixture["routes"]
+        self.desktop.launch(cold["uri"])
+        first = self.observe(self.desktop.exe, cold["marker"], "cold_uri")
+        self.focus_other(first)
+        self.desktop.launch(warm["uri"])
+        after = self.observe(self.desktop.exe, warm["marker"], "warm_uri")
+        require((after.pid, after.handle) == (first.pid, first.handle), "warm_uri_replaced_window")
+        if isinstance(self.desktop, Windows):
+            self.focus_other(after)
+            self.desktop.launch()
+            reopened = self.observe(self.desktop.exe, warm["marker"], "ordinary_reopen")
+            require((reopened.pid, reopened.handle) == (after.pid, after.handle),
+                    "reopen_replaced_window")
+            after = reopened
+        self.close(after)
+
+
+def foreground_other(desktop, window):
+    current = desktop.foreground()
+    return current is not None and current.pid != window.pid
+
+
+def label_position(lines, label):
+    expected = normalize(label)
+    for line in lines:
+        tokens = line["words"]
+        for start in range(len(tokens)):
+            for end in range(start + 1, len(tokens) + 1):
+                words = tokens[start:end]
+                found = normalize(" ".join(word["text"] for word in words))
+                if expected in found:
+                    left = min(word["x"] for word in words)
+                    top = min(word["y"] for word in words)
+                    right = max(word["x"] + word["w"] for word in words)
+                    bottom = max(word["y"] + word["h"] for word in words)
+                    if right > left and bottom > top:
+                        return (left + right) / 2, (top + bottom) / 2
+                if len(found) >= len(expected):
+                    break
+    return None
+
+
+def dispatch(args):
+    require(SHA.fullmatch(args.commit), "invalid_dispatch_commit")
+    windows = sys.platform == "win32"
+    require(windows or sys.platform == "darwin", "unsupported_desktop")
+    for key in ("VESSEL_APP_HOME", "VESSEL_APP_HOST", "VESSEL_GPUI_PORT"):
+        require(key not in os.environ, "desktop_environment_not_clean")
+    desktop = Windows() if windows else Mac()
+    require(desktop.gone(), "gpui_installation_not_fresh")
+    inputs = args.inputs.resolve()
+    output = args.report.resolve()
+    require(not output.exists(), "receipt_path_exists")
+    require(re.fullmatch(r"[a-f0-9]{64}", args.manifest_sha256), "invalid_manifest_hash")
+    artifacts, digests = select_artifacts(inputs / "packages", args.commit, args.manifest_sha256, windows)
+    receipt = {
+        "artifactCommit": args.commit, "daemonCommit": PIN,
+        "manifestSha256": args.manifest_sha256, "sha256": digests,
+        "platform": sys.platform, "osRelease": platform.release(),
+        "architecture": platform.machine(), "suite": args.suite,
+    }
+    with tempfile.TemporaryDirectory(prefix="vessel-native-desktop-") as work:
+        scratch = Path(work)
+        daemon = Daemon(inputs / "vessel-fork", scratch)
+        gate = Gate(desktop, scratch, args.suite)
+        installed = False
+        passed = False
+        try:
+            daemon.start()
+            fixture = daemon.seed(scratch)
+            receipt["unauthenticatedClientRejected"] = True
+            receipt["fixtureServerId"] = fixture["serverId"]
+            installed = True
+            portable = desktop.install(artifacts, scratch)
+            wait_for(desktop.installed, "package_registration")
+            gate.scenarios(portable, fixture)
+            passed = True
+        finally:
+            try:
+                gate.cleanup()
+                if installed and not desktop.gone():
+                    desktop.uninstall()
+                    wait_for(desktop.gone, "package_removal", 40)
+                    receipt["removed"] = True
+            finally:
+                try:
+                    daemon.close()
+                    receipt["daemonCleaned"] = True
+                finally:
+                    receipt["stages"] = gate.evidence
+                    receipt["passed"] = (passed and receipt.get("removed") is True
+                                         and receipt.get("daemonCleaned") is True)
+                    output.write_text(json.dumps(receipt, indent=2) + "\n", encoding="ascii")
+    require(receipt["passed"], "package_evidence_incomplete")
+    print("Native desktop package fixture passed.")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--inputs", type=Path, required=True)
+    parser.add_argument("--report", type=Path, required=True)
+    parser.add_argument("--commit", required=True)
+    parser.add_argument("--manifest-sha256", required=True)
+    parser.add_argument("--suite", choices=["ordinary", "full"], default="full")
+    args = parser.parse_args()
+    try:
+        dispatch(args)
+    except Failure as error:
+        print(f"Native desktop package fixture failed: {error}", file=sys.stderr)
+        return 1
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        # Raw paths, subprocess arguments and daemon output are local.
+        print(f"Native desktop package fixture failed: {type(error).__name__}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

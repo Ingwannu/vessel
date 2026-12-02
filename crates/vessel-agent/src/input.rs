@@ -35,6 +35,7 @@ pub(crate) enum Command {
         content: Vec<ContentBlock>,
         attachments: Attachments,
         context: Option<crate::PromptContext>,
+        message: Option<vessel_proto::timeline::ClientMessageId>,
         reply: Reply,
     },
     CancelTurn {
@@ -109,10 +110,34 @@ impl AgentInput {
         content: Vec<ContentBlock>,
         attachments: Attachments,
     ) -> Result<(), InputError> {
+        self.start_prompt(content, attachments, None).await
+    }
+
+    /// Dispatch a direct prompt under its original local receipt key.
+    /// The accepted driver echo carries the key only to the session actor.
+    ///
+    /// # Errors
+    /// As [`prompt_with`](Self::prompt_with).
+    pub async fn prompt_identified(
+        &self,
+        content: Vec<ContentBlock>,
+        attachments: Attachments,
+        message: vessel_proto::timeline::ClientMessageId,
+    ) -> Result<(), InputError> {
+        self.start_prompt(content, attachments, Some(message)).await
+    }
+
+    async fn start_prompt(
+        &self,
+        content: Vec<ContentBlock>,
+        attachments: Attachments,
+        message: Option<vessel_proto::timeline::ClientMessageId>,
+    ) -> Result<(), InputError> {
         self.call(|reply| Command::Prompt {
             content,
             attachments,
             context: None,
+            message,
             reply,
         })
         .await
@@ -138,6 +163,7 @@ impl AgentInput {
             content,
             attachments: Attachments::new(),
             context: Some(prefix),
+            message: None,
             reply,
         })
         .await

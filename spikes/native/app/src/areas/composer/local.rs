@@ -10,6 +10,11 @@ use vessel_app_link::attachments::local::{KeptFile, LocalFailure, Manifest, Stor
 use vessel_app_view::composer::{drafts::DraftKey, tray::Origin};
 
 #[cfg(not(target_arch = "wasm32"))]
+mod receipts;
+#[cfg(not(target_arch = "wasm32"))]
+mod restart;
+
+#[cfg(not(target_arch = "wasm32"))]
 #[derive(Debug, Default)]
 enum Writing {
     #[default]
@@ -29,6 +34,14 @@ pub(super) struct LocalState {
     pending: HashMap<DraftKey, usize>,
     recovered: HashSet<DraftKey>,
     #[cfg(not(target_arch = "wasm32"))]
+    prompts: restart::Recovered,
+    #[cfg(not(target_arch = "wasm32"))]
+    workspace_accepted: HashSet<(vessel_proto::NodeId, vessel_proto::SessionId)>,
+    #[cfg(not(target_arch = "wasm32"))]
+    workspace_selected: Option<receipts::WorkspaceSelection>,
+    #[cfg(not(target_arch = "wasm32"))]
+    lookup: Option<vessel_app_link::attachments::receipts::ReceiptLookup>,
+    #[cfg(not(target_arch = "wasm32"))]
     writing: Writing,
 }
 #[cfg(not(target_arch = "wasm32"))]
@@ -39,45 +52,62 @@ pub(crate) fn restore_local(areas: &mut Areas) {
     areas.composer.local.production = true;
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let loaded = (|| {
-            let store = Store::open()?;
-            let manifest = store.load_manifest()?;
-            let files = manifest
-                .files()
-                .iter()
-                .map(|kept| {
-                    store
-                        .get(&kept.record)
-                        .map(|file| (kept.draft, kept.unconfirmed, file))
-                })
-                .collect::<Result<Vec<_>, LocalFailure>>()?;
-            Ok::<_, LocalFailure>((store, files))
-        })();
-        match loaded {
-            Ok((store, files)) => {
-                areas.composer.local.store = Some(store);
-                for (draft, unconfirmed, file) in files {
-                    let tray = areas.composer.trays.tray(draft);
-                    let _key = tray.add(
-                        file.record.name.as_str(),
-                        file.record.size.value(),
-                        Origin::Stored(std::sync::Arc::clone(&file)),
-                    );
-                    if unconfirmed {
-                        let _new = areas.composer.local.recovered.insert(draft);
-                    }
-                }
-            }
-            Err(problem) => {
-                tracing::warn!(%problem, "local attachment state could not be restored; preserved without collection");
-            }
+        if let Err(problem) = Store::open().and_then(|store| restore_local_at(areas, store)) {
+            tracing::warn!(%problem, "local attachment state could not be restored; preserved without collection");
         }
     }
 }
+
+/// Restore an isolated checkpoint through the same path as native startup.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn restore_local_at(areas: &mut Areas, store: Store) -> Result<(), LocalFailure> {
+    let restored = restart::Restore::read(&store, &areas.composer.drafts)?;
+    let manifest = restored.apply(areas);
+    if let Err(problem) = store.save_manifest(&manifest) {
+        tracing::warn!(%problem, "the recovered attachment checkpoint could not be compacted");
+    }
+    areas.composer.local.store = Some(store);
+    Ok(())
+}
+
 impl Shell {
+    #[cfg(test)]
+    pub(crate) fn fixture_enable_prompt_checkpoint(&mut self) {
+        self.areas.composer.local.production = true;
+    }
+
+    /// Ordinary structured sends on the native product share the durable
+    /// attachment path. Keep test and WASM senders on their own transports.
+    pub(crate) fn durable_session_prompt(&self) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.areas.composer.local.production
+                && self
+                    .areas
+                    .session
+                    .open
+                    .as_ref()
+                    .is_some_and(|open| open.structured)
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            false
+        }
+    }
+
     /// Both create and existing-session entry points honor asynchronous intake
     /// and recovered unknown delivery before any transport or draft clearing.
     pub(crate) fn composer_attachments_blocked(&self, key: DraftKey) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.areas.composer.local.prompts.values().any(|prompt| {
+            prompt.draft_key() == key
+                || key
+                    == (DraftKey::Session {
+                        session: prompt.session,
+                    })
+        }) {
+            return true;
+        }
         self.areas
             .composer
             .local
@@ -213,7 +243,45 @@ pub(super) fn notice(
     use vessel_app_kit::ui::{IntoElement as _, ParentElement as _, div};
     let local = &shell.areas.composer.local;
     let words = shell.words.composer();
-    let (text, variant) = if local.recovered.contains(&target) {
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(prompt) = shell.reopened_prompt_for(target) {
+        let files = prompt
+            .files
+            .iter()
+            .map(|file| file.name.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let description = div().child(prompt.text.clone()).child(files);
+        #[cfg(test)]
+        let description = {
+            use vessel_app_kit::ui::InteractiveElement as _;
+            description.debug_selector(|| "composer-recovered-prompt".to_owned())
+        };
+        return Some(
+            alert(
+                Content {
+                    title: Some(words.file_local_recovered().to_owned().into()),
+                    description: Some(description.into_any_element()),
+                    action: None,
+                },
+                Variant::Error,
+                Size::Small,
+                tokens,
+            )
+            .into_any_element(),
+        );
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let held_prompt = local.prompts.values().any(|prompt| {
+        prompt.draft_key() == target
+            || target
+                == (DraftKey::Session {
+                    session: prompt.session,
+                })
+    });
+    #[cfg(target_arch = "wasm32")]
+    let held_prompt = false;
+    let (text, variant) = if held_prompt || local.recovered.contains(&target) {
         (words.file_local_recovered(), Variant::Error)
     } else if local.pending.get(&target).is_some_and(|count| *count > 0) {
         (words.file_submission_preparing(), Variant::Info)

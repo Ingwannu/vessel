@@ -2,6 +2,7 @@
 //! trait every forge implements ([`Forge`]), GitHub behind it
 //! ([`GitHub`]), signing in as the machine already is ([`Credentials`]:
 //! a token the binary found in the environment, or the machine's `gh`),
+//! authenticated GitLab watch reads ([`GitLabWatch`]),
 //! a git remote read into its repository ([`remote`]), and an in-memory
 //! forge for tests (`fake`, feature `fake`).
 //!
@@ -9,8 +10,10 @@
 //! types. Must not: know sessions, principals or the store (the node's
 //! `forge` module does), keep a token anywhere but memory, or log one.
 
+pub mod change_watch;
 mod gh;
 mod github;
+mod gitlab_watch;
 mod http;
 mod provider;
 pub mod remote;
@@ -21,6 +24,7 @@ pub mod fake;
 
 pub use gh::{CloneProtocol, Gh};
 pub use github::GitHub;
+pub use gitlab_watch::GitLabWatch;
 pub use provider::{
     Answer, Author, Comment, Discussion, FailedCheck, Forge, ForgeError, Found, Fresh, ItemId,
     Merged, Opened, Opening, Priority, Read, Review, ReviewVerdict, Thread, Timeline,

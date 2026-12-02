@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use vessel_proto::{HarnessKind, NodeId, ProfileName};
+use vessel_proto::{HarnessKind, NodeId, ProfileName, usage_reports::UsageReportId};
 
 use super::{
     ActionId, Alerts, Bindings, Choices, CodeSize, ContentWidth, ConversationDisplay, ExplorerSort,
@@ -89,6 +89,15 @@ pub enum PreferenceChange {
     UsagePins(
         #[cfg_attr(feature = "ts", ts(as = "Option<Vec<super::UsagePin>>"))] Option<UsagePins>,
     ),
+    /// Show or hide a report card on this client.
+    UsageCardVisibility {
+        /// Exact report identity.
+        id: UsageReportId,
+        /// Whether the card and its pinned windows show.
+        visible: bool,
+    },
+    /// Place one report before the other cards.
+    UsageCardFirst(UsageReportId),
     /// Keys for some actions, applied together, so a key moves from one
     /// action to another in one change.
     Shortcuts {

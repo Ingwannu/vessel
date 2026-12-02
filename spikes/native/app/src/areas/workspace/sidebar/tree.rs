@@ -67,6 +67,9 @@ impl Shell {
         project: ProjectId,
         cx: &mut Context<'_, Self>,
     ) {
+        if self.saving_app_settings() {
+            return;
+        }
         self.prefs.settings.folded_projects.toggle(machine, project);
         self.command(Command::SavePrefs(Box::new(self.prefs.clone())));
         cx.notify();
@@ -77,6 +80,9 @@ impl Shell {
     /// note on 682): `change` runs over each and says whether it changed
     /// one, and only then are the preferences saved.
     pub(crate) fn tidy_projects(&mut self, change: impl Fn(&mut dyn ProjectKeyed) -> bool) {
+        if self.saving_app_settings() {
+            return;
+        }
         let settings = &mut self.prefs.settings;
         let folds = change(&mut settings.folded_projects);
         let order = change(&mut settings.project_order);

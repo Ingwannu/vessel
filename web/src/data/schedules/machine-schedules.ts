@@ -24,11 +24,13 @@ import {
   type ScheduleRead,
   supportsSchedules,
 } from "./machine-read";
+import { writeScheduleAction } from "./machine-action";
 import {
   type ScheduleAction,
   type SchedulePending,
   type ScheduleRow,
   rowActions,
+  scheduleStatus,
 } from "./rows";
 
 export { supportsSchedules } from "./machine-read";
@@ -221,42 +223,45 @@ export class MachineSchedules {
     }
   }
 
-  async act(
-    node: NodeKey,
-    id: ScheduleId,
-    action: ScheduleAction,
-  ): Promise<void> {
+  rowAvailable({ node, info, generation }: ScheduleRow): boolean {
     const machine = this.store.get().machines.get(node);
-    if (machine?.read.kind !== "ready" || machine.pending.has(id)) return;
-    const row = machine.read.schedules.find((info) => info.id === id);
-    if (row === undefined || !rowActions(row).includes(action)) return;
+    return (
+      machine?.generation === generation &&
+      machine.read.kind === "ready" &&
+      machine.read.schedules.some(
+        (current) =>
+          current.id === info.id && current.revision === info.revision,
+      )
+    );
+  }
+
+  async act(row: ScheduleRow, action: ScheduleAction): Promise<void> {
+    const { node, info, generation } = row;
+    const id = info.id;
+    const machine = this.store.get().machines.get(node);
+    if (
+      machine === undefined ||
+      !this.rowAvailable(row) ||
+      machine.pending.has(id) ||
+      !rowActions(info, scheduleStatus(info, Date.now(), undefined)).includes(
+        action,
+      )
+    )
+      return;
 
     const pending = new Map(machine.pending).set(id, action);
     this.#set(node, { ...machine, pending });
-    let replace: ScheduleInfo | undefined;
-    let deleted = false;
+    let result: Awaited<ReturnType<typeof writeScheduleAction>> = {};
     try {
-      switch (action) {
-        case "pause":
-          replace = await this.#bridge.call(node, "schedule.pause", {
-            schedule: id,
-          });
-          break;
-        case "resume":
-          replace = await this.#bridge.call(node, "schedule.resume", {
-            schedule: id,
-          });
-          break;
-        case "run":
-          await this.#bridge.call(node, "schedule.run", { schedule: id });
-          break;
-        case "delete":
-          await this.#bridge.call(node, "schedule.delete", { schedule: id });
-          deleted = true;
-          break;
-      }
+      result = await writeScheduleAction(this.#bridge, node, id, action);
     } finally {
-      this.#settleAction(node, id, machine.generation, replace, deleted);
+      this.#settleAction(
+        node,
+        id,
+        generation,
+        result.replace,
+        result.deleted === true,
+      );
     }
   }
 

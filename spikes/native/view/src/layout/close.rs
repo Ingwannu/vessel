@@ -67,6 +67,7 @@ impl ClosePlan {
             (
                 Target::NewTab
                 | Target::Draft(_)
+                | Target::WorkspaceDraft(_)
                 | Target::ProviderSubagent { .. }
                 | Target::Changes
                 | Target::Files

@@ -25,7 +25,6 @@ use vessel_app_view::composer::drafts::DraftKey;
 use vessel_app_view::workspace::changes::FileState;
 use vessel_app_view::workspace::diff_rows::DiffBody;
 use vessel_app_view::workspace::review::{Offer, snapshot};
-use vessel_proto::workspace::RelPath;
 
 use super::super::Summary;
 use crate::shell::Shell;
@@ -42,8 +41,8 @@ impl Shell {
             .and_then(|card| card.detail.cwd.clone())
     }
 
-    /// Ask for the diffs of changed files with comments not read yet.
-    fn review_read_commented(&mut self) {
+    /// Ask for the next changed file with saved comments and unread hunks.
+    pub(in super::super) fn review_read_commented(&mut self) {
         let Some(key) = self.review_key() else {
             return;
         };
@@ -51,22 +50,30 @@ impl Shell {
         let Summary::Ready(summary) = &changes.summary else {
             return;
         };
-        let mut unread: Vec<RelPath> = self
+        // The reply resumes this read via review_offer_sync. Reading ahead
+        // one file at a time leaves room for interactive diff reads.
+        if changes
+            .states
+            .values()
+            .any(|state| matches!(state, FileState::Loading(_)))
+        {
+            return;
+        }
+        let unread = self
             .areas
             .composer
             .drafts
             .reviews()
             .comments(&key)
             .iter()
-            .map(|comment| comment.target.path.clone())
-            .filter(|path| {
-                summary.files.iter().any(|file| file.path == *path)
-                    && matches!(changes.states.get(path), None | Some(FileState::Unread))
+            .map(|comment| &comment.target.path)
+            .find(|path| {
+                summary.files.iter().any(|file| &file.path == *path)
+                    && matches!(changes.states.get(*path), None | Some(FileState::Unread))
             })
-            .collect();
-        unread.dedup();
-        for path in &unread {
-            self.read_diff(path, None);
+            .cloned();
+        if let Some(path) = unread {
+            self.read_diff(&path, None);
         }
     }
 

@@ -48,6 +48,11 @@ pub struct OverviewText {
     // Settings › Connections: its section's title (Paseo's
     // `connections.title`).
     pub connections: &'static str,
+    pub connection_status: &'static str,
+    pub retry_connection: &'static str,
+    pub retrying_connection: &'static str,
+    pub retry_connection_ok: &'static str,
+    pub retry_connection_failed: &'static str,
 }
 
 const EN: OverviewText = OverviewText {
@@ -67,6 +72,11 @@ const EN: OverviewText = OverviewText {
     remove_hint: "Removes this machine and its saved connection from this device",
     remove: "Remove",
     connections: "Connections",
+    connection_status: "Connection status",
+    retry_connection: "Retry connection",
+    retrying_connection: "Connecting…",
+    retry_connection_ok: "Connection restored.",
+    retry_connection_failed: "The machine still did not answer.",
 };
 
 const KO: OverviewText = OverviewText {
@@ -86,6 +96,11 @@ const KO: OverviewText = OverviewText {
     remove_hint: "이 머신과 저장된 연결을 이 기기에서 제거합니다",
     remove: "제거",
     connections: "연결",
+    connection_status: "연결 상태",
+    retry_connection: "연결 재시도",
+    retrying_connection: "연결 중…",
+    retry_connection_ok: "연결이 복구되었습니다.",
+    retry_connection_failed: "머신이 여전히 응답하지 않습니다.",
 };
 
 impl OverviewText {

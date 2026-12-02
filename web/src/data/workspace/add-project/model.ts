@@ -38,8 +38,11 @@ export interface GithubRepositoryChoice {
   updatedAt: string | null;
 }
 
+export type AddProjectTab = "existing" | "clone" | "new-folder";
+
 interface PageState {
   activeIndex: number;
+  selectedId?: string | null;
   error: string | null;
 }
 
@@ -56,7 +59,12 @@ export type AddProjectPage =
       node: NodeKey;
       isSubmitting: boolean;
     } & SearchPageState)
-  | ({ kind: "github-search"; node: NodeKey } & SearchPageState)
+  | ({
+      kind: "github-search";
+      node: NodeKey;
+      parentPath?: string;
+      isSubmitting: boolean;
+    } & SearchPageState)
   | ({
       kind: "github-location";
       node: NodeKey;
@@ -64,15 +72,13 @@ export type AddProjectPage =
       isSubmitting: boolean;
     } & SearchPageState)
   | ({ kind: "new-directory-parent"; node: NodeKey } & SearchPageState)
-  | {
+  | ({
       kind: "new-directory-name";
       node: NodeKey;
       parentPath: string;
       name: string;
-      activeIndex: number;
-      error: string | null;
       isSubmitting: boolean;
-    };
+    } & PageState);
 
 /** The sheet's state: its machines, its pages (the last is shown) and the
  * drafts kept across Back. */
@@ -80,6 +86,7 @@ export interface AddProjectFlowState {
   machines: AddProjectMachine[];
   pages: AddProjectPage[];
   newDirectoryNameDrafts: Readonly<Record<string, string>>;
+  tabDrafts?: Partial<Record<AddProjectTab, AddProjectPage[]>>;
   githubLocationDrafts: Readonly<
     Record<string, { query: string; activeIndex: number }>
   >;
@@ -212,7 +219,11 @@ export function openGithubSearchPage(
   state: AddProjectFlowState,
   node: NodeKey,
 ): AddProjectFlowState {
-  return pushPage(state, { ...searchPage("github-search"), node });
+  return pushPage(state, {
+    ...searchPage("github-search"),
+    node,
+    isSubmitting: false,
+  });
 }
 
 /** A draft's key: the machine and the page's parent or repository. */

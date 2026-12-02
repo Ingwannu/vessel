@@ -20,9 +20,8 @@ spikes/release/
   hello/                 the smallest GPUI window (a target's first proof)
   updater/               vessel-app-updater: the app's updater, no GPUI
   feed/                  vessel-app-feed: release key, signed feed, sums
-  patches/               patched crates (README there): gpui-pre-windows and
-                         gpui-pre-linux 0.3.10, and from 0.0.0.0.15
-                         gpui-base 0.8.1 (a steady caret while motion is held)
+  patches/README.md      pinned GPUI compatibility source and patch history
+  licenses/              GPUI license texts included with the app
   tools/fxc-wine         Microsoft's fxc.exe under wine, for GPUI's shaders
   tools/fetch-fxc.py     fetches fxc.exe and d3dcompiler_47.dll from the SDK
   tools/patch-feed.py    writes the feed's address into a built app (ADR 0099)

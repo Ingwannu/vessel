@@ -65,6 +65,7 @@ pub mod secure;
 mod side_questions;
 mod skills;
 mod stream;
+mod terminal_keys;
 #[cfg(test)]
 mod tests;
 mod token;
@@ -89,6 +90,7 @@ pub use local::{LocalConnectError, LocalCredential};
 pub use pinned::{Pinned, PinnedError};
 pub use resume::{Backoff, ResumingStream, follow_resuming, follow_terminal_resuming};
 pub use stream::{Log, LogStream, SessionLog, SessionStream, TerminalLog, TerminalStream};
+pub use terminal_keys::{NamedTerminalKey, UnknownTerminalKey};
 pub use token::{BearerToken, InvalidToken};
 pub use url::{InvalidNodeUrl, NodeUrl};
 pub use vessel_rpc::{

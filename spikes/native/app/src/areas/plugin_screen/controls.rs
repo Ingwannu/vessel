@@ -20,6 +20,8 @@
 
 use vessel_app_kit::settings;
 use vessel_app_kit::theme::{radius, spacing};
+#[cfg(test)]
+use vessel_app_kit::ui::InteractiveElement as _;
 use vessel_app_kit::ui::{
     AnyElement, Context, FluentBuilder as _, Hsla, IntoElement as _, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
@@ -37,7 +39,7 @@ use vessel_proto::plugins::{
     Surface,
 };
 
-use super::{control_id, inputs};
+use super::{control_id, document, inputs};
 use crate::shell::Shell;
 
 /// What every control of one drawn screen shares.
@@ -105,10 +107,18 @@ impl Shell {
         input: RawJson,
         control: Option<ContributionId>,
     ) {
+        if self.route != crate::routes::Route::Plugin {
+            return;
+        }
         let Some(at) = self.areas.plugin_screen.open.clone() else {
             return;
         };
-        let Some(found) = self.areas.plugin_catalogs.screen(&at) else {
+        let Some(found) = self
+            .areas
+            .plugin_screen
+            .found(&self.areas.plugin_catalogs)
+            .filter(|screen| screen.may_invoke)
+        else {
             return;
         };
         let call = screen_call(&at, found.installation, method, input);
@@ -241,9 +251,20 @@ fn one(
             tokens,
             cx,
         ),
-        ControlContent::SettingsSwitch { .. }
-        | ControlContent::SettingsSelect { .. }
-        | ControlContent::SettingsInput { .. } => return None,
+        ControlContent::SettingsSelect { label, hint, .. } => {
+            return document::render(
+                shell,
+                &control.id,
+                label.as_str(),
+                hint.as_ref(),
+                scope,
+                tokens,
+                cx,
+            );
+        }
+        ControlContent::SettingsSwitch { .. } | ControlContent::SettingsInput { .. } => {
+            return None;
+        }
     };
     Some(element)
 }
@@ -331,6 +352,11 @@ fn button_element(
                 scope.sizing(),
                 tokens,
             );
+            #[cfg(test)]
+            {
+                let selector = control_id("button", id);
+                element = element.debug_selector(move || selector.to_string());
+            }
             if enabled {
                 let action = action.clone();
                 element = element.on_click(cx.listener(move |shell, _event, window, cx| {

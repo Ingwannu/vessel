@@ -19,9 +19,12 @@ pub struct ProjectInfo {
     pub id: ProjectId,
     /// What it is called (its folder's name unless given one).
     pub name: ProjectName,
-    /// The folder on the node, absolute: a repository's top level when the
-    /// folder added was inside one.
+    /// The validated execution folder on the node, used for every filesystem operation.
     pub root: PathBuf,
+    /// A distinct directory spelling selected by the person, when it resolves to `root`.
+    /// This identifies registrations. It never authorizes execution through the alias.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub directory_identity: Option<PathBuf>,
     /// Whether it is a git repository. A folder that is not has files but
     /// no git and no worktrees.
     pub git: bool,
@@ -190,6 +193,9 @@ pub struct AddProject {
     /// What to call it; its folder's name otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<ProjectName>,
+    /// Register this exact directory on the original authenticated node. Omit for legacy Git-root registration.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exact_node: Option<crate::NodeId>,
 }
 
 /// `project.clone`: a repository into a new folder.

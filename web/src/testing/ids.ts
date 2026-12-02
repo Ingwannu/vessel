@@ -9,6 +9,7 @@ import type { LaunchId, NodeKey, Nonce } from "../wire/bridge";
 import type {
   AttachmentId,
   BlobHash,
+  ChangeWatchId,
   CommandsDigest,
   ContentHash,
   DeviceId,
@@ -43,6 +44,7 @@ import type {
 interface Handles {
   AttachmentId: AttachmentId;
   BlobHash: BlobHash;
+  ChangeWatchId: ChangeWatchId;
   CommandsDigest: CommandsDigest;
   ContentHash: ContentHash;
   DeviceId: DeviceId;

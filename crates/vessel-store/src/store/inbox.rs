@@ -125,6 +125,46 @@ impl Store {
 }
 
 impl Store {
+    /// Add Inbox facts from a single read snapshot to matching session reads.
+    /// A live read can lead the writer, so an event cursor mismatch leaves
+    /// the bucket unknown until the ordinary refresh reads a matching pair.
+    ///
+    /// # Errors
+    /// Database or projection decoding failed.
+    pub async fn project_agent_buckets(
+        &self,
+        sessions: &mut [vessel_proto::SessionInfo],
+    ) -> Result<(), StoreError> {
+        use std::collections::HashMap;
+        use vessel_proto::inbox_attention::AgentStateBucket;
+
+        if sessions.is_empty() {
+            return Ok(());
+        }
+        let ids: Vec<_> = sessions.iter().map(|session| session.id).collect();
+        let facts = self
+            .read(move |reader| {
+                reader.with(|connection| {
+                    let transaction = connection.unchecked_transaction()?;
+                    let result = crate::inbox::attention::read_at(&transaction, &ids)?;
+                    transaction.commit()?;
+                    Ok(result)
+                })
+            })
+            .await?;
+        let by_id: HashMap<_, _> = facts
+            .into_iter()
+            .map(|(cursor, state)| (state.session, (cursor, state)))
+            .collect();
+        for session in sessions {
+            session.state_bucket = by_id
+                .get(&session.id)
+                .filter(|(cursor, _)| *cursor == session.next_seq)
+                .map(|(_, state)| AgentStateBucket::of(session, *state));
+        }
+        Ok(())
+    }
+
     /// Authoritative per-session unread/waiting, from one read transaction.
     ///
     /// # Errors

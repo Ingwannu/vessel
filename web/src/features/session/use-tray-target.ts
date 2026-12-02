@@ -5,44 +5,64 @@
 
 import { useEffect } from "react";
 
-import { useFleet } from "../../context";
+import { useFleet, useFleetState } from "../../context";
 import {
   beginUpload,
   finishUpload,
   writeUpload,
 } from "../../data/conversation-calls";
+import { draftConnection, onDraftConnection } from "../../data/draft-session";
 import type { Tray } from "../../data/tray";
 import type { NodeKey } from "../../wire/bridge";
-import type { AgentAbilities, SessionId } from "../../wire/proto";
+import type { AgentAbilities, NodeId, SessionId } from "../../wire/proto";
 import type { Limits } from "./use-limits";
 
 export function useTrayTarget(
   tray: Tray,
   node: NodeKey,
   session: SessionId,
+  owner: NodeId | null,
   live: boolean,
   abilities: AgentAbilities | null,
   limits: Limits,
   agent: string,
 ): void {
   const fleet = useFleet();
+  const connection = useFleetState(() => draftConnection(fleet, node, owner));
   const read = limits.kind === "read" ? limits.limits : null;
   useEffect(() => {
-    if (!live || read === null) {
+    if (!live || read === null || connection === null) {
       tray.target(null);
       return;
     }
+    const current = () => draftConnection(fleet, node, owner) === connection;
     tray.target({
       calls: {
         begin: (name, mime, size) =>
-          beginUpload(fleet, node, session, name, mime, size),
+          onDraftConnection(current, () =>
+            beginUpload(fleet, node, session, name, mime, size),
+          ),
         write: (upload, offset, data) =>
-          writeUpload(fleet, node, upload, offset, data),
-        finish: (upload) => finishUpload(fleet, node, upload),
+          onDraftConnection(current, () =>
+            writeUpload(fleet, node, upload, offset, data),
+          ),
+        finish: (upload) =>
+          onDraftConnection(current, () => finishUpload(fleet, node, upload)),
       },
       abilities,
       limits: read,
       agent,
     });
-  }, [tray, fleet, node, session, live, abilities, read, agent]);
+  }, [
+    tray,
+    fleet,
+    node,
+    session,
+    owner,
+    connection,
+    live,
+    abilities,
+    read,
+    agent,
+  ]);
 }

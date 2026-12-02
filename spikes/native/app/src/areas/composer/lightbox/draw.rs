@@ -151,7 +151,7 @@ fn content(
 ) -> AnyElement {
     let decoded = match source {
         PictureState::Pending => return status(shell.words.composer().image_loading(), tokens),
-        PictureState::Failed => return status(shell.words.composer().image_failed(), tokens),
+        PictureState::Failed => return failed_read(shell, tokens, cx),
         PictureState::Ready(source) => decode::load(source, window, cx),
     };
     let Some(decoded) = decoded else {
@@ -184,15 +184,38 @@ fn content(
 }
 
 fn status(text: &str, tokens: &Tokens) -> AnyElement {
+    status_frame(text, tokens).into_any_element()
+}
+
+fn status_frame(text: &str, tokens: &Tokens) -> Div {
     div()
         .size_full()
         .flex()
+        .flex_col()
         .items_center()
         .justify_center()
+        .gap(px(spacing::S2))
         .p(px(spacing::S4))
         .type_(Type::Body)
         .text_color(tokens.neutral.foreground_muted)
         .child(text.to_owned())
+}
+
+fn failed_read(shell: &Shell, tokens: &Tokens, cx: &mut Context<'_, Shell>) -> AnyElement {
+    let words = shell.words.composer();
+    let retry = shell.sent_image_retry_source().cloned().map(|sent| {
+        let button =
+            vessel_app_kit::button("attachment-image-retry", words.image_retry(), false, tokens)
+                .on_click(cx.listener(move |shell, _, _, cx| shell.retry_sent_image(&sent, cx)));
+        #[cfg(test)]
+        let button = button.debug_selector(|| "attachment-image-retry".to_owned());
+        div()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(button)
+    });
+    status_frame(words.image_failed(), tokens)
+        .children(retry)
         .into_any_element()
 }
 
@@ -346,6 +369,12 @@ impl Shell {
     /// are the keyboard way to the toolbar (Paseo shows it while focus is within
     /// it), so they also show it until the image closes.
     fn image_key(&mut self, key: &str, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if key == "enter"
+            && let Some(sent) = self.sent_image_retry_source().cloned()
+        {
+            self.retry_sent_image(&sent, cx);
+            return;
+        }
         let action = match key {
             "escape" => Some(Action::Close),
             "+" | "=" => Some(Action::In),

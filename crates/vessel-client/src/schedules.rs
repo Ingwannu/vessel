@@ -112,6 +112,25 @@ impl NodeClient {
     /// # Errors
     /// `not_found`.
     pub async fn schedule_runs(&self, schedule: ScheduleId) -> Result<Vec<ScheduleRun>, CallError> {
-        self.call(ListRuns { schedule }).await.map(|list| list.runs)
+        self.call(ListRuns::metadata(schedule))
+            .await
+            .map(|list| list.runs)
+    }
+
+    /// The newest history, including authorized output when the selected peer supports it.
+    ///
+    /// # Errors
+    /// As [`schedule_runs`](Self::schedule_runs). A refused read is returned unchanged.
+    pub async fn schedule_runs_with_output(
+        &self,
+        schedule: ScheduleId,
+    ) -> Result<Vec<ScheduleRun>, CallError> {
+        self.call(ListRuns::for_peer(
+            schedule,
+            self.protocol(),
+            self.node().id,
+        ))
+        .await
+        .map(|list| list.runs)
     }
 }

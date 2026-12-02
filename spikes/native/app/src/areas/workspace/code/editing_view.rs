@@ -20,7 +20,6 @@ use vessel_app_view::workspace::size::size_word;
 
 use super::appear::appear;
 use super::editing::Editing;
-use super::frame::note;
 use crate::shell::Shell;
 
 /// The unsaved mark: a dot six points across.
@@ -37,13 +36,28 @@ pub(super) fn body(
     tokens: &Tokens,
     cx: &mut Context<'_, Shell>,
 ) -> AnyElement {
-    let labels = shell.words().labels();
+    let words = shell.words.file_browser();
     let Some(editor) = editing.editor.as_ref() else {
         if editing.model.status() == EditorStatus::Failed {
             let why = editing.model.error().unwrap_or_default();
-            return super::viewer::failed(labels.read_failed, why, 16.0, tokens).into_any_element();
+            let opening = editing.opening.clone();
+            return super::viewer::failed(
+                words.read_failed(),
+                why,
+                16.0,
+                tokens,
+                shell.reading_direction(),
+            )
+            .child(div().child(
+                outline_button("code-file-retry", words.retry(), true, tokens).on_click(
+                    cx.listener(move |shell, _event, _window, cx| {
+                        shell.editor_retry(&opening, cx);
+                    }),
+                ),
+            ))
+            .into_any_element();
         }
-        return note(labels.loading, tokens).into_any_element();
+        return super::frame::localized_note(shell, words.loading(), tokens).into_any_element();
     };
     // The viewer's slot for the body is a plain block of a definite
     // height: the body takes all of it (`flex_1` there did nothing, and
@@ -190,6 +204,18 @@ fn conflict_bar(
                 ),
             )
     });
+    let copy_draft = editing.can_copy_deleted_draft().then(|| {
+        let opening = editing.opening.clone();
+        outline_button(
+            "code-editor-copy-draft",
+            labels.editor_copy_draft,
+            true,
+            tokens,
+        )
+        .on_click(cx.listener(move |shell, _event, _window, cx| {
+            shell.copy_deleted_draft(&opening, cx);
+        }))
+    });
     let bar = div()
         .flex_none()
         .min_h(px(spacing::S12))
@@ -219,7 +245,8 @@ fn conflict_bar(
                         .child(text)
                 })),
         )
-        .children(actions);
+        .children(actions)
+        .children(copy_draft);
     Some(appear("code-editor-conflict", STANDARD, bar))
 }
 
@@ -277,6 +304,56 @@ pub(super) fn reload_dialog(
         window,
         narrow,
         |shell: &mut Shell, _window, cx| shell.editor_reload_answered(false, cx),
+        cx,
+    ))
+}
+
+pub(super) fn back_dialog(
+    shell: &Shell,
+    viewer: &super::Viewer,
+    tokens: &Tokens,
+    window: &Window,
+    narrow: bool,
+    cx: &mut Context<'_, Shell>,
+) -> Option<AnyElement> {
+    let close = viewer.document.close.as_ref()?;
+    let key = close.key;
+    let labels = shell.words().labels();
+    let content = DialogContent {
+        title: labels.editor_discard_title.into(),
+        body: div()
+            .type_(Type::Body)
+            .text_color(tokens.neutral.foreground_muted)
+            .child(labels.editor_discard_message)
+            .child(div().child(viewer.path.as_str().to_owned()))
+            .into_any_element(),
+        footer: vec![
+            button("code-back-cancel", labels.cancel, false, tokens)
+                .on_click(cx.listener(move |this, _event, window, cx| {
+                    this.file_back_answered(key, false, window, cx);
+                }))
+                .into_any_element(),
+            vessel_app_kit::button_with_kind(
+                "code-back-discard",
+                labels.editor_discard,
+                ButtonKind::Destructive,
+                ButtonState::Enabled,
+                tokens,
+            )
+            .on_click(cx.listener(move |this, _event, window, cx| {
+                this.file_back_answered(key, true, window, cx);
+            }))
+            .into_any_element(),
+        ],
+        size: DialogSize::Normal,
+    };
+    Some(dialog(
+        &close.dialog,
+        content,
+        tokens,
+        window,
+        narrow,
+        move |shell: &mut Shell, window, cx| shell.file_back_answered(key, false, window, cx),
         cx,
     ))
 }

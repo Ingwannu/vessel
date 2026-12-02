@@ -63,6 +63,8 @@ composer-file-failed = 업로드하지 못했습니다. 누르면 다시 시도�
 composer-image-loading = 이미지를 불러오는 중…
 # Image viewer action or status; a complete label.
 composer-image-failed = 이미지를 불러오지 못했습니다
+# 전송한 이미지의 다운로드에 실패했을 때 다시 시도합니다.
+composer-image-retry = 이미지 다시 불러오기
 # Image viewer action or status; a complete label.
 composer-image-close = 이미지 닫기
 # Image viewer action or status; a complete label.
@@ -143,7 +145,7 @@ composer-file-local-failed = 이 기기에 첨부를 저장하지 못했습니�
 
 
 # Recovered pending-byte retention never authorizes automatic replay.
-composer-file-local-recovered = 보관된 첨부는 재시작 전에 보낸 메시지에 속할 수 있습니다. 전달 여부를 확인할 때까지 전송을 막습니다.
+composer-file-local-recovered = 재시작 전에 이 초안이 전달되었는지 확인하지 못했습니다. 결과를 확인할 때까지 전송할 수 없습니다.
 
 
 # Attachment delivery status or explicit retry of a request never sent.
@@ -152,6 +154,18 @@ composer-file-submission-not-sent = 메시지를 보내지 못했습니다. 준�
 
 # Attachment delivery status or explicit retry of a request never sent.
 composer-file-submission-preparing = 첨부를 준비하는 중…
+
+
+# 메시지를 보내기 전에 첨부 준비가 실패했을 때의 안내.
+composer-file-submission-upload-blocked = 첨부 파일을 준비하지 못했습니다. 메시지는 보내지 않았습니다.
+
+
+# The retained message can rejoin the editor only after a definite non-send.
+composer-file-submission-edit-draft = 초안 편집
+
+
+# Neither draft is replaced if the combined text exceeds the local limit.
+composer-file-submission-edit-too-long = 보내지 못한 메시지와 현재 초안을 합치기에는 너무 깁니다.
 
 
 # Retained attachment delivery status; uncertainty never authorizes automatic retry.
@@ -168,4 +182,7 @@ composer-sent-text = 텍스트
 composer-sent-history = 이전 대화
 composer-sent-review = 리뷰
 composer-open-review = 리뷰 첨부 열기
+composer-open-browser-element = 브라우저 요소 첨부 열기
+composer-open-context = 컨텍스트 첨부 열기
+composer-open-chat-history = 대화 기록 첨부 열기
 composer-sent-comments = 댓글 { NUMBER($count) }개

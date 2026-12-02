@@ -60,6 +60,8 @@ pub enum Column {
     TitleOrigin,
     /// Durable managed-child detach receipt (ADR 0090).
     DetachReceipt,
+    /// Retained identified prompt outcome or its actor binding.
+    Admission,
     /// `sessions.listing` (a `SessionListing`, ADR 0063).
     Listing,
 }
@@ -67,6 +69,12 @@ pub enum Column {
 /// Anything that can go wrong in the store.
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
+    /// A durable prompt reservation needs actual input.
+    #[error("an identified prompt has no content")]
+    EmptyIdentifiedPrompt,
+    /// Retained admission state or accounting could not be validated.
+    #[error("durable prompt receipt state is inconsistent")]
+    AdmissionIntegrity,
     /// Semantic label refusals remain structured at the RPC boundary.
     #[error("workspace label operation was refused ({0:?})")]
     WorkspaceLabelRefused(#[source] vessel_proto::workspace_labels::WorkspaceLabelFailure),
@@ -358,6 +366,7 @@ impl StoreError {
     #[must_use]
     pub const fn code(&self) -> ErrorCode {
         match self {
+            Self::EmptyIdentifiedPrompt => ErrorCode::InvalidRequest,
             Self::WorkspaceLabelRefused(reason) => reason.code(),
             // A row without its file: removed under the node.
             Self::NotificationDenied | Self::PushDenied => ErrorCode::Forbidden,
@@ -383,7 +392,8 @@ impl StoreError {
             | Self::OutOfOrder { .. } => ErrorCode::Conflict,
 
             Self::Closed | Self::UsageBusy(_) => ErrorCode::Unavailable,
-            Self::WorkspaceLabelName { .. }
+            Self::AdmissionIntegrity
+            | Self::WorkspaceLabelName { .. }
             | Self::WorkspaceLabelColor { .. }
             | Self::WorkspaceLabelIdentity { .. }
             | Self::WorkspaceLabelCount(_)

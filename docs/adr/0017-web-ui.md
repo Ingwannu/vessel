@@ -73,7 +73,9 @@ Option 3.
   gap-free and an SSH node still has one `ssh` process.
 - The bridge's frames are generated into TypeScript like the protocol's
   (`vessel-web`'s `ts` feature, `web/src/wire/bridge.ts`, importing from
-  `proto.ts`).
+  `proto.ts`). The bridge-local operation payloads live in `wire::ops`
+  and are re-exported by `wire`. The same frame types drive the generator
+  and the socket dispatcher.
 
 **Authentication (security review amendment, 2026-11-07).**
 - Each launch uses an independent random 128-bit `vessel-<id>.localhost`
@@ -267,6 +269,9 @@ Option 3.
   node's version, as constants (`vessel_proto::ts::PROTOCOLS`; TRACKER
   803 began it with `RELOAD_PROTOCOL`), so a threshold assigned at merge
   reaches the page without a hand copy.
+  The threshold table and its renderer live in the generator's
+  `protocol_thresholds` module. The renderer uses table order to keep
+  the generated declarations stable.
 - The bridge forwards M6's `lsp.*` calls like any read; the page does
   not use them yet.
 

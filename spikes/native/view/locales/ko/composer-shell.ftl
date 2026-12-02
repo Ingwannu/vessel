@@ -39,3 +39,27 @@ composer-shell-command-problem = { $reason ->
     [invalid] 초안 설정으로 명령을 불러올 수 없습니다.
    *[unavailable] 명령을 불러오지 못했습니다. 다시 시도하세요.
     }
+
+# Heading above the composer for a new conversation.
+composer-shell-draft-welcome = 어떤 작업을 할까요?
+
+# Example instruction shown as a placeholder, never sent automatically.
+composer-shell-draft-example-test = 이 프로젝트에서 실패하는 테스트를 고쳐 줘
+
+# Example instruction shown as a placeholder, never sent automatically.
+composer-shell-draft-example-structure = 이 프로젝트의 구조를 설명해 줘
+
+# Example instruction shown as a placeholder, never sent automatically.
+composer-shell-draft-example-plan = 이 기능의 다음 단계를 계획해 줘
+
+# Example instruction shown as a placeholder, never sent automatically.
+composer-shell-draft-example-bug = 이 프로젝트에서 버그를 찾아 고쳐 줘
+
+# Name of the machine’s home folder in the location picker.
+composer-shell-draft-home = 홈 폴더
+
+# Empty new-session composer. $key is the displayed keyboard chord that starts a session.
+composer-shell-draft-placeholder = 에이전트가 할 일을 적으세요 (시작: { $key })
+
+# Empty existing-session composer. $key is the displayed keyboard chord that sends a message.
+composer-shell-session-placeholder = 에이전트에게 요청하세요… (보내기: { $key })

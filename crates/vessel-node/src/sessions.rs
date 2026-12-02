@@ -475,8 +475,10 @@ impl Sessions {
 pub(crate) mod again;
 mod conversation;
 mod discovery;
+mod identified_prompt;
 mod marks;
 mod metadata;
+pub(crate) mod provider_history;
 mod read;
 mod reload;
 pub(crate) mod settled;

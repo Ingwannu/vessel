@@ -1,6 +1,20 @@
 //! Shared test-only rollback for fixtures with different session/device builders.
 
 pub(crate) fn undo_registry_schema(connection: &rusqlite::Connection) {
+    // The fixtures start at the current schema. Rewind later session columns
+    // too so the forward migration sees the same schema as a historical store.
+    // First remove migration 28. Dropping its main table also drops its
+    // insert/delete triggers and the associated index.
+    connection
+        .execute_batch(
+            "DROP TABLE timeline_admissions;
+             DROP TABLE timeline_admission_usage;
+             DROP TABLE timeline_admission_meta;",
+        )
+        .unwrap();
+    connection
+        .execute_batch("ALTER TABLE sessions DROP COLUMN provider_history_home;")
+        .unwrap();
     connection
         .execute_batch("DROP TABLE IF EXISTS restart_state; DROP TABLE IF EXISTS restart_control;")
         .unwrap();

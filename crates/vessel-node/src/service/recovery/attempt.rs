@@ -38,6 +38,11 @@ impl NodeService {
             }
             Some(vessel_proto::workspace::SessionPlace::Project { .. }) | None => None,
         };
+        if ended.info.spec.cwd.is_none() {
+            self.stage(context, self.require_launch_directory(&ended.info.spec))
+                .await?
+                .map_err(|error| wire(&error))?;
+        }
         let creator = ended.info.created_by.clone();
         let next = ended.info.next_seq;
         let mut launch = self

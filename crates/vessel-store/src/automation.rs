@@ -26,8 +26,10 @@ pub(crate) mod binding;
 
 use chrono::{DateTime, Utc};
 use rusqlite::{Connection, OptionalExtension, params};
-use vessel_proto::automation::{HookDelivery, HookInfo, SavedPrompt, ScheduleInfo, ScheduleRun};
-use vessel_proto::{HookId, ProjectId, SavedPromptId, ScheduleId};
+use vessel_proto::automation::{
+    HookDelivery, HookInfo, RunNumber, RunOutput, SavedPrompt, ScheduleInfo, ScheduleRun,
+};
+use vessel_proto::{Creator, EventSeq, HookId, ProjectId, SavedPromptId, ScheduleId, SessionId};
 
 use crate::codec::{encode, time_to_sql};
 use crate::error::StoreError;
@@ -36,6 +38,47 @@ use crate::error::StoreError;
 pub const RUNS_KEPT: u32 = 50;
 /// Deliveries kept per hook.
 pub const DELIVERIES_KEPT: u32 = 100;
+
+/// The original session and inclusive turn markers for a completed scheduled reply.
+/// Retained output may use this span but never depends on the session log remaining.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+pub struct RunReplySpan {
+    /// The session made for this run.
+    pub session: SessionId,
+    /// The exact `turn_started` sequence acknowledged for the scheduled prompt.
+    pub first: EventSeq,
+    /// The successful `turn_ended` sequence.
+    pub last: EventSeq,
+}
+
+/// A reply recorded on the same retained run as its original session and turn.
+#[derive(Debug, Clone)]
+pub struct CapturedRunReply {
+    /// Original turn markers, also retained when output was withheld.
+    pub span: RunReplySpan,
+    /// Optional checked text and the principal that owned the run when it began.
+    pub output: Option<OwnedRunOutput>,
+}
+
+/// Private output metadata. Only the authenticated host service may expose the text.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct OwnedRunOutput {
+    /// Original schedule definer, never recomputed after an edit or a session delete.
+    pub creator: Creator,
+    /// The bounded, checked reply.
+    pub text: RunOutput,
+}
+
+/// One atomic projection of a retained run and its private output from storage.
+#[derive(Debug, serde::Deserialize)]
+pub struct RetainedRun {
+    /// Ordinary history metadata.
+    #[serde(flatten)]
+    pub run: ScheduleRun,
+    /// Available only from the private store read.
+    #[serde(default)]
+    pub retained_output: Option<OwnedRunOutput>,
+}
 
 /// What the store holds about schedules and hooks, read once at start.
 #[derive(Debug, Clone, Default)]
@@ -66,6 +109,11 @@ pub(crate) enum AutomationWrite {
         schedule: ScheduleId,
         run: Box<ScheduleRun>,
     },
+    RunReply {
+        schedule: ScheduleId,
+        run: Box<ScheduleRun>,
+        reply: CapturedRunReply,
+    },
     /// Insert or replace a saved prompt.
     Prompt(Box<SavedPrompt>),
     /// Delete a saved prompt.
@@ -95,6 +143,75 @@ fn scope(project: Option<ProjectId>) -> String {
         .unwrap_or_default()
 }
 
+// The public projection is never persisted as an unguarded wire field.
+fn encode_run(run: &ScheduleRun) -> Result<String, StoreError> {
+    if run.output.is_none() {
+        return encode(run);
+    }
+    let mut metadata = run.clone();
+    metadata.output = None;
+    encode(&metadata)
+}
+
+/// Run updates from the existing scheduler paths, including later archive
+/// disposition, keep a reply span already written for this history row.
+fn put_run(
+    connection: &Connection,
+    schedule: ScheduleId,
+    run: &ScheduleRun,
+) -> Result<usize, StoreError> {
+    let number = run.number.get();
+    let written = connection
+        .prepare_cached(
+            "INSERT INTO schedule_runs (schedule, number, run) VALUES (?1, ?2, ?3)
+             ON CONFLICT (schedule, number) DO UPDATE SET run =
+                 CASE WHEN json_extract(CASE WHEN json_valid(schedule_runs.run)
+                      THEN schedule_runs.run END, '$.reply_span.session')
+                      = json_extract(excluded.run, '$.outcome.session')
+                 THEN json_patch(excluded.run, json_object(
+                    'reply_span', json(json_extract(schedule_runs.run, '$.reply_span')),
+                    'retained_output', json(json_extract(schedule_runs.run, '$.retained_output'))))
+                 ELSE excluded.run END",
+        )?
+        .execute(params![schedule.to_string(), number, encode_run(run)?])?;
+    let _trimmed = connection
+        .prepare_cached("DELETE FROM schedule_runs WHERE schedule = ?1 AND number <= ?2")?
+        .execute(params![
+            schedule.to_string(),
+            number.saturating_sub(RUNS_KEPT)
+        ])?;
+    Ok(written)
+}
+
+// Attach a reply only to its retained run and preserve it on subsequent writes.
+fn put_run_reply(
+    connection: &Connection,
+    schedule: ScheduleId,
+    run: &ScheduleRun,
+    reply: &CapturedRunReply,
+) -> Result<usize, StoreError> {
+    let text = reply.output.as_ref().map(encode).transpose()?;
+    connection
+        .prepare_cached(
+            "UPDATE schedule_runs
+         SET run = json_patch(?3, json_object(
+             'reply_span', json(coalesce(json_extract(run, '$.reply_span'), ?4)),
+             'retained_output', json(coalesce(json_extract(run, '$.retained_output'), ?6))))
+         WHERE schedule = ?1 AND number = ?2
+           AND json_extract(?3, '$.outcome.session') = ?5
+           AND CASE WHEN json_valid(run) THEN json_extract(run, '$.outcome.session') END = ?5",
+        )?
+        .execute(params![
+            schedule.to_string(),
+            run.number.get(),
+            encode_run(run)?,
+            encode(&reply.span)?,
+            reply.span.session.to_string(),
+            text
+        ])
+        .map_err(StoreError::from)
+}
+
 /// Apply one change. Writer side.
 pub(crate) fn apply(connection: &Connection, write: &AutomationWrite) -> Result<(), StoreError> {
     let changed = match write {
@@ -116,22 +233,12 @@ pub(crate) fn apply(connection: &Connection, write: &AutomationWrite) -> Result<
         AutomationWrite::ForgetSchedule(id) => connection
             .prepare_cached("DELETE FROM schedules WHERE id = ?1")?
             .execute([id.to_string()])?,
-        AutomationWrite::Run { schedule, run } => {
-            let number = run.number.get();
-            let written = connection
-                .prepare_cached(
-                    "INSERT INTO schedule_runs (schedule, number, run) VALUES (?1, ?2, ?3)
-                     ON CONFLICT (schedule, number) DO UPDATE SET run = excluded.run",
-                )?
-                .execute(params![schedule.to_string(), number, encode(run)?])?;
-            let _trimmed = connection
-                .prepare_cached("DELETE FROM schedule_runs WHERE schedule = ?1 AND number <= ?2")?
-                .execute(params![
-                    schedule.to_string(),
-                    number.saturating_sub(RUNS_KEPT)
-                ])?;
-            written
-        }
+        AutomationWrite::Run { schedule, run } => put_run(connection, *schedule, run)?,
+        AutomationWrite::RunReply {
+            schedule,
+            run,
+            reply,
+        } => put_run_reply(connection, *schedule, run, reply)?,
         AutomationWrite::Prompt(prompt) => connection
             .prepare_cached(
                 "INSERT INTO saved_prompts (id, scope, name, created_at, info)
@@ -262,6 +369,34 @@ pub(crate) fn runs(
         params![schedule.to_string(), RUNS_KEPT],
         "run",
     )
+}
+
+pub(crate) fn runs_with_output(
+    connection: &Connection,
+    schedule: ScheduleId,
+) -> Result<Vec<RetainedRun>, StoreError> {
+    decoded(
+        connection,
+        "SELECT run FROM schedule_runs WHERE schedule = ?1 ORDER BY number DESC LIMIT ?2",
+        params![schedule.to_string(), RUNS_KEPT],
+        "retained run output",
+    )
+}
+
+pub(crate) fn run_reply_span(
+    connection: &Connection,
+    schedule: ScheduleId,
+    number: RunNumber,
+) -> Result<Option<RunReplySpan>, StoreError> {
+    let mut spans = decoded(
+        connection,
+        "SELECT json_extract(run, '$.reply_span') FROM schedule_runs
+         WHERE schedule = ?1 AND number = ?2
+           AND CASE WHEN json_valid(run) THEN json_type(run, '$.reply_span') END = 'object'",
+        params![schedule.to_string(), number.get()],
+        "run reply span",
+    )?;
+    Ok(spans.pop())
 }
 
 /// A hook's deliveries, newest first. Reader side.

@@ -3,8 +3,8 @@ use crate::shell::Shell;
 use vessel_app_kit::{
     Tokens,
     ui::{
-        AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
-        StatefulInteractiveElement as _, Styled as _,
+        AnyElement, Context, IntoElement as _, ParentElement as _, SharedString,
+        StatefulInteractiveElement as _,
     },
     usage_meter::{self, Appearance, Share},
 };
@@ -40,7 +40,7 @@ pub(super) fn render(
         .inventory
         .phase()
         .observation()
-        .map(|inventory| default_pins(&super::sidebar::candidates(inventory, shell.words)))
+        .map(|inventory| default_pins(&super::sidebar::candidates(inventory, shell)))
         .unwrap_or_default();
     let pinned = shell.prefs.settings.usage.pins.contains(&pin, &defaults);
     let body = window_body(shell, window, retained, Some(pinned), tokens);
@@ -54,33 +54,16 @@ pub(super) fn render(
             shell.words
         )
     );
-    let description = if pinned {
-        shell.words.usage().unpin()
-    } else {
-        shell.words.usage().pin()
-    };
-    body.id(vessel_app_kit::ui::SharedString::from(format!(
-        "usage-source-pin-{}-{}",
-        entry.id(),
-        window.id
-    )))
-    .role(gpui::Role::CheckBox)
-    .aria_toggled(if pinned {
-        gpui::Toggled::True
-    } else {
-        gpui::Toggled::False
-    })
-    .aria_label(label)
-    .aria_description(description)
-    .cursor_pointer()
-    .on_click(cx.listener(move |shell, _, window, cx| {
-        if let Some(receipt) = &receipt
-            && super::read_states::current(shell, receipt)
-        {
-            shell.usage_toggle_pin(&machine, ticket, pin.clone(), window, cx);
-        }
-    }))
-    .into_any_element()
+    let id = SharedString::from(format!("usage-source-pin-{}-{}", entry.id(), window.id));
+    super::pins::control(shell, body, id, label, pinned, tokens)
+        .on_click(cx.listener(move |shell, _, window, cx| {
+            if let Some(receipt) = &receipt
+                && super::read_states::current(shell, receipt)
+            {
+                shell.usage_toggle_pin(&machine, ticket, pin.clone(), window, cx);
+            }
+        }))
+        .into_any_element()
 }
 
 fn window_body(

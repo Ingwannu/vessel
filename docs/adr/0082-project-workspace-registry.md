@@ -203,6 +203,27 @@ registry read/mutation handlers, durable metadata/reservations/membership and
 start-admission seams. Creation receipts, actual backing provisioning and actor
 launch remain separate work. No default workspace is synthesized.
 
+### Recovering an interrupted managed provision
+
+[Decision Log]
+
+- Purpose. Preserve the original checkout identity when resuming workspace
+  provision after an interruption.
+- Constraint. The stored worktree receipt proves a checkout was registered.
+  It can outlive the directory or its Git pointer. Provision may also finish
+  while recovery waits for project admission.
+- Decision. Under the retained project admission, reread the workspace
+  and exact reservation. Reuse an already published matching descriptor.
+  Otherwise verify the saved worktree ID, project, canonical path and Git
+  registration before changing its reservation stage or publishing.
+- Alternatives. Publishing from the saved row alone could attach a
+  replacement directory. A missing or changed checkout remains unresolved.
+  Recovery leaves it untouched and retains its reservation.
+- Effects. Recovery adds a read-only checkout check. It runs no setup or
+  cleanup and establishes no public creation entry or plugin execution.
+  If a project's own `.git` is a file, recovery retains the reservation
+  until the linked project layout can supply reciprocal registration proof.
+
 ## One project-file byte budget (V3 row213 correction)
 
 The proto MAX_CONFIG_BYTES is the canonical lower-layer64KiB budget for both

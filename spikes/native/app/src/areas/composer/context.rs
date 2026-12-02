@@ -1,6 +1,7 @@
 //! All producers share this validated intake and the kit's attachment pills.
 //! Source snapshots stay with their composer; replacing or suppressing one
 //! does not mutate another panel's registry or fetch its URL during send.
+//! Open names describe actions on the composer pill's retained snapshot.
 mod intents;
 use crate::shell::Shell;
 use gpui::FocusHandle;
@@ -17,7 +18,7 @@ use vessel_app_view::composer::{
     context::{ContextAttachment, ContextIntent, ContextKind, ContextProblem, ContextScope},
     drafts::DraftKey,
 };
-use vessel_app_view::localization::Number;
+use vessel_app_view::localization::{Number, Translator};
 
 #[derive(Debug)]
 pub(super) struct Preview {
@@ -40,20 +41,12 @@ impl Shell {
         match self.route {
             crate::routes::Route::Draft => Some(DraftKey::New),
             crate::routes::Route::Session => {
-                use vessel_app_view::layout::{LayoutKey, Target};
+                use vessel_app_view::layout::Target;
                 let selected = self.layout_action_context()?;
                 match selected.target()? {
-                    Target::Draft(draft) => match selected.workspace() {
-                        LayoutKey::Workspace { node, workspace } => {
-                            let target = DraftKey::Workspace {
-                                node: *node,
-                                workspace: *workspace,
-                                draft: *draft,
-                            };
-                            self.composer_field(target).map(|_| target)
-                        }
-                        LayoutKey::Session { .. } => None,
-                    },
+                    target @ (Target::Draft(_) | Target::WorkspaceDraft(_)) => self
+                        .admitted_draft_panel(selected.workspace(), target)
+                        .map(DraftKey::from),
                     Target::Agent(session) => self
                         .areas
                         .session
@@ -82,6 +75,7 @@ impl Shell {
             | crate::routes::Route::Settings
             | crate::routes::Route::Schedules
             | crate::routes::Route::Pair
+            | crate::routes::Route::Workspace
             | crate::routes::Route::Plugin => None,
         }
     }
@@ -182,7 +176,6 @@ impl Shell {
     }
 
     /// A scoped seed cannot replace text, suppressed source context or pending bytes.
-    #[cfg(test)]
     pub(crate) fn composer_draft_has_payload(
         &self,
         target: DraftKey,
@@ -243,6 +236,9 @@ impl Shell {
         intent: &ContextIntent,
         cx: &mut Context<'_, Self>,
     ) {
+        if self.workspace_creation_locked(target) {
+            return;
+        }
         if let Some(tray) = self.areas.composer.contexts.get_mut(target) {
             let item = tray.resolve(intent).cloned();
             if let Some(item) = item {
@@ -322,11 +318,9 @@ pub(super) fn tray(
         .map(|(index, (intent, item))| {
             let (open, remove) = intents::callbacks(target, item, intent);
             let words = shell.words.composer();
-            // Paseo names the review pill's press; the others stay unnamed.
             let open = open.map(|click| PillOpen {
                 click,
-                label: matches!(item, ContextAttachment::Review(_))
-                    .then(|| SharedString::from(words.open_review().to_owned())),
+                label: open_label(item, shell.words).map(SharedString::from),
             });
             let (icon, subtitle) = match item {
                 ContextAttachment::WorkspaceFile(file) => {
@@ -383,6 +377,26 @@ pub(super) fn tray(
     Some(attachment_tray().children(pills).into_any_element())
 }
 
+fn open_label(item: &ContextAttachment, translator: &Translator) -> Option<String> {
+    let words = translator.composer();
+    let label = match item {
+        ContextAttachment::Review(_) => words.open_review(),
+        ContextAttachment::Snapshot { kind, .. } => match kind {
+            ContextKind::BrowserElement => words.open_browser_element(),
+            ContextKind::ChatHistory => words.open_chat_history(),
+            ContextKind::PullComment | ContextKind::PullReview | ContextKind::PullCheck => {
+                words.open_context()
+            }
+            ContextKind::Review
+            | ContextKind::ForgeIssue
+            | ContextKind::ForgeChangeRequest
+            | ContextKind::PluginResource => return None,
+        },
+        ContextAttachment::WorkspaceFile(_) => return None,
+    };
+    Some(label.to_owned())
+}
+
 pub(super) fn preview(
     shell: &Shell,
     tokens: &Tokens,
@@ -409,3 +423,6 @@ pub(super) fn preview(
         cx,
     ))
 }
+
+#[cfg(test)]
+mod tests;

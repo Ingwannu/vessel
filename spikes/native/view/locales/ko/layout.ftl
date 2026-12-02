@@ -151,3 +151,14 @@ layout-terminal-profiles = 터미널 프로필
 # New tab panel: the terminal profiles group's pencil, its accessible name
 # (Paseo's workspace.tabs.actions.editTerminalProfiles).
 layout-edit-profiles = 프로필 편집
+
+# 작업공간 동작 메뉴 항목과 작업공간 표시 이름 변경 대화상자의 제목.
+layout-rename-workspace = 작업공간 이름 변경
+# 사용자 지정 이름을 지우고 기본 이름으로 되돌리는 버튼.
+layout-reset-workspace-name = 기본 이름으로 되돌리기
+# 작업공간 표시 이름 입력란이 비어 있을 때 표시하는 안내.
+layout-workspace-name-field = 작업공간 이름
+# 호스트가 이름 변경 또는 기본 이름 복원을 확인한 뒤 표시하는 알림.
+layout-workspace-name-saved = 작업공간 이름을 저장했습니다
+# 호스트가 이름 변경 또는 복원을 확인하지 못했을 때 입력란에 표시하는 오류. 입력은 계속 편집할 수 있다.
+layout-workspace-name-unconfirmed = 호스트가 작업공간 이름 변경을 확인하지 못했습니다.

@@ -108,6 +108,32 @@ table (ADR 0015). The ADR says so.
 
 ## Reuse decision
 
+### Schedule inspection (F-I16, F-I27, F-I41)
+
+Paseo 0.15.4's `inspect_schedule` accepts a schedule ID and returns a
+new-agent schedule and its runs. Vessel already has both typed read
+requests and the authenticated MCP dispatcher. Extending that dispatcher
+keeps the node as the authority and reuses its newest-first, 50-run bound.
+Replacing the run-list tool would remove its existing heartbeat behavior.
+A new RPC would add coordination for a read surface whose two snapshots
+can tolerate a run advancing between requests. The response places Vessel's
+`ScheduleInfo` under `schedule` because that record already has a numeric
+`runs` field. The run records remain under `runs`, with session IDs
+where the scheduler recorded them. A missing schedule, heartbeat, or
+unsupported target reports not found.
+
+### Launch profile discovery (F-I17, F-I41)
+
+Paseo's MCP `list_profiles` reads configured launch bundles. Vessel's
+typed `profile.list` is already the authority for names used by
+`create_schedule`. Reuse the staged MCP offer adapter on the caller's own
+node, with its existing harness filter and the already-recognized tool
+name. The response projects the launch selector, label, harness and
+optional route from the summary. The tool does not need the summary's
+environment variable names. The model field is Vessel's local route
+name. A full import of the staged offer module would also enable
+different tools and their provider probes.
+
 Modify `vessel-mcp` and the settings types. Do not add a crate, do
 not adopt an HTTP library besides the `rmcp` feature the ADR names,
 do not fork a second tool table. Paseo's TypeScript is the behaviour

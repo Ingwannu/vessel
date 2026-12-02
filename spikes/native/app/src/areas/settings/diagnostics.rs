@@ -24,8 +24,9 @@ use vessel_app_kit::dialog::{DialogContent, DialogSize, DialogState, dialog};
 use vessel_app_kit::theme::spacing;
 use vessel_app_kit::toolbar_button::{ToolbarButton, ToolbarConfig, ToolbarIcon, ToolbarInk};
 use vessel_app_kit::ui::{
-    AnyElement, ClipboardItem, Context, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    AnyElement, ClipboardItem, Context, FluentBuilder as _, InteractiveElement as _,
+    IntoElement as _, ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window,
+    div, px,
 };
 use vessel_app_kit::{
     ButtonState, ControlSizing, Tokens, Type, TypeExt as _, assets::Glyph, outline_button, settings,
@@ -39,6 +40,7 @@ use vessel_app_view::prefs::Kept;
 use crate::shell::Shell;
 
 mod agent;
+mod host_exports;
 mod node_log;
 
 pub(super) use agent::diagnostic_button;
@@ -47,6 +49,7 @@ pub(super) use node_log::log_row;
 /// The area's runs, sheets and their dialogs.
 pub(crate) struct State {
     run: Option<Run>,
+    host_exports: Vec<host_exports::Capture>,
     dialog: DialogState,
     tickets: Tickets,
     agent: agent::State,
@@ -57,6 +60,7 @@ impl State {
     pub(crate) fn new(cx: &mut Context<'_, Shell>) -> Self {
         Self {
             run: None,
+            host_exports: Vec::new(),
             dialog: DialogState::new(cx),
             tickets: Tickets::default(),
             agent: agent::State::new(cx),
@@ -76,16 +80,25 @@ impl Shell {
     /// Start a run (again): ask each machine that can answer, and show the
     /// dialog in its progress.
     fn run_diagnostic(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let facts = app_facts(self, window);
+        self.begin_diagnostic(app_facts(self, window), window, cx);
+    }
+
+    fn begin_diagnostic(
+        &mut self,
+        facts: AppFacts,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         let state = &mut self.areas.settings.diagnostics;
         let (run, asks) = Run::start(facts, &self.fleet.machines, &mut state.tickets);
         state.run = Some(run);
+        state.host_exports.clear();
         state.dialog.focus(window, cx);
-        for (machine, ticket) in asks {
+        for (context, ticket) in asks {
             self.command(Command::Diagnostics(Ask {
-                machine,
+                machine: context.machine().clone(),
                 ticket,
-                request: Request::Report,
+                request: Request::Report(context),
             }));
         }
         cx.notify();
@@ -96,6 +109,7 @@ impl Shell {
     pub(super) fn close_app_diagnostic(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let state = &mut self.areas.settings.diagnostics;
         state.run = None;
+        state.host_exports.clear();
         state.dialog.dismissed(window, cx);
         cx.notify();
     }
@@ -110,10 +124,20 @@ impl Shell {
         } = answer;
         let state = &mut self.areas.settings.diagnostics;
         match result {
-            Ok(Reply::Report(report)) => {
-                if let Some(run) = state.run.as_mut() {
-                    let _taken = run.answered(&machine, ticket, Ok(*report));
-                }
+            Ok(Reply::Report {
+                context,
+                report,
+                guard,
+            }) => {
+                state.accept_host_report(
+                    &machine,
+                    host_exports::Capture {
+                        context,
+                        ticket,
+                        guard,
+                    },
+                    *report,
+                );
             }
             Ok(Reply::Agent(diagnostic)) => {
                 // The shared renderer ends the block with a newline; the surface
@@ -154,12 +178,7 @@ fn app_facts(shell: &Shell, window: &Window) -> AppFacts {
     });
     let preferences = match &shell.prefs.kept {
         Kept::File { path } => path.clone(),
-        Kept::ThisLaunch { .. } => shell
-            .t
-            .lang
-            .settings()
-            .kept_why(&shell.prefs.kept)
-            .unwrap_or_default(),
+        Kept::ThisLaunch { .. } => shell.areas.settings.general.hint.to_string(),
     };
     // A browser has no log file and no home folder (`vessel-app-log` and
     // `dirs` are the desktop's): the report leaves both out.
@@ -189,18 +208,22 @@ pub(crate) fn render(
     cx: &mut Context<'_, Shell>,
 ) -> AnyElement {
     let words = shell.words.diagnostics();
+    let direction = shell.reading_direction();
     let run = outline_button("settings-diagnostic-run", words.run(), true, tokens)
         .on_click(cx.listener(|shell, _event, window, cx| shell.run_diagnostic(window, cx)));
-    let card = settings::card(tokens).child(settings::row_at(
-        words.report_title(),
-        Some(words.description().into()),
-        None,
-        Some(run.into_any_element()),
-        true,
-        compact,
-        tokens,
+    let card = settings::card(tokens).child(settings::reading_row(
+        settings::row_at(
+            words.report_title(),
+            Some(words.description().into()),
+            None,
+            Some(run.into_any_element()),
+            true,
+            compact,
+            tokens,
+        ),
+        direction,
     ));
-    settings::section(words.title(), card, tokens).into_any_element()
+    settings::reading_section(words.title(), card, None, direction, tokens).into_any_element()
 }
 
 /// The area's dialogs that are open: the app diagnostic, an agent's
@@ -236,7 +259,15 @@ fn run_dialog(
     let text = run.text();
     let body = text.clone().map_or_else(
         || progress(&run.steps(), shell, tokens),
-        |text| code_surface("settings-diagnostic-text", text, tokens),
+        |text| {
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(spacing::S3))
+                .child(code_surface("settings-diagnostic-text", text, tokens))
+                .children(host_exports::rows(shell, tokens, compact, cx))
+                .into_any_element()
+        },
     );
     let actions = title_actions(
         "settings-diagnostic",
@@ -269,6 +300,7 @@ fn run_dialog(
 fn progress(steps: &[Step], shell: &Shell, tokens: &Tokens) -> AnyElement {
     let words = shell.words.diagnostics();
     let status = tokens.status();
+    let direction = shell.reading_direction();
     let rows = steps.iter().enumerate().map(|(index, step)| {
         let label = match &step.of {
             StepOf::App => words.step_app().to_owned(),
@@ -288,6 +320,7 @@ fn progress(steps: &[Step], shell: &Shell, tokens: &Tokens) -> AnyElement {
         };
         div()
             .flex()
+            .map(|step| direction.row(step))
             .items_center()
             .gap(px(spacing::S2))
             .child(mark)
@@ -295,6 +328,7 @@ fn progress(steps: &[Step], shell: &Shell, tokens: &Tokens) -> AnyElement {
                 div()
                     .type_(Type::Meta)
                     .text_color(tokens.neutral.foreground_muted)
+                    .map(|label| direction.align(label))
                     .child(said.unwrap_or(label)),
             )
     });

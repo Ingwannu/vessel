@@ -35,8 +35,8 @@ use std::{cell::Cell, cell::RefCell, rc::Rc};
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Bounds, Context, Div, ElementId, FocusHandle, Hsla, Pixels, SharedString,
-    Stateful, Window, deferred, div, px, svg,
+    AnyElement, Bounds, Context, Div, ElementId, FocusHandle, Hsla, Pixels, SharedString, Stateful,
+    Window, deferred, div, px, svg,
 };
 
 use crate::assets::Glyph;
@@ -50,6 +50,7 @@ mod initial;
 mod inline;
 mod keys;
 mod lifecycle;
+mod option;
 mod pages;
 mod panel;
 mod probe;
@@ -57,8 +58,10 @@ mod rows;
 mod send;
 #[cfg(test)]
 mod sheet_drag_tests;
+mod state;
 pub use initial::{initial_of, initial_tile};
 pub use inline::combobox_inline;
+pub use option::ComboRow;
 pub use probe::anchor_probe;
 pub use rows::RowRole;
 pub use send::{SendKind, send_button};
@@ -288,73 +291,6 @@ pub enum Leading {
     /// A project's mark: its initial on a tile ([`initial_tile`]).
     Initial(SharedString),
 }
-/// One row of a list.
-#[derive(Debug, Clone, PartialEq)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "independent facts a caller sets per row (opens, checked, disabled, separated)"
-)]
-pub struct ComboRow {
-    /// Its words.
-    pub label: SharedString,
-    /// A line under them, muted (a mode's description, why an agent
-    /// cannot start).
-    pub detail: Option<SharedString>,
-    /// What leads it.
-    pub leading: Option<Leading>,
-    /// Words at its right, muted ("3 models", "Loading").
-    pub trailing: Option<SharedString>,
-    /// It opens a list of its own (a chevron at its right).
-    pub opens: bool,
-    /// It is the one in effect (a check at its right).
-    pub checked: bool,
-    /// It cannot be chosen now.
-    pub disabled: bool,
-    /// A heading drawn above it (a group's name).
-    pub heading: Option<SharedString>,
-    /// A switch at its right, on or off (choosing the row flips it): an
-    /// agent's on/off option at the top of the model list.
-    pub switch: Option<bool>,
-    /// A line under the label, muted, that may wrap (what an option is).
-    pub note: Option<SharedString>,
-    /// The whole label, when `label` is a shortened form of it (a branch
-    /// cut in its middle): shown in a code-face tooltip on hover, as the
-    /// kit's tooltip shows one (nothing on touch).
-    pub tooltip: Option<SharedString>,
-    /// The page it opens beside the list while the list has submenus
-    /// ([`ComboboxState::set_submenus`]): a press, Enter or the pointer at
-    /// rest opens it there and the screen's `chose` is not called.
-    pub page: Option<crate::submenu::PageId>,
-    /// A rule above it when a row is shown before it (Paseo's
-    /// `MenuSeparator`: Create label after the labels, TRACKER 807).
-    pub separated: bool,
-    /// What it is to assistive technology (TRACKER 808).
-    pub role: RowRole,
-}
-
-impl ComboRow {
-    /// A plain row.
-    #[must_use]
-    pub fn new(label: impl Into<SharedString>) -> Self {
-        Self {
-            label: label.into(),
-            detail: None,
-            leading: None,
-            trailing: None,
-            opens: false,
-            checked: false,
-            disabled: false,
-            heading: None,
-            switch: None,
-            note: None,
-            tooltip: None,
-            page: None,
-            separated: false,
-            role: RowRole::Button,
-        }
-    }
-}
-
 /// What sits above the rows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ComboHeader {
@@ -430,114 +366,6 @@ impl RowPlaces {
             places.push(crate::tooltip::Place::default());
         }
         places.get(index).cloned().unwrap_or_default()
-    }
-}
-
-impl ComboboxState {
-    /// A closed list; its search row redraws its owner as it is typed in.
-    pub fn new<V: 'static>(window: &mut Window, cx: &mut Context<'_, V>) -> Self {
-        let search = TextField::with_change(
-            "",
-            |_owner: &mut V, _text, _window, _cx| {},
-            |_owner: &mut V, _text, cx| cx.notify(),
-            window,
-            cx,
-        );
-        Self {
-            open: false,
-            cycle: Rc::new(()),
-            sheet: Rc::default(),
-            return_to: crate::focus::ReturnFocus::default(),
-            highlighted: None,
-            highlighted_label: None,
-            focus: cx.focus_handle(),
-            search,
-            header_leading: None,
-            anchor: Rc::new(Cell::new(None)),
-            tips: crate::Tooltips::new(),
-            tip_places: RowPlaces::default(),
-            submenus: None,
-            submenu_depth: 0,
-        }
-    }
-
-    /// Replace the provider header's leading artwork as its list changes.
-    /// Kept in control state so existing header literals and callers retain
-    /// their no-artwork behaviour; no node identity enters the kit.
-    pub fn set_header_leading(&mut self, leading: Option<Leading>) {
-        self.header_leading = leading;
-    }
-
-    /// Whether it is open.
-    #[must_use]
-    pub const fn is_open(&self) -> bool {
-        self.open
-    }
-
-    /// What is typed in its search row.
-    #[must_use]
-    pub fn query(&self, cx: &App) -> String {
-        self.search.text(cx)
-    }
-
-    /// Put this in the trigger: it notes where the trigger is drawn, for
-    /// the list to open from.
-    #[must_use]
-    pub fn anchor(&self) -> AnyElement {
-        anchor_probe(&self.anchor)
-    }
-
-    /// Open next from where another trigger was drawn (one list shared by
-    /// several triggers: a pill per feature, a row of the features sheet).
-    pub fn set_anchor(&self, bounds: Option<Bounds<Pixels>>) {
-        self.anchor.set(bounds);
-    }
-
-    fn step(&mut self, rows: &[ComboRow], forward: bool) {
-        let count = rows.len();
-        if count == 0 {
-            return;
-        }
-        let mut at = self.highlight_in(rows);
-        for _ in 0..count {
-            let next = match (at, forward) {
-                (None, true) => 0,
-                (None | Some(0), false) => count.saturating_sub(1),
-                (Some(index), true) => index.saturating_add(1).checked_rem(count).unwrap_or(0),
-                (Some(index), false) => index.saturating_sub(1),
-            };
-            at = Some(next);
-            if let Some(row) = rows.get(next).filter(|row| !row.disabled) {
-                self.highlighted = at;
-                self.highlighted_label = Some(row.label.clone());
-                return;
-            }
-        }
-    }
-
-    fn choice(&self, rows: &[ComboRow]) -> Option<usize> {
-        // A query/probe can replace rows after the highlight was set.
-        // Recheck availability at activation rather than trusting its index.
-        self.highlight_in(rows)
-            .filter(|index| rows.get(*index).is_some_and(|row| !row.disabled))
-    }
-
-    /// The highlighted row among `rows`: at its index while the row there
-    /// is the one highlighted, else the row of that label nearest to it
-    /// (rows were added or removed above it); none when it is gone.
-    fn highlight_in(&self, rows: &[ComboRow]) -> Option<usize> {
-        let index = self.highlighted?;
-        let Some(label) = &self.highlighted_label else {
-            return Some(index);
-        };
-        if rows.get(index).is_some_and(|row| &row.label == label) {
-            return Some(index);
-        }
-        rows.iter()
-            .enumerate()
-            .filter(|(_, row)| &row.label == label)
-            .min_by_key(|(at, _)| at.abs_diff(index))
-            .map(|(at, _)| at)
     }
 }
 

@@ -121,6 +121,7 @@ mod support {
                     | AgentOutput::Usage(_)
                     | AgentOutput::Introduced(_) => continue,
                     AgentOutput::Event(event) => Seen::Event(event),
+                    AgentOutput::InputEcho { .. } => panic!("this fixture used unkeyed input"),
                     AgentOutput::Options(options) => Seen::Options(options),
                     AgentOutput::Disconnected(disconnect) => {
                         self.disconnect = Some(disconnect);

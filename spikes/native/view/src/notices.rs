@@ -16,9 +16,10 @@
 
 use std::collections::HashMap;
 
-use vessel_proto::SessionId;
+use vessel_proto::{NodeId, SessionId};
 
 use crate::board::{Card, Fleet, Phrase};
+use crate::localization::Translator;
 
 mod announce;
 pub mod claims;
@@ -37,6 +38,28 @@ pub enum NoticeKind {
     Finished,
 }
 
+impl NoticeKind {
+    /// The system notification title for a session transition.
+    #[must_use]
+    pub fn session_title(self, catalog: &Translator) -> &str {
+        let words = catalog.notifications();
+        match self {
+            Self::NeedsYou => words.session_needs_input(),
+            Self::Finished => words.session_finished(),
+        }
+    }
+
+    /// The system notification title for a terminal transition.
+    #[must_use]
+    pub fn terminal_title(self, catalog: &Translator) -> &str {
+        let words = catalog.notifications();
+        match self {
+            Self::NeedsYou => words.terminal_needs_input(),
+            Self::Finished => words.terminal_finished(),
+        }
+    }
+}
+
 /// One thing to tell.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Notice {
@@ -44,6 +67,8 @@ pub struct Notice {
     pub kind: NoticeKind,
     /// The session's machine.
     pub machine: String,
+    /// The node that produced this transition, kept through deferred delivery.
+    pub node: Option<NodeId>,
     /// The session.
     pub session: SessionId,
     /// Its name, for the notification's body.
@@ -79,18 +104,29 @@ fn doing(card: &Card) -> Doing {
 /// nothing.
 #[must_use]
 pub fn notices(before: &Fleet, after: &Fleet) -> Vec<Notice> {
-    let was: HashMap<(&str, SessionId), Doing> = before
+    // Reusing a saved name for a different node is a first sighting.
+    let was: HashMap<_, _> = before
         .machines
         .iter()
-        .flat_map(|machine| &machine.sessions)
-        .map(|card| ((card.machine.as_str(), card.session), doing(card)))
+        .flat_map(|machine| {
+            machine
+                .sessions
+                .iter()
+                .map(move |card| (machine.node, card))
+        })
+        .map(|(node, card)| ((card.machine.as_str(), node, card.session), doing(card)))
         .collect();
     after
         .machines
         .iter()
-        .flat_map(|machine| &machine.sessions)
-        .filter_map(|card| {
-            let then = *was.get(&(card.machine.as_str(), card.session))?;
+        .flat_map(|machine| {
+            machine
+                .sessions
+                .iter()
+                .map(move |card| (machine.node, card))
+        })
+        .filter_map(|(node, card)| {
+            let then = *was.get(&(card.machine.as_str(), node, card.session))?;
             let kind = match (doing(card), then) {
                 (Doing::NeedsYou, Doing::Working | Doing::Resting) => NoticeKind::NeedsYou,
                 // A failure is not announced (Paseo never notifies an
@@ -106,6 +142,7 @@ pub fn notices(before: &Fleet, after: &Fleet) -> Vec<Notice> {
             Some(Notice {
                 kind,
                 machine: card.machine.clone(),
+                node,
                 session: card.session,
                 title: card.title.clone(),
             })

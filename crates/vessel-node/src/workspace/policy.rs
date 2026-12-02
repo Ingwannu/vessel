@@ -63,6 +63,10 @@ pub(crate) fn refuse_agents(principal: &Principal, method: Method) -> Result<(),
     ) {
         "a repository's scripts run where a person approved them and a person asked; an agent \
          runs commands with its own tools"
+    } else if matches!(method, Method::CreateWorkspaceSession) {
+        "only a person may start a chat in a registry workspace"
+    } else if matches!(method, Method::RestoreWorkspace) {
+        "only a person may restore a workspace"
     } else if matches!(method, Method::DetachSession) {
         "only a person may make a managed child independent"
     } else if matches!(method, Method::GetAgentDiagnostic | Method::ReadNodeLog) {
@@ -124,12 +128,15 @@ const fn refused(method: Method) -> bool {
         | Method::StartWorkspaceScript
         | Method::StopWorkspaceScript
         | Method::RestartWorkspaceScript
+        | Method::SubmitPrompt
+        | Method::ObservePromptReceipt
         | Method::GetWorkspaceServiceEnv
         | Method::GetServiceSettings
         | Method::SetServiceGateway
         | Method::SetServiceExposure
-        | Method::ListWorkspaceLabels | Method::AssignWorkspaceLabel | Method::UpdateWorkspaceLabel | Method::InspectWorkspaceLabelDelete | Method::DeleteWorkspaceLabel | Method::ReleaseWorkspaceAutomation | Method::GetRegistry | Method::ListWorkspaces | Method::GetWorkspace | Method::RenameWorkspace | Method::PinWorkspace
+        | Method::ListWorkspaceLabels | Method::AssignWorkspaceLabel | Method::UpdateWorkspaceLabel | Method::InspectWorkspaceLabelDelete | Method::DeleteWorkspaceLabel | Method::ReleaseWorkspaceAutomation | Method::GetRegistry | Method::ListWorkspaces | Method::GetWorkspace | Method::CreateWorkspaceSession | Method::RestoreWorkspace | Method::RenameWorkspace | Method::PinWorkspace
         | Method::AddProject
+        | Method::OpenProjectWorkspace
         // Add project's folder suggestions and the icons a person sees
         // (ADR 0112): a person's, as Add project is.
         | Method::SuggestFolders
@@ -252,6 +259,10 @@ const fn refused(method: Method) -> bool {
         // The pane's reads (ADR 0088): what `pr.get` shows, in full.
         | Method::GetPullTimeline
         | Method::GetCheckDetails
+        | Method::StartChangeWatch
+        | Method::StopOwnChangeWatch
+        | Method::ListBackgroundWork
+        | Method::StopBackgroundWork
         // Not workspace calls: held to the scopes, ownership and limits
         // every agent is (ADR 0013, `guard`), not to this rule.
         // Schedules (protocol 11) are held to theirs (ADR 0033,
@@ -524,6 +535,7 @@ mod tests {
             Method::DeleteWorkspaceLabel,
             Method::ListWorkspaces,
             Method::GetWorkspace,
+            Method::RestoreWorkspace,
             Method::RenameWorkspace,
             Method::PinWorkspace,
         ] {

@@ -3,7 +3,7 @@
 //! loop's other half is `agent`).
 
 use vessel_proto::prompt_context::agent_text;
-use vessel_proto::{AgentEvent, ContentBlock, OptionChoice};
+use vessel_proto::{ContentBlock, OptionChoice};
 
 use super::super::wire::{HostAnswer, HostRequest, Outgoing, OutgoingBlock, OutgoingMessage};
 use super::{Session, Turn};
@@ -17,9 +17,10 @@ impl Session {
             Command::Prompt {
                 content,
                 context: side,
+                message,
                 reply,
                 ..
-            } => self.prompt(content, side, reply).await,
+            } => self.prompt(content, side, message, reply).await,
             Command::CancelTurn { reply } => {
                 self.cancel().await;
                 answer(reply, Ok(()));
@@ -57,6 +58,7 @@ impl Session {
         &mut self,
         content: Vec<ContentBlock>,
         side: Option<crate::PromptContext>,
+        message: Option<vessel_proto::timeline::ClientMessageId>,
         reply: Reply,
     ) {
         if self.turn != Turn::Idle {
@@ -110,7 +112,8 @@ impl Session {
             cancelled: false,
             failure: None,
         };
-        self.emit(AgentEvent::TurnStarted { content }).await;
+        self.output(crate::AgentOutput::started(content, message))
+            .await;
         answer(reply, Ok(()));
     }
 

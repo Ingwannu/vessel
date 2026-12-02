@@ -1,6 +1,8 @@
 //! Platform-independent status projection. Membership and root eligibility are
 //! supplied by the workspace owner; unknown facts are never silently zero/Done.
 
+use vessel_proto::inbox_attention::AgentStateBucket;
+
 /// Highest-priority current state of a session or workspace rollup.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Bucket {
@@ -25,6 +27,18 @@ impl Bucket {
         Self::Review,
         Self::Done,
     ];
+}
+
+impl From<AgentStateBucket> for Bucket {
+    fn from(bucket: AgentStateBucket) -> Self {
+        match bucket {
+            AgentStateBucket::NeedsInput => Self::NeedsInput,
+            AgentStateBucket::Failed => Self::Failed,
+            AgentStateBucket::Working => Self::Working,
+            AgentStateBucket::Review => Self::Review,
+            AgentStateBucket::Done => Self::Done,
+        }
+    }
 }
 
 /// Aggregate icon state used by browser/desktop host adapters when supported.

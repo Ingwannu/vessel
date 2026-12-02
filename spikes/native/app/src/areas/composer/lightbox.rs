@@ -29,7 +29,8 @@ use gpui::{
 };
 use vessel_app_kit::icon_chrome::Presence;
 use vessel_app_kit::ui::{App, Context, Pixels, Point, Window};
-use vessel_app_view::composer::sent::{Picture, Sent};
+use vessel_app_view::composer::drafts::DraftKey;
+use vessel_app_view::composer::sent::{Picture, Pictures, Sent};
 use vessel_app_view::composer::viewer::{Position, Viewport};
 use vessel_proto::AttachmentRef;
 
@@ -168,10 +169,40 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        let _retry = self.areas.composer.sent.borrow_mut().retry_failed(&sent);
         self.areas
             .composer
             .lightbox
             .open(Preview::Sent { sent, file }, window, cx);
+        cx.notify();
+    }
+
+    fn sent_image_retry_source(&self) -> Option<&Sent> {
+        let Preview::Sent { sent, file } = self.areas.composer.lightbox.preview.as_ref()? else {
+            return None;
+        };
+        if sent.attachment != file.id || !Pictures::shows(file) {
+            return None;
+        }
+        let binding = self.areas.session.open.as_ref()?.binding.as_ref()?;
+        (self.composer_destination()
+            == Some(DraftKey::Session {
+                session: sent.session,
+            })
+            && self
+                .attachment_connection_for_open(&binding.host, sent.session)
+                .as_ref()
+                == Some(&sent.connection))
+        .then_some(sent)
+    }
+
+    fn retry_sent_image(&mut self, captured: &Sent, cx: &mut Context<'_, Self>) {
+        if self.sent_image_retry_source() != Some(captured)
+            || !self.areas.composer.sent.borrow_mut().retry_failed(captured)
+        {
+            return;
+        }
+        self.sent_reads();
         cx.notify();
     }
 

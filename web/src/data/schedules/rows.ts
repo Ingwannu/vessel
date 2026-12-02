@@ -1,8 +1,7 @@
-// Display and action eligibility for the node's schedule state. A session
-// missing from this tab's directory can be loading or archived, so the
-// directory supplies names and marks only. The node owns terminal states.
+// Directory absence is evidence only from the row's own fully listed
+// connection. Derivation affects the display and never writes node state.
 import { sinceLabel } from "../board";
-import { folderName } from "../format";
+import { shortenPath } from "../workspace/add-project/paths";
 import type { NodeKey } from "../../wire/bridge";
 import type {
   Cadence,
@@ -11,7 +10,6 @@ import type {
   ScheduleState,
   SessionInfo,
 } from "../../wire/proto";
-import { sessionName } from "../titles";
 
 export type ScheduleBucket = "active" | "ended";
 export type ScheduleAction = "pause" | "resume" | "run" | "delete";
@@ -20,6 +18,7 @@ export type SchedulePending = ScheduleAction | "change_cadence";
 export interface ScheduleRow {
   node: NodeKey;
   info: ScheduleInfo;
+  generation: symbol;
   pending?: SchedulePending;
   heartbeatRoute?: symbol;
 }
@@ -48,13 +47,21 @@ export function isHeartbeat(info: ScheduleInfo): boolean {
   return info.definition.target.kind === "session";
 }
 
-export function bucket(state: ScheduleState): ScheduleBucket {
-  return state.state === "active" || state.state === "paused"
-    ? "active"
-    : "ended";
+export function bucket(state: ScheduleStatus): ScheduleBucket {
+  return state === "Active" || state === "Paused" ? "active" : "ended";
 }
 
-export function stateLabel(state: ScheduleState): string {
+export type ScheduleStatus =
+  | "Active"
+  | "Paused"
+  | "Expired"
+  | "Finished"
+  | "Creator gone"
+  | "Target gone"
+  | "Ended"
+  | "Unknown";
+
+function stateLabel(state: ScheduleState): ScheduleStatus {
   switch (state.state) {
     case "active":
       return "Active";
@@ -78,8 +85,33 @@ export function stateLabel(state: ScheduleState): string {
   }
 }
 
-export function rowActions(info: ScheduleInfo): readonly ScheduleAction[] {
-  if (isHeartbeat(info) || bucket(info.state) === "ended") return ["delete"];
+export function scheduleStatus(
+  info: ScheduleInfo,
+  now: number,
+  sessions: readonly SessionInfo[] | undefined,
+  pending?: SchedulePending,
+): ScheduleStatus {
+  const { ends_at, target } = info.definition;
+  if (ends_at != null && Date.parse(ends_at) <= now) return "Expired";
+  if (
+    target.kind === "session" &&
+    sessions !== undefined &&
+    !sessions.some(({ id }) => id === target.session)
+  )
+    return "Target gone";
+  const state = stateLabel(info.state);
+  if (bucket(state) === "active") {
+    if (pending === "pause") return "Paused";
+    if (pending === "resume") return "Active";
+  }
+  return state;
+}
+
+export function rowActions(
+  info: ScheduleInfo,
+  state: ScheduleStatus = stateLabel(info.state),
+): readonly ScheduleAction[] {
+  if (isHeartbeat(info) || bucket(state) === "ended") return ["delete"];
   const actions: ScheduleAction[] = [
     info.state.state === "active" ? "pause" : "resume",
   ];
@@ -101,16 +133,21 @@ export function scheduleTarget(
   switch (target.kind) {
     case "unknown":
       return { label: "Unknown target" };
-    case "new_session":
+    case "new_session": {
+      const cwd = target.spec.cwd ?? "";
       return {
-        label: projectName ?? folderName(target.spec.cwd) ?? "New agent",
+        label: projectName ?? (cwd === "" ? "New agent" : shortenPath(cwd)),
         harness: target.spec.harness,
       };
+    }
     case "session": {
       const session = sessions.find((entry) => entry.id === target.session);
-      return session === undefined
-        ? { label: "Agent unavailable" }
-        : { label: sessionName(session), harness: session.spec.harness };
+      if (session === undefined) return { label: "Agent unavailable" };
+      const title = session.title?.trim() ?? "";
+      return {
+        label: title === "" ? "Untitled agent" : title,
+        harness: session.spec.harness,
+      };
     }
   }
 }
@@ -206,6 +243,7 @@ export function scheduleMeta(
   machine: string | null,
   now: number,
   pending: SchedulePending | undefined,
+  state: ScheduleStatus = scheduleStatus(info, now, undefined, pending),
 ): string[] {
   const meta = [
     cadenceLabel(info.definition.cadence),
@@ -214,7 +252,7 @@ export function scheduleMeta(
       ? "Never run"
       : `Last run ${sinceLabel(info.last_run.at, now)}`,
   ];
-  if (info.state.state === "active" && pending !== "pause") {
+  if (state === "Active" && info.state.state === "active") {
     const next = nextRun(info.state.next_due, now);
     if (next !== null) meta.push(next);
   }

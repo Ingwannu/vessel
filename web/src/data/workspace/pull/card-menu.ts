@@ -69,6 +69,8 @@ export function brand(repo: RepoRef): string {
   switch (repo.kind) {
     case "github":
       return "GitHub";
+    case "gitlab":
+      return "GitLab";
     case "unknown":
       return repo.host;
   }

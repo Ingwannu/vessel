@@ -489,7 +489,7 @@ mod tests {
         assert!(one.contains(ip("::ffff:192.0.2.7")));
         assert!(!one.contains(ip("192.0.2.8")));
         let net: TrustedProxy = "10.0.0.0/8".parse().unwrap();
-        assert!(net.contains(ip("10.200.3.4")));
+        assert!(net.contains(ip("10.201.3.4")));
         assert!(!net.contains(ip("11.0.0.1")));
         let six: TrustedProxy = "fd00::/8".parse().unwrap();
         assert!(six.contains(ip("fd12::1")));

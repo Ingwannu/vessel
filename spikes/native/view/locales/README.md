@@ -1,7 +1,7 @@
 # App translations
 
-English defines the typed Rust API; Korean must translate every message with
-exactly the same variables. Files are embedded at build time. Never edit the
+English defines the typed Rust API. Shipped catalogs must translate every
+message with exactly the same variables. Files are embedded at build time. Never edit the
 generated Rust: adding a string or language needs only Fluent files and its
 normal typed caller.
 
@@ -19,8 +19,8 @@ compiler-checked, not collection indexes.
    `chat-outline.ftl` has keys starting `chat-outline-`, such as
    `chat-outline-label`; its Rust getter is `catalog.chat_outline().label()`.
    Add the key to `en/<area>.ftl`, with a comment naming its screen, context,
-   values, and whether it must stay short. Add its whole Korean message to
-   `ko/<area>.ftl` with the same variables.
+   values, and whether it must stay short. Add its whole message to
+   every shipped catalog with the same variables.
 2. Use the generated method: `catalog.pairing().title()` for a plain label.
    A value produces a required, typed argument; count selectors receive
    `Number::count(count)`, not a formatted string. Unknown keys and omitted
@@ -69,8 +69,8 @@ by its own name, after System. Move it here only when the report says
 `0 missing`, `complete=true` for every shipped language, with no syntax,
 variable or format-rule errors; include the complete native gate at package close.
 Coverage covers migrated messages only: until every table moves, remaining
-screens still use the English/Korean tables. The partial Japanese folder lives
-only in `view/tests/fixtures/locales/`, never in the shipped registry.
+screens still use the English/Korean tables. The partial Japanese fixture in
+`view/tests/fixtures/locales/` is separate from the shipped Japanese catalog.
 
 ```bash
 scripts/locale-coverage.sh                           # shipped catalogs
@@ -87,9 +87,59 @@ unset it when checking that General's language change applies immediately.
 Use dark/light themes and desktop/phone sizes as described in the native README.
 
 
-During the staged migration, published languages are English and Korean.
-Coverage counts the Fluent catalog. Finish the remaining legacy-table
-migration before publishing a third language for the whole app.
+The native app embeds the nine Paseo 0.18.1 Fluent locales: Arabic, English,
+Spanish, French, Japanese, Korean, Brazilian Portuguese, Russian and
+Simplified Chinese.
+Each has every message in the current typed API, including the Settings
+navigation and the first-run theme picker. Remaining legacy Rust text tables
+use English for the additional locales until those areas migrate. Full Fluent
+coverage therefore cannot be used to claim full application localization.
+The [Arabic](ar/PASEO-SOURCES.tsv), [Spanish](es/PASEO-SOURCES.tsv),
+[French](fr/PASEO-SOURCES.tsv),
+[Japanese](ja/PASEO-SOURCES.tsv), [Brazilian Portuguese](pt-BR/PASEO-SOURCES.tsv),
+[Russian](ru/PASEO-SOURCES.tsv) and [Simplified Chinese](zh-CN/PASEO-SOURCES.tsv)
+folders record the pinned text sources and their
+[upstream license](es/PASEO-LICENSE.txt). The language picker also uses the
+native and translated language names from the pinned `locales.ts` literals.
+See [language review](REVIEW.md) for the remaining platform and linguistic
+checks.
+
+### Native entry points using the active catalog
+
+Board and Archive headings, scope, search, empty states, pagination and
+action labels use Fluent. General, Appearance, connection status,
+idle-agent cleanup and About’s connected-machine rows use the active
+language. Diagnostics obtains its launch-only storage reason from the
+same prepared message as General.
+
+Explorer tabs, file search modes and results, sort choices, loading,
+read and retry captions use Fluent. In Arabic the viewer’s Back control
+moves to the reading edge while paths, source and editable text keep
+their own layout and values. Command palette results and Settings/theme
+captions are prepared in the selected language, and a language change
+keeps the search field. Sidebar status headings and badges use one
+localized bucket, also included in a session row’s accessible name.
+
+Conversation permission requests localize their built-in prompts and
+once actions. An agent’s scoped grants, tool commands and plan content
+remain literal.
+
+### Remaining native text
+
+- The board’s card origin and some lifecycle dialog bodies and outcomes.
+- [Conversation](../src/text/conversation/) questions, settled responses,
+  detailed timeline statuses and other unmigrated messages.
+- [Workspace](../src/text/workspace/) actions, operations, counts and
+  diagnostic details, including some Explorer menus and editor dialogs.
+- [Git](../src/text/git/), [providers](../src/text/agents/),
+  [devices](../src/text/devices/) and [Sync](../src/text/sync/) settings
+  and operations.
+- [Machine-book load faults](../src/text/files.rs), [sidebar](../src/text/sidebar.rs)
+  controls and [shared session captions](../src/text/app.rs), including
+  the palette’s live session status detail.
+
+The independent React page has its own text resources. The native catalog
+work does not extend the page or certify a mobile package.
 
 ## Move an area
 
@@ -155,8 +205,11 @@ terminology, has no untranslated diagnostic argument and remains concise where
 marked short. Use PARTICLE for a variable ending when the particle can vary.
 The coverage report checks shape, not the meaning of the Korean sentence.
 
-System uses the host provider's preferred tags in order: exact then base for
-each tag, English only if no embedded language matches. An explicit choice wins;
+System uses the host provider's preferred tags in order: exact then compatible
+base or regional catalog, with English only if no embedded language matches.
+Paseo's bare Portuguese and Chinese tags map to Brazilian Portuguese and
+Simplified Chinese when those catalogs are present. European Portuguese and
+Traditional Chinese do not select those catalogs. An explicit choice wins;
 VESSEL_APP_LANG remains the checking override. Selection and catalog preparation
 happen before drawing or at a preference event, never per frame. This is local
 state; no host language request is sent.

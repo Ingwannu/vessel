@@ -25,3 +25,15 @@ notifications-test-handed = Vessel이 알림을 운영체제에 넘겼습니다.
 notifications-test-sounded = Vessel이 이 시스템에 소리 재생을 요청했습니다. 소리만은 알림을 보내지 않습니다.
 notifications-test-failed = 시험 알림을 보내지 못했습니다
 notifications-test-no-bus = 세션 버스가 없어 데스크톱 알림 서비스에 닿을 수 없습니다.
+
+# Title of a system notification when a session needs a reply or permission.
+notifications-session-needs-input = 세션이 응답을 기다립니다
+
+# Title of a system notification for a finished session.
+notifications-session-finished = 세션이 끝났습니다
+
+# Title of a system notification when a terminal is waiting for input.
+notifications-terminal-needs-input = 터미널이 입력을 기다립니다
+
+# Title of a system notification for a finished terminal.
+notifications-terminal-finished = 터미널이 끝났습니다

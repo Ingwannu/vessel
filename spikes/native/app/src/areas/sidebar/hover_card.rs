@@ -313,7 +313,7 @@ fn checks_row(
         ForgeKind::Github => {
             agent_mark_muted(Some(GITHUB), Size::Twelve, Space::Compact, tokens).into_any_element()
         }
-        ForgeKind::Unknown => {
+        ForgeKind::Gitlab | ForgeKind::Unknown => {
             glyph(Glyph::PullRequest, GLYPH, neutral.foreground_muted).into_any_element()
         }
     };

@@ -9,6 +9,7 @@ mod leases;
 mod placement;
 mod project_reference;
 mod read;
+mod retained;
 mod retirement;
 #[cfg(test)]
 mod tests;
@@ -36,12 +37,15 @@ pub use archive::{
 pub(crate) use archive::{owns_backing as archive_owns_backing, read as archive_claim};
 pub(crate) use lease_read::{current as resource_run, pending as pending_starts};
 pub use placement::{MAX_ARCHIVED_WORKSPACES, Placement};
-pub(crate) use placement::{Register, archive_stranded, register, unregistered_placed};
+pub(crate) use placement::{
+    Register, Registration, archive_stranded, register, unregistered_placed,
+};
 pub(crate) use project_reference::read as project_reference;
 pub(crate) use project_reference::{find as project_reference_in, worktree as worktree_reference};
 pub(crate) use read::{
     load, memberships as workspace_memberships, reservation, resource_owner, workspace,
 };
+pub(crate) use retained::RetainedTransition;
 pub(crate) use retirement::worktree_debt;
 pub(crate) use write::apply;
 
@@ -167,6 +171,11 @@ pub(crate) enum RegistryWrite {
     SettleArchive {
         claim: WorkspaceArchiveClaim,
         settlement: ArchiveSettlement,
+    },
+    RetainedLifecycle {
+        workspace: WorkspaceId,
+        expected: RegistryRevision,
+        transition: RetainedTransition,
     },
     MemberChanged(WorkspaceResource),
     MemberJoined(WorkspaceStartLease),

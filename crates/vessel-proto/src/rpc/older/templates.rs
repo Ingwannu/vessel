@@ -105,9 +105,18 @@ pub(super) fn schedule_run(
     run: &crate::automation::ScheduleRun,
     protocol: ProtocolVersion,
 ) -> Option<crate::automation::ScheduleRun> {
-    (run.archive.is_some() && !crate::automation::serves_schedule_isolation(protocol)).then(|| {
+    let clear_archive =
+        run.archive.is_some() && !crate::automation::serves_schedule_isolation(protocol);
+    let clear_output =
+        run.output.is_some() && !crate::automation::serves_schedule_run_output(protocol);
+    (clear_archive || clear_output).then(|| {
         let mut older = run.clone();
-        older.archive = None;
+        if clear_archive {
+            older.archive = None;
+        }
+        if clear_output {
+            older.output = None;
+        }
         older
     })
 }

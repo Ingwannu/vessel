@@ -3,6 +3,63 @@
 Status: ruled by the coordinator (2026-11-19); the page side is built
 (below, "Page"); native follows on the app line.
 
+## Native image decode recovery (F-F40)
+
+The native Files image pane shows loading until the shared decoder has
+settled. A file whose verified bytes cannot be decoded shows the existing
+localized image error. The same pane displays a later valid revision when
+the existing observation and read flow supplies it.
+
+The transfer and decoder have separate responsibilities. A content hash
+verifies the bytes read from disk, while the cached decoder decides whether
+they can render. The pane reads the decoder's result during rendering so an
+error stays with that exact asset. A later revision uses the existing
+zoom and fit path without inheriting the previous image's error.
+
+## Native Markdown front matter selection (F-F38)
+
+Paseo makes each metadata key and value selectable in Preview. Vessel's
+native table now uses the kit's existing literal-text renderer for those
+cells. It uses the same pointer selection and copy shortcuts as the body
+while preserving the rendered YAML value as text, including Markdown and
+HTML characters.
+
+Key and value cells have separate retained view identities. The file path
+and literal cell content determine when the renderer replaces its text. A
+metadata-only edit can therefore refresh the cell even if the Markdown body
+stays the same. The existing table layout, parser bounds and link handling
+still own their respective parts of the preview.
+
+The synthetic GPUI fixture runs from `spikes/native` with
+`cargo test --locked -p vessel-app --bin vessel-app markdown_preview_front_matter_cells_copy_literal_text`.
+
+## Native Source recovery (F-F13, F-F34, F-F35)
+
+The Source pane's failed initial read offers Retry, as Paseo's
+`file-panels/source/panel.tsx` does. The open editor keeps its file,
+workspace, and viewer settings as it starts the same bounded `file.read`
+again. The button carries its opening's identity because a queued press
+can arrive after the user leaves or reopens that path. The next disk
+answer re-enters the normal Source load path. Recovery is available before
+a text buffer has loaded, so it cannot replace a live draft.
+
+For F-F8 and F-F29, the same viewer recognizes an initial Not found as a
+missing disk version. Its first observation starts from Missing, so a
+recreated file triggers a read even if it returned before the watch began
+or its text matches an editor retained through deletion. Unknown hashes
+remain distinct because a large present file can legitimately lack one.
+The watch and the normal reconcile step share the existing bounded read
+and registered workspace scope.
+
+After a loaded file is deleted, native Source offers **Copy draft** when
+the open buffer has edits. Paseo preserves that buffer in its deletion
+conflict. The native recovery action copies the live editor text to the
+clipboard and keeps the buffer and conflict open. Copy reads the editor
+synchronously because a change notification may still be queued. It also
+checks the Source opening so a delayed click cannot copy a later draft for
+the same path. This action keeps recovery available without issuing another
+workspace write or changing the download of saved bytes.
+
 ## Paseo (pinned 1c00b365c, 0.15.4, `packages/app/src/file-panels/`)
 
 - `catalog.ts`: built-in panels in resolver order: Markdown (`md`,
@@ -186,3 +243,22 @@ viewers take from the existing watch. No node change is needed.
 4. The other differences are accepted. Order: TRACKER 234 through the
    node reviewer, then the native sheet with Paseo's four methods only,
    then these viewers.
+
+## 0.18.1 width and retained views
+
+The Markdown reading frame uses the same appearance width as the
+conversation. Default and Wide set the reading cap, and Full fills the
+available file pane. The cap covers the front matter table and the body
+together. Narrow panes still fit their available width.
+
+Source and Preview belong to the file opening. In the web page each side
+mounts on first use. The inactive side keeps its measured geometry and is
+inert, so toggling does not reset the source editor, virtual list, or
+preview position. Hidden Source does not request additional file pages.
+`FileTextViews` owns this mounted layout. `FileView` keeps the draft,
+save guard and conflict decisions with the file opening so either side can
+be hidden without changing which version a save checks.
+Hidden HTML stops posting and retains the last shown document until the
+user returns. In GPUI the Source editor or list already owns its scroll.
+The Markdown preview now owns a separate handle for the same opening so
+its position survives being removed from the visible tree.

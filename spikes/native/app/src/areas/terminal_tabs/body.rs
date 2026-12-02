@@ -20,7 +20,7 @@ use vessel_app_kit::{
     ButtonKind, ButtonState, DialogContent, DialogSize, Tokens, Type, TypeExt as _, breakpoint,
     button_with_kind, cached_view, dialog,
 };
-use vessel_app_view::layout::Target;
+use vessel_app_view::layout::{LayoutKey, TabId, Target};
 use vessel_app_view::terminal_tabs::Trouble;
 
 use super::{PaneKey, Stage, pane_key};
@@ -70,8 +70,10 @@ pub(crate) fn panel(
     });
     if tabs.focus_next.as_ref() == Some(&key) {
         let focused = key.clone();
+        let workspace = panel.workspace.clone();
+        let tab = panel.tab;
         cx.on_next_frame(window, move |shell, window, cx| {
-            shell.terminal_tab_focus(&focused, window, cx);
+            shell.terminal_tab_restore_focus(&workspace, tab, &focused, window, cx);
         });
     }
     let keys = pane.keys.clone();
@@ -371,6 +373,23 @@ impl Shell {
         cx.notify();
     }
 
+    /// A frame callback may claim the keyboard only for the still-selected tab.
+    pub(super) fn terminal_tab_restore_focus(
+        &mut self,
+        workspace: &LayoutKey,
+        tab: TabId,
+        key: &PaneKey,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.areas.terminal_tabs.focus_next.as_ref() == Some(key)
+            && self.layout_selected_tab(workspace, window)
+                == Some((tab, Target::Terminal(key.terminal)))
+        {
+            self.terminal_tab_focus(key, window, cx);
+        }
+    }
+
     /// Give `key`'s pane the keyboard.
     pub(super) fn terminal_tab_focus(
         &mut self,
@@ -408,6 +427,7 @@ impl Shell {
         }
         if let Some(pane) = self.areas.terminal_tabs.panes.get_mut(key) {
             pane.claimed = false;
+            pane.pending_copy = None;
         }
         self.terminal_tab_blink(cx);
         cx.notify();

@@ -245,7 +245,7 @@ fn tab_icon(shell: &Shell, target: &Target, selected: bool, tokens: &Tokens) -> 
             return art.into_any_element();
         }
         Target::Terminal(_) => Glyph::SquareTerminal,
-        Target::Draft(_) => Glyph::SquarePen,
+        Target::Draft(_) | Target::WorkspaceDraft(_) => Glyph::SquarePen,
         Target::NewTab => Glyph::Plus,
         Target::Browser(_) => Glyph::Globe,
         Target::Changes | Target::WorkingDiff | Target::CommitDiff(_) => Glyph::FileDiff,

@@ -420,9 +420,9 @@ async fn core(
     // `gh` runs in the data folder, outside any repository.
     let forges = Forges::start(
         config.forge.clone(),
-        config.data_dir.root().to_path_buf(),
+        config.data_dir.root(),
         store.clone(),
-        Arc::clone(&workspaces),
+        (Arc::clone(&workspaces), Arc::clone(&sessions)),
         &tasks,
         stop.clone(),
     );

@@ -11,7 +11,7 @@
 //! - Constraints: drafts are the person's own words, so the file is
 //!   owner-only (0600 in a 0700 folder) and never logged; read once at
 //!   start (the composers are filled on their first frame), written on the
-//!   blocking pool, a second after the last edit (the screen's debounce).
+//!   blocking pool after the screen's edit debounce.
 //! - Alternatives: the prefs file (rewritten on every pick, and its
 //!   readers would carry the person's text); the agents' lists' file (a
 //!   cache that may be dropped at any time, drafts may not).
@@ -103,12 +103,20 @@ pub(crate) fn save_at(path: &Path, drafts: &Drafts) -> std::io::Result<()> {
     let temporary = path.with_extension("json.tmp");
     drop(std::fs::remove_file(&temporary));
     let written = crate::prefs::new_private_file(&temporary)
-        .and_then(|mut file| file.write_all(&bytes))
+        .and_then(|mut file| {
+            file.write_all(&bytes)?;
+            file.sync_all()
+        })
         .and_then(|()| std::fs::rename(&temporary, path));
     if written.is_err() {
         drop(std::fs::remove_file(&temporary));
     }
-    written
+    written?;
+    #[cfg(unix)]
+    if let Some(dir) = path.parent() {
+        std::fs::File::open(dir)?.sync_all()?;
+    }
+    Ok(())
 }
 
 /// Write the drafts where they are kept (nothing where the platform names
@@ -123,12 +131,20 @@ pub(crate) fn save(drafts: &Drafts) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests;
 
-/// Write the composers' drafts on the blocking pool; a failure is logged
-/// (never their text).
-pub(crate) fn save_in_background(drafts: Drafts) {
-    drop(tokio::task::spawn_blocking(move || {
-        if let Err(error) = save(&drafts) {
-            tracing::warn!(%error, "the drafts could not be kept");
+/// The command loop awaits this writer so a later draft checkpoint
+/// cannot be overwritten by an older detached task.
+pub(crate) async fn save_ordered(drafts: Drafts) {
+    let written = tokio::task::spawn_blocking(move || {
+        save(&drafts)?;
+        if let Ok(store) = crate::attachments::local::Store::open()
+            && let Err(error) = store.compact_prompts(&drafts)
+        {
+            tracing::warn!(%error, "the pending prompt checkpoint could not be compacted");
         }
-    }));
+        Ok::<_, std::io::Error>(())
+    })
+    .await;
+    if let Ok(Err(error)) = written {
+        tracing::warn!(%error, "the drafts could not be kept");
+    }
 }

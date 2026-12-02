@@ -11,6 +11,7 @@ use crate::title::SessionTitle;
 
 use super::Call;
 
+mod queue;
 mod settings;
 mod templates;
 
@@ -98,6 +99,13 @@ impl Call {
                     .map(|scope| scope.since().get())
                     .fold(5, u32::max)
             }),
+            Self::AddProject(request) => {
+                if request.exact_node.is_some() {
+                    Some(crate::registry::OPEN_PROJECT_WORKSPACE_PROTOCOL?.get())
+                } else {
+                    None
+                }
+            }
             Self::ReadEvents(request) => request.wait.map(|_| 6),
             Self::ReportPushPresence(request) => {
                 let terminal = match request.focus {
@@ -119,7 +127,7 @@ impl Call {
                 .notify
                 .then_some(11)
                 .max(context_since(&request.content).ok()?),
-            Self::ChangeQueue(request) => context_since(request.change.content()).ok()?,
+            Self::ChangeQueue(request) => Some(queue::required(&request.change, method)?),
             // An answer to a question, and a prompt naming an attachment,
             // came in 10: an older node cannot decode either.
             Self::SendInput(request) => match &request.input {
@@ -204,18 +212,33 @@ impl Call {
                 crate::workspace::WriteExpect::Content { .. } => Some(11),
                 crate::workspace::WriteExpect::Absent | crate::workspace::WriteExpect::Any => None,
             },
-            Self::CreatePrompt(request) => template_since(request.session.as_deref()),
-            Self::UpdatePrompt(request) => template_since(request.session.as_deref()),
-            Self::CreateSchedule(request) => {
-                Some(target_since(&request.definition.target, method)?)
+            Self::CreatePrompt(request) => templates::related_session(request.session.as_deref()),
+            Self::UpdatePrompt(request) => templates::related_session(request.session.as_deref()),
+            Self::CreateSchedule(request) => Some(templates::schedule_target(
+                &request.definition.target,
+                method,
+            )?),
+            Self::ListRuns(request) => {
+                if request.output_for.is_some() {
+                    Some(crate::automation::SCHEDULE_RUN_OUTPUT_PROTOCOL?.get())
+                } else {
+                    None
+                }
             }
-            Self::UpdateSchedule(request) => {
-                Some(target_since(&request.definition.target, method)?)
-            }
+            Self::UpdateSchedule(request) => Some(templates::schedule_target(
+                &request.definition.target,
+                method,
+            )?),
             Self::ListWorkspaceScripts(_)
             | Self::StartWorkspaceScript(_)
             | Self::StopWorkspaceScript(_)
             | Self::RestartWorkspaceScript(_)
+            | Self::SubmitPrompt(_)
+            | Self::ObservePromptReceipt(_)
+            | Self::StartChangeWatch(_)
+            | Self::StopOwnChangeWatch(_)
+            | Self::ListBackgroundWork(_)
+            | Self::StopBackgroundWork(_)
             | Self::GetWorkspaceServiceEnv(_)
             | Self::GetServiceSettings(_)
             | Self::SetServiceGateway(_)
@@ -286,11 +309,13 @@ impl Call {
             | Self::DeleteWorkspaceLabel(_)
             | Self::ListWorkspaces(_)
             | Self::GetWorkspace(_)
+            | Self::OpenProjectWorkspace(_)
+            | Self::CreateWorkspaceSession(_)
+            | Self::RestoreWorkspace(_)
             | Self::RenameWorkspace(_)
             | Self::PinWorkspace(_)
             | Self::ListProjects(_)
             | Self::GetProject(_)
-            | Self::AddProject(_)
             | Self::CloneProject(_)
             | Self::InitProject(_)
             | Self::RemoveProject(_)
@@ -388,7 +413,6 @@ impl Call {
             | Self::ResumeSchedule(_)
             | Self::RunSchedule(_)
             | Self::DeleteSchedule(_)
-            | Self::ListRuns(_)
             | Self::ListUsageReports(_)
             | Self::InspectUsageReport(_)
             | Self::SetUsageSourceLookup(_)
@@ -467,31 +491,49 @@ fn added(harness: Option<&HarnessRef>) -> Option<u32> {
         .map(|harness| harness.since().get())
 }
 
-fn template_since(spec: Option<&crate::SessionSpec>) -> Option<u32> {
-    spec.and_then(|spec| spec.side_question_of.map(|_| 19))
-}
-
-fn target_since(
-    target: &crate::automation::ScheduleTarget,
-    method: ProtocolVersion,
-) -> Option<u32> {
-    let required = if target.isolation().is_some() {
-        method.max(crate::automation::SCHEDULE_ISOLATION_PROTOCOL?)
-    } else {
-        method
-    };
-    let spec_since = match target {
-        crate::automation::ScheduleTarget::NewSession { spec, .. } => template_since(Some(spec)),
-        crate::automation::ScheduleTarget::Session { .. }
-        | crate::automation::ScheduleTarget::Unknown => None,
-    };
-    Some(spec_since.map_or(required.get(), |fields| required.get().max(fields)))
-}
-
 #[cfg(test)]
 mod requirement_tests {
     use crate::rpc::samples;
     use crate::{Deliver, Forward, Method, NodeId, RelayCall, Request as _};
+
+    #[test]
+    fn retained_schedule_output_is_opt_in_and_preserves_the_legacy_history_shape() {
+        use crate::ProtocolVersion;
+        use crate::automation::{ListRuns, SCHEDULE_RUN_OUTPUT_PROTOCOL};
+        let schedule = crate::ScheduleId::random();
+        let node = NodeId::random();
+        let metadata = ListRuns::metadata(schedule);
+        assert_eq!(
+            ListRuns::for_peer(schedule, ProtocolVersion::new(52), node),
+            metadata
+        );
+        assert_eq!(SCHEDULE_RUN_OUTPUT_PROTOCOL, Some(ProtocolVersion::new(53)));
+        assert_eq!(
+            metadata.into_call().required_protocol(),
+            Method::ListRuns.since()
+        );
+        assert!(
+            serde_json::to_value(metadata)
+                .unwrap()
+                .get("output_for")
+                .is_none()
+        );
+        let selected = ListRuns {
+            schedule,
+            output_for: Some(node),
+        };
+        let call = selected.into_call();
+        assert_eq!(call.required_protocol(), SCHEDULE_RUN_OUTPUT_PROTOCOL);
+        assert_eq!(
+            Forward {
+                node,
+                call: Box::new(call)
+            }
+            .into_call()
+            .required_protocol(),
+            SCHEDULE_RUN_OUTPUT_PROTOCOL
+        );
+    }
 
     #[test]
     fn explicit_schedule_isolation_keeps_its_requirement_through_every_hop() {

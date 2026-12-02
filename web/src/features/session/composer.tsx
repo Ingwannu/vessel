@@ -5,15 +5,12 @@
 // permission or a question the agent asks; on its top edge the `/` and
 // `@` list.
 //
-// A change shows when the node reports it (the log), not when it is
-// asked for: an option, the queue, a question's end. The text is the
-// session's draft (kept by the bridge), and Up and Down in the empty box
-// recall the session's own prompts; a queued prompt opened for editing
-// takes the box until it is saved or Escape closes it.
+// The log supplies the queue, and the bridge keeps the draft. Up and Down
+// in an empty composer recall the session's sent prompts.
 
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 
-import { useAgents, useFleetState } from "../../context";
+import { useAgents } from "../../context";
 import { agentName } from "../../data/agents";
 import { hasConversation } from "../../data/delivery";
 import { isLive } from "../../data/format";
@@ -22,17 +19,16 @@ import { forgetOpening, openings } from "../../data/openings";
 import { queueRows } from "../../data/queue-view";
 import { recall, type Walk } from "../../data/recall";
 import { useStore } from "../../data/store";
-import { takeFirstSend, trayOf } from "../../data/trays";
-import { AttachmentStrip } from "../compose/attachment-strip";
+import { takeFirstSend } from "../../data/trays";
 import { PromptBox } from "../compose/prompt-box";
 import { useSessionRoot } from "../workspace/use-session-root";
 import { SendButton } from "../compose/send-button";
 import { useCaretAfterText } from "../compose/use-caret";
-import { useDraft } from "../compose/use-draft";
 import { useSuggest } from "../compose/use-suggest";
 import { useShortcut } from "../shortcuts/handlers";
 import { AgentControls } from "./agent-controls";
 import { AttachButton } from "./attach-button";
+import { ComposerAttachmentStrip } from "./composer-attachment-strip";
 import { ComposerDocks } from "./composer-docks";
 import {
   type ComposerProps,
@@ -40,13 +36,13 @@ import {
   sameComposerProps,
 } from "./composer-props";
 import { ContextRing } from "./context-ring";
-import { EditingStrip } from "./editing-strip";
 import { EndedBanner } from "./ended-banner";
 import { composerAction, composerPlaceholder } from "./composer-words";
 import { type Editing, useComposerSend } from "./use-composer-send";
 import { useLimits } from "./use-limits";
 import { usePluginSlash } from "./use-plugin-slash";
 import { useQueueActions } from "./use-queue-actions";
+import { useSessionDraft } from "./use-session-draft";
 import { useTrayTarget } from "./use-tray-target";
 
 /** Drawn again only when something it shows changed, not for every frame
@@ -57,7 +53,8 @@ export const Composer = memo(function Composer({
   session,
   timeline,
 }: ComposerProps) {
-  const draft = useDraft(session.id);
+  const binding = useSessionDraft(node, session.id);
+  const { draft, tray, owner, protocol, trayKey } = binding;
   const walk = useRef<Walk | null>(null);
   const area = useRef<HTMLTextAreaElement>(null);
   // A rewrite's caret is placed in the commit that shows its text, not a
@@ -69,20 +66,18 @@ export const Composer = memo(function Composer({
   });
   const prompts = promptsOf(timeline.entries);
   const [editing, setEditing] = useState<Editing | null>(null);
+  const cancelEdit = () => {
+    setEditing(null);
+  };
   const conversation = timeline.conversation;
   const pending = timeline.pending;
   const live = isLive(session);
-  const protocol = useFleetState((state) => {
-    const status = state.statuses[node];
-    return status?.state === "connected" ? status.protocol : null;
-  });
   const modern = hasConversation(protocol);
   const harness = session.spec.harness;
   const agent = agentName(harness, useAgents(node));
   const abilities = conversation.abilities ?? session.abilities ?? null;
-  const tray = useMemo(() => trayOf(session.id), [session.id]);
   const limits = useLimits(node, session.id, modern && live);
-  useTrayTarget(tray, node, session.id, live, abilities, limits, agent);
+  useTrayTarget(tray, node, session.id, owner, live, abilities, limits, agent);
   const rows = useMemo(
     () => queueRows(conversation.queue),
     [conversation.queue],
@@ -103,8 +98,7 @@ export const Composer = memo(function Composer({
         ? { ...timeline, inTurn: true }
         : timeline,
     protocol,
-    draft,
-    tray,
+    binding,
     editing,
     setEditing,
     onSent: () => {
@@ -119,8 +113,10 @@ export const Composer = memo(function Composer({
     abilities,
     steerRefused: sender.steerRefused,
     onEdit: (row) => {
-      setEditing({ row, text: row.text });
       area.current?.focus();
+      sender.edit(row, () => {
+        setEditing({ row, text: row.text });
+      });
     },
   });
   const text = editing === null ? draft.text : editing.text;
@@ -143,12 +139,13 @@ export const Composer = memo(function Composer({
       placeCaret(next, caret);
     },
   });
-  const blocked = (pending !== null && !modern) || !live || sender.sending;
+  const blocked =
+    !draft.ready || (pending !== null && !modern) || !live || sender.sending;
   // A session the new-session page made with files: its first prompt is
   // sent from here once the agent has said what it takes and the machine
   // its limits (data/trays.ts). Taken once, on the first render.
   const firstSend = useRef<boolean | null>(null);
-  firstSend.current ??= takeFirstSend(session.id);
+  if (trayKey !== null) firstSend.current ??= takeFirstSend(trayKey);
   const canFirst =
     editing === null &&
     sender.plan.kind === "deliver" &&
@@ -183,16 +180,16 @@ export const Composer = memo(function Composer({
           <span className="prompt-problem" role="alert">
             The first message was not sent: {refused}
           </span>
-        ) : draft.note === "too-long" ? (
-          "This draft is too long to keep; it stays in this tab until it is sent."
-        ) : undefined
+        ) : (
+          (draft.note ?? undefined)
+        )
       }
       onKey={(event) => {
         if (suggest.onKey(event)) {
           return true;
         }
         if (event.key === "Escape" && editing !== null) {
-          setEditing(null);
+          cancelEdit();
           return true;
         }
         return false;
@@ -240,15 +237,12 @@ export const Composer = memo(function Composer({
           }
         : {})}
       strip={
-        editing === null ? (
-          <AttachmentStrip tray={tray} context={sender.context} />
-        ) : (
-          <EditingStrip
-            onCancel={() => {
-              setEditing(null);
-            }}
-          />
-        )
+        <ComposerAttachmentStrip
+          tray={tray}
+          context={binding.context}
+          source={{ node, session: session.id }}
+          cancelEdit={editing === null ? null : cancelEdit}
+        />
       }
       above={
         <>

@@ -21,9 +21,10 @@ impl Driver {
                 content,
                 attachments,
                 context: prefix,
+                message,
                 reply,
             } => {
-                let result = self.prompt(cx, content, attachments, prefix).await;
+                let result = self.prompt(cx, content, attachments, prefix, message).await;
                 answer(reply, result);
             }
             Command::CancelTurn { reply } => {
@@ -101,6 +102,7 @@ impl Driver {
         content: Vec<ContentBlock>,
         mut attachments: Attachments,
         prefix: Option<crate::PromptContext>,
+        message: Option<vessel_proto::timeline::ClientMessageId>,
     ) -> Result<(), InputError> {
         if self.turn {
             return Err(InputError::TurnInProgress);
@@ -141,7 +143,8 @@ impl Driver {
         self.turn = true;
         self.cancelling = false;
         self.tail.reset();
-        self.emit(AgentEvent::TurnStarted { content }).await;
+        self.output(crate::AgentOutput::started(content, message))
+            .await;
         Ok(())
     }
 

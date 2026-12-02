@@ -21,6 +21,9 @@ use crate::io;
 /// Preserve the shared CLI rendering entry point while its implementation has its own module.
 pub(crate) use crate::project_commands::text as commands_text;
 
+mod registry;
+pub(crate) use registry::command as registry_command;
+
 /// One long poll's wait, under common 60 s idle limits.
 const POLL_SECS: u32 = 30;
 
@@ -40,7 +43,13 @@ pub(crate) async fn project(target: &Target, command: ProjectCommand) -> Result<
         }
         ProjectCommand::Add { path, name } => {
             let name = name.map(|name| parse(&name, "name")).transpose()?;
-            let added = client.call(AddProject { path, name }).await?;
+            let added = client
+                .call(AddProject {
+                    path,
+                    name,
+                    exact_node: None,
+                })
+                .await?;
             out(&project_line(&added)).await
         }
         ProjectCommand::Clone {

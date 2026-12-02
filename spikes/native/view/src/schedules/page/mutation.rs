@@ -133,7 +133,7 @@ impl Page {
     /// they cannot put a deleted/paused row back as if the operation never ran.
     pub fn written(&mut self, request: &Request, answer: Result<WriteValue, Failure>) {
         let id = match request.ask {
-            Ask::List => return,
+            Ask::List | Ask::History(_) => return,
             Ask::Pause(id) | Ask::Resume(id) | Ask::Run(id) | Ask::Delete(id) => id,
         };
         if !self.retire(request) {
@@ -199,9 +199,15 @@ impl WriteValue {
         let valid = match (&self, ask) {
             (Self::Schedule(info), Ask::Pause(_) | Ask::Resume(_)) => info.id == id,
             (Self::Run(_), Ask::Run(_)) | (Self::Deleted, Ask::Delete(_)) => true,
-            (Self::Schedule(_), Ask::List | Ask::Run(_) | Ask::Delete(_))
-            | (Self::Run(_), Ask::List | Ask::Pause(_) | Ask::Resume(_) | Ask::Delete(_))
-            | (Self::Deleted, Ask::List | Ask::Pause(_) | Ask::Resume(_) | Ask::Run(_)) => false,
+            (Self::Schedule(_), Ask::List | Ask::History(_) | Ask::Run(_) | Ask::Delete(_))
+            | (
+                Self::Run(_),
+                Ask::List | Ask::History(_) | Ask::Pause(_) | Ask::Resume(_) | Ask::Delete(_),
+            )
+            | (
+                Self::Deleted,
+                Ask::List | Ask::History(_) | Ask::Pause(_) | Ask::Resume(_) | Ask::Run(_),
+            ) => false,
         };
         if valid {
             Ok(self)

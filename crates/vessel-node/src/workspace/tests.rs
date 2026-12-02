@@ -13,7 +13,7 @@ use vessel_proto::workspace::{
     ProjectState, RefName, RemoveWorktreeOutcome, SessionPlace, SetupChoice, SetupState,
     WorkspaceRoot, WorktreeBranch, WorktreeInfo, WorktreeRefusal,
 };
-use vessel_proto::{Creator, NodeId, ProjectId, SessionId};
+use vessel_proto::{Creator, NodeId, ProjectId, ProtocolVersion, SessionId};
 use vessel_store::{DataDir, Store, StoreConfig};
 
 use super::{Occupant, Opening, Origin, TidyScope, WorkspaceError, Workspaces};
@@ -856,7 +856,15 @@ async fn a_link_out_of_the_root_reads_and_writes_as_not_there() {
     let path = "out/secret.txt".parse().unwrap();
     let read = fixture
         .workspaces
-        .read_file(root(), &path, 0, None)
+        .read_file(
+            vessel_proto::workspace::ReadFile {
+                root: root(),
+                path,
+                offset: 0,
+                limit: None,
+            },
+            &CancellationToken::new(),
+        )
         .await
         .unwrap_err();
     assert!(matches!(read, WorkspaceError::NoSuchPath(_)), "{read:?}");
@@ -919,6 +927,62 @@ async fn a_status_names_origin_s_host_and_path_and_never_its_address() {
         &["remote", "set-url", "origin", "/srv/repos/app.git"],
     );
     assert_eq!(read(Origin::Read).await.unwrap().origin, None);
+}
+
+#[tokio::test]
+async fn git_status_keeps_the_origin_identity_and_only_resolves_ssh_web_authority_when_admitted() {
+    let fixture = Fixture::new().await;
+    let project = fixture.project("alias-repo", None).await;
+    let root = WorkspaceRoot::Project {
+        project: project.id,
+    };
+    let ssh = fixture.workspaces.places.home.join(".ssh");
+    std::fs::create_dir(&ssh).unwrap();
+    std::fs::write(
+        ssh.join("config"),
+        "Host github-work\n HostName github.com\n",
+    )
+    .unwrap();
+    let _added = fixture.git(
+        &project.root,
+        &["remote", "add", "origin", "git@github-work:fork/App.git"],
+    );
+    let old = fixture
+        .workspaces
+        .git_status(root, Origin::for_peer(ProtocolVersion::new(42)))
+        .await
+        .unwrap()
+        .origin
+        .unwrap();
+    assert_eq!(old.host.as_str(), "github-work");
+    assert!(old.web_host.is_none());
+    let origin = fixture
+        .workspaces
+        .git_status(root, Origin::ResolveAlias)
+        .await
+        .unwrap()
+        .origin
+        .unwrap();
+    assert_eq!(origin.host.as_str(), "github-work");
+    assert_eq!(origin.path.as_str(), "fork/App");
+    assert_eq!(origin.web_host.unwrap().as_str(), "github.com");
+    let _changed = fixture.git(
+        &project.root,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "https://github-work/fork/App.git",
+        ],
+    );
+    let http = fixture
+        .workspaces
+        .git_status(root, Origin::ResolveAlias)
+        .await
+        .unwrap()
+        .origin
+        .unwrap();
+    assert!(http.web_host.is_none());
 }
 
 #[tokio::test]
@@ -1104,13 +1168,17 @@ async fn a_worktree_redirected_or_replaced_is_not_worked_in() {
 }
 
 mod approvals;
+mod file_names;
 mod git_apart;
 
 mod new_directory;
+mod open_project;
 
 mod project_admission;
 
 mod project_task;
+
+mod provision_recovery;
 
 mod registration;
 

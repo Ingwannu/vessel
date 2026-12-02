@@ -1,5 +1,5 @@
 //! Panel manifests and resource identity. Renderer choice is panel-owned state.
-use super::{DraftId, ResourceId, WorkspaceId};
+use super::{DraftId, LayoutKey, ResourceId, WorkspaceDraftRef, WorkspaceId};
 use serde::{Deserialize, Serialize};
 use vessel_proto::plugins::{ContributionAddress, PluginPanelContext};
 use vessel_proto::workspace::{CommitId, RelPath, WorkspaceRoot};
@@ -22,6 +22,8 @@ pub enum Target {
     NewTab,
     /// Unsent agent configuration remains with the composer owner.
     Draft(DraftId),
+    /// A draft hosted by a frame that cannot supply its canonical workspace key.
+    WorkspaceDraft(WorkspaceDraftRef),
     /// Root or child role is resolved from hydrated ownership facts.
     Agent(SessionId),
     /// Provider-level children have their own identity within a session.
@@ -74,6 +76,7 @@ impl Target {
             Self::File { .. } | Self::ProviderSubagent { .. } | Self::Agent(_) => true,
             Self::NewTab
             | Self::Draft(_)
+            | Self::WorkspaceDraft(_)
             | Self::Terminal(_)
             | Self::Scripts
             | Self::PullRequest
@@ -81,6 +84,21 @@ impl Target {
             | Self::Plugin { .. }
             | Self::CommitDiff(_) => !matches!(host, PaneHost::Sheet),
         }
+    }
+    /// Resolve the content address without inferring workspace identity from a session.
+    #[must_use]
+    pub fn workspace_draft(&self, host: &LayoutKey) -> Option<WorkspaceDraftRef> {
+        if let Self::WorkspaceDraft(reference) = self {
+            return Some(*reference);
+        }
+        let (Self::Draft(draft), LayoutKey::Workspace { node, workspace }) = (self, host) else {
+            return None;
+        };
+        Some(WorkspaceDraftRef {
+            node: *node,
+            workspace: *workspace,
+            draft: *draft,
+        })
     }
     /// New launchers are instances, all other targets reveal equal resources.
     #[must_use]

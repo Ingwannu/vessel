@@ -96,6 +96,7 @@ pub(crate) fn render(
         root = root.child(dialog);
     }
     root.children(super::editor::render(shell, tokens, window, touch, cx))
+        .children(super::history::render(shell, tokens, window, touch, cx))
         .into_any_element()
 }
 fn body(shell: &Shell, tokens: &Tokens, touch: bool, cx: &mut Context<'_, Shell>) -> AnyElement {
@@ -110,9 +111,7 @@ fn body(shell: &Shell, tokens: &Tokens, touch: bool, cx: &mut Context<'_, Shell>
             .into_any_element(),
         Body::Failed => failed(shell, tokens, touch, cx),
         Body::Empty if !data.page.filters_visible() => centered()
-            .children(
-                (!data.host_errors.is_empty()).then(|| host_errors(&data.host_errors, tokens)),
-            )
+            .children(host_errors(shell, tokens, touch, cx))
             .child(empty(shell, tokens, touch, cx))
             .into_any_element(),
         Body::Empty | Body::Content => content(shell, tokens, touch, cx),
@@ -137,25 +136,34 @@ fn failed(shell: &Shell, tokens: &Tokens, touch: bool, cx: &mut Context<'_, Shel
             body = body.child(notice(message, tokens));
         }
     }
-    if data.page.retry_available() {
-        body = body.child(
-            kit::button_with_kind_at(
-                "schedules-retry",
-                shell.words.schedules().retry(),
-                ButtonKind::Ghost,
-                ButtonState::Enabled,
-                ControlSizing::from_compact(touch),
-                tokens,
-            )
-            .on_click(cx.listener(|shell, _, _, cx| {
-                shell.areas.schedules.data.page.retry_failed();
-                shell.schedules_due();
-                let _changed = shell.schedules_changed(cx);
-                cx.notify();
-            })),
-        );
-    }
-    body.into_any_element()
+    body.children(retry_button(shell, tokens, touch, cx))
+        .into_any_element()
+}
+
+fn retry_button(
+    shell: &Shell,
+    tokens: &Tokens,
+    touch: bool,
+    cx: &mut Context<'_, Shell>,
+) -> Option<AnyElement> {
+    shell.areas.schedules.data.page.retry_available().then(|| {
+        kit::button_with_kind_at(
+            "schedules-retry",
+            shell.words.schedules().retry(),
+            ButtonKind::Ghost,
+            ButtonState::Enabled,
+            ControlSizing::from_compact(touch),
+            tokens,
+        )
+        .debug_selector(|| "schedules-retry".to_owned())
+        .on_click(cx.listener(|shell, _, _, cx| {
+            shell.areas.schedules.data.page.retry_failed();
+            shell.schedules_due();
+            let _changed = shell.schedules_changed(cx);
+            cx.notify();
+        }))
+        .into_any_element()
+    })
 }
 fn content(shell: &Shell, tokens: &Tokens, touch: bool, cx: &mut Context<'_, Shell>) -> AnyElement {
     let data = &shell.areas.schedules.data;
@@ -167,12 +175,8 @@ fn content(shell: &Shell, tokens: &Tokens, touch: bool, cx: &mut Context<'_, She
         .gap(px(spacing::S3))
         .pt(px(spacing::S4))
         .pb(px(spacing::S6));
-    if !data.host_errors.is_empty() {
-        content = content.child(
-            div()
-                .px(inset(touch))
-                .child(host_errors(&data.host_errors, tokens)),
-        );
+    if let Some(errors) = host_errors(shell, tokens, touch, cx) {
+        content = content.child(div().px(inset(touch)).child(errors));
     }
     if let Some(local) = &data.local {
         content = content.child(div().px(inset(touch)).child(notice(local, tokens)));
@@ -265,8 +269,17 @@ pub(super) fn row_notice(message: &Notice, tokens: &Tokens) -> Div {
     div().mt(px(spacing::S3)).child(notice(message, tokens))
 }
 
-fn host_errors(lines: &[SharedString], tokens: &Tokens) -> Div {
-    kit::alert::alert(
+fn host_errors(
+    shell: &Shell,
+    tokens: &Tokens,
+    touch: bool,
+    cx: &mut Context<'_, Shell>,
+) -> Option<Div> {
+    let lines = &shell.areas.schedules.data.host_errors;
+    if lines.is_empty() {
+        return None;
+    }
+    Some(kit::alert::alert(
         kit::alert::Content {
             title: None,
             description: Some(
@@ -274,10 +287,10 @@ fn host_errors(lines: &[SharedString], tokens: &Tokens) -> Div {
                     .children(lines.iter().cloned().map(|line| div().child(line)))
                     .into_any_element(),
             ),
-            action: None,
+            action: retry_button(shell, tokens, touch, cx),
         },
         kit::alert::Variant::Warning,
         kit::alert::Size::ExtraSmall,
         tokens,
-    )
+    ))
 }

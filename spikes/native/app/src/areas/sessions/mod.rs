@@ -13,13 +13,17 @@ use vessel_app_kit::ui::{
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use vessel_app_kit::{TextField, Tokens, Type, TypeExt as _, breakpoint, outline_button};
+use vessel_app_view::Card;
 use vessel_app_view::sessions::{HistoryPage, HostScope, history};
 
 /// History fields survive navigation and language changes without losing input.
 pub(crate) struct SessionsArea {
     lifecycle: lifecycle::State,
     navigation: vessel_app_view::sessions::Navigation,
-    pending_open: Option<vessel_app_link::sessions::Located>,
+    pending_open: Option<(
+        vessel_app_view::sessions::NavigationTicket,
+        vessel_app_link::sessions::Located,
+    )>,
     query: TextField,
     search: String,
     page: HistoryPage,
@@ -67,6 +71,14 @@ impl Shell {
         self.areas.sessions.page = HistoryPage::default();
         cx.notify();
     }
+
+    /// Match titles against the registry followed for each card's admission.
+    pub(crate) fn sessions_history(&self, scope: &HostScope, query: &str) -> Vec<&Card> {
+        history(&self.fleet, scope, query, |machine, card| {
+            let context = machine.connection_context()?;
+            self.areas.labels.workspace_title(&context, card)
+        })
+    }
     pub(crate) fn refresh_sessions_words(
         &mut self,
         window: &mut Window,
@@ -93,7 +105,7 @@ pub(crate) fn render(
 ) -> AnyElement {
     let area = &shell.areas.sessions;
     let words = shell.words.sessions();
-    let found = history(&shell.fleet, &area.scope, &area.search);
+    let found = shell.sessions_history(&area.scope, &area.search);
     let shown = area.page.visible(found.len());
     let body = div()
         .id("sessions-history")

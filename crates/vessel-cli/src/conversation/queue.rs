@@ -69,8 +69,9 @@ async fn change(
                     .transpose()?,
             }
         }
-        QueueCommand::Remove { entry } => QueueChange::Remove {
+        QueueCommand::Remove { entry, revision } => QueueChange::Remove {
             entry: find(&waiting(client, session).await?, &entry)?.id,
+            expected_revision: revision,
         },
         QueueCommand::SendNow { entry, how } => QueueChange::SendNow {
             entry: find(&waiting(client, session).await?, &entry)?.id,

@@ -65,6 +65,7 @@ mod build {
             id: ProjectId::random(),
             name: "app".parse().unwrap(),
             root: std::path::PathBuf::from("/work/app"),
+            directory_identity: None,
             git: true,
             default_branch: None,
             state: ProjectState::Ready,

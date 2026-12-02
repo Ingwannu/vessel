@@ -151,6 +151,35 @@ there get one answer, `not_found`, so a caller cannot learn what exists
 outside. These are checks inside the node, not a sandbox (as ADR 0016
 says for language servers): a process of the same user can race them.
 
+**Files entry mutations (Paseo 0.18.1, F-F5).** The web and native Files
+actions keep their existing scoped requests and relist after the
+acknowledgement. Creation of an empty file is exclusive even if another
+create passed the same preflight. Duplicate reserves the first free
+sibling name before copying data. It reproduces a link's original
+spelling when the link resolves inside the workspace and never copies
+through the link. Out-of-scope and unresolved links, special files,
+Git metadata and copy limits retain the existing refusal.
+
+Rename checks both entries with the same root guard. In a checkout,
+literal index paths determine whether to use `git mv` or a filesystem
+move. The Git move preserves staged and unstaged contents separately,
+including for tracked children of a renamed folder. It uses the index
+discovered from the selected root. The runner ignores inherited
+repository, worktree, index and pathspec overrides, while keeping Git's
+ownership and repository configuration checks. A linked record must
+point back to the same checkout. The Git top level must equal the
+resolved root, so a plain project never writes an enclosing index. A
+case-only rename is allowed when the existing spelling names the same
+directory entry. A distinct destination in the filesystem or index is
+a conflict. Gitlink and unmerged entries are refused because they can
+change metadata or conflict state beyond an ordinary rename.
+
+An index lock or Git failure is reported through the existing Files
+error path. The node never falls back to a filesystem move after
+Git refuses a tracked move. The name index is invalidated only after
+a successful move. These checks retain the path policy above for
+changes by external filesystem writers.
+
 **7. Agents** (ADR 0013). An agent already reads, writes and runs git in
 its folder with its own tools. Through the node it gets what
 orchestration needs: `project.list`, `project.get`, `project.commands`,
@@ -261,9 +290,10 @@ page holds; both are closed in protocol 11.
   check of its own, losing a change that landed between the two. The
   guard is now `WriteExpect::content { hash }` (the SHA-256 the version
   carries, text, held exactly); `version` is gone (protocol 10 was never
-  released); `modified` is milliseconds, shown only. A file over 8 MiB
-  has no hash and can be replaced only with `any`; a guarded write
-  hashes the file once more on the blocking pool.
+  released); `modified` is milliseconds, shown only. A guarded write
+  rehashes at most 8 MiB on the blocking pool. Workspace reads return a
+  content hash independently of that write limit, as described in
+  [`impl-files.md`](../plans/impl-files.md#workspace-text-read-classification).
 
 ## Amended by ADR 0066 (2026-11-14)
 

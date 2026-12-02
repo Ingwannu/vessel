@@ -121,6 +121,7 @@ export async function send(
   progress: (received: number) => void,
   stopped: () => boolean,
 ): Promise<UploadEnd> {
+  if (stopped()) return { kind: "stopped", resume };
   let held = resume;
   if (held === null) {
     const begun = await calls.begin(name, mime, source.size);
@@ -170,9 +171,13 @@ export async function send(
     return { kind: "stopped", resume: held };
   }
   const finished = await calls.finish(held.upload);
-  return finished.ok
-    ? { kind: "done", ref: finished.value }
-    : failed(finished.problem, null);
+  if (finished.ok) return { kind: "done", ref: finished.value };
+  if (errorCode(finished.problem) === "not_found") {
+    if (resume !== null)
+      return send(calls, source, name, mime, null, progress, stopped);
+    return failed(finished.problem, null);
+  }
+  return failed(finished.problem, held);
 }
 
 function failed(problem: Problem, resume: Begun | null): UploadEnd {

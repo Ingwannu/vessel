@@ -16,6 +16,8 @@ pub struct Labels {
     pub remove_project: &'static str,
     pub dismiss: &'static str,
     pub loading: &'static str,
+    pub recent_commits: &'static str,
+    pub no_recent_commits: &'static str,
     pub no_machines: &'static str,
     pub folder: &'static str,
     pub cancel: &'static str,
@@ -46,6 +48,15 @@ pub struct Labels {
     pub setup: &'static str,
     pub teardown: &'static str,
     pub scripts_and_services: &'static str,
+    pub scripts_refresh: &'static str,
+    pub scripts_empty: &'static str,
+    pub script_kind: &'static str,
+    pub service_kind: &'static str,
+    pub script_idle: &'static str,
+    pub script_run: &'static str,
+    pub script_restart: &'static str,
+    pub script_start_failed: &'static str,
+    pub script_restart_failed: &'static str,
     pub none: &'static str,
     pub start_without_setup: &'static str,
     /// Why a digest containing unshown terminal commands is refused.
@@ -155,6 +166,10 @@ pub struct Labels {
     pub download: &'static str,
     /// The toast when a download kept the file (Paseo's `downloadComplete`).
     pub download_complete: &'static str,
+    /// Held notice while the chosen file's bytes are arriving.
+    pub downloading: &'static str,
+    /// Unit for an exact count of source bytes in transfer progress.
+    pub download_bytes: &'static str,
     /// The toast's start when a download could not be written here (Paseo's `downloadFailed`); the system's reason follows.
     pub download_failed: &'static str,
     /// The toast when what arrived was not one whole version of the file.
@@ -181,16 +196,28 @@ pub struct Labels {
     pub editor_deleted_title: &'static str,
     /// The file editor's conflict bar, under the deleted title (Paseo's `preservedDescription`).
     pub editor_preserved: &'static str,
+    /// Copy the edited text preserved after the file was deleted.
+    pub editor_copy_draft: &'static str,
+    /// The clipboard now contains the preserved draft.
+    pub editor_draft_copied: &'static str,
     /// The file editor's conflict bar, under "Changed on disk" when Overwrite is offered (Paseo's `conflictDescription`).
     pub editor_conflict_description: &'static str,
     /// The file editor's conflict bar: write the buffer over the disk's file.
     pub editor_overwrite: &'static str,
     /// The file editor's conflict bar and the reload dialog's button: take the disk's file.
     pub editor_reload: &'static str,
+    /// The failed initial text read can be tried again within the open file.
+    pub editor_retry: &'static str,
     /// The reload dialog's title, when the buffer has changes (Paseo's `reloadTitle`).
     pub editor_reload_title: &'static str,
     /// The reload dialog's sentence (Paseo's `reloadMessage`).
     pub editor_reload_message: &'static str,
+    /// Title when Back would release an unsaved editor.
+    pub editor_discard_title: &'static str,
+    /// The consequence of releasing the current editor.
+    pub editor_discard_message: &'static str,
+    /// Confirm release of the editor and its unsaved changes.
+    pub editor_discard: &'static str,
     /// The file editor's toolbar while a save is out (Paseo's `saving`).
     pub editor_saving: &'static str,
     /// The file editor's toolbar after a save failed (Paseo's `saveFailed`); the reason is in the tooltip.

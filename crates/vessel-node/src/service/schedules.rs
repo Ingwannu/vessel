@@ -38,6 +38,13 @@ fn invalid(message: &str) -> WireError {
     WireError::new(ErrorCode::InvalidRequest, message)
 }
 
+// The original definer's node-local grant protects history even if the schedule
+// was edited or its session deleted. Delegated and agent reads remain metadata-only.
+fn may_read_output(principal: &Principal, creator: &vessel_proto::Creator) -> bool {
+    matches!(principal, Principal::Owner)
+        || matches!((principal, creator), (Principal::Device { id, .. }, vessel_proto::Creator::Device { id: owner }) if id == owner)
+}
+
 impl NodeService {
     pub(crate) async fn list_schedules(
         &self,
@@ -175,19 +182,47 @@ impl NodeService {
 
     pub(crate) async fn list_runs(
         &self,
-        _: &Connection,
+        connection: &Connection,
         request: ListRuns,
     ) -> Result<RunList, WireError> {
+        let principal = connection.principal();
+        if let Some(expected) = request.output_for {
+            if expected != self.links.node() {
+                return Err(WireError::new(
+                    ErrorCode::Conflict,
+                    "the original schedule host changed",
+                ));
+            }
+            if !matches!(principal, Principal::Owner | Principal::Device { .. }) {
+                return Err(WireError::new(
+                    ErrorCode::Forbidden,
+                    "run output requires a direct person connection",
+                ));
+            }
+        }
         let _exists = self
             .schedules
             .get(request.schedule)
             .await
             .map_err(|error| error.to_wire())?;
-        self.sessions
-            .store()
-            .runs(request.schedule)
-            .await
-            .map(|runs| RunList { runs })
+        let store = self.sessions.store();
+        let runs = if request.output_for.is_some() {
+            store.runs_with_output(request.schedule).await.map(|runs| {
+                runs.into_iter()
+                    .map(|retained| {
+                        let mut run = retained.run;
+                        run.output = retained
+                            .retained_output
+                            .filter(|output| may_read_output(principal, &output.creator))
+                            .map(|output| output.text);
+                        run
+                    })
+                    .collect()
+            })
+        } else {
+            store.runs(request.schedule).await
+        };
+        runs.map(|runs| RunList { runs })
             .map_err(|error| wire(&error.into()))
     }
 
@@ -286,5 +321,46 @@ impl NodeService {
             }
             ScheduleTarget::Unknown => Err(invalid("a target this node does not know")),
         }
+    }
+}
+
+#[cfg(test)]
+mod output_access_tests {
+    use super::*;
+    use vessel_proto::{Creator, DeviceId, NodeId, Origin, Scope, SessionId};
+
+    #[test]
+    fn retained_output_uses_the_original_definer_and_direct_person_connection() {
+        let id = DeviceId::random();
+        let owner = Creator::Device { id };
+        let device = Principal::Device {
+            id,
+            scopes: vec![Scope::Read],
+        };
+        let other = Principal::Device {
+            id: DeviceId::random(),
+            scopes: vec![Scope::Read, Scope::Operate],
+        };
+        let agent = Principal::Agent {
+            node: NodeId::random(),
+            session: SessionId::random(),
+            scopes: vec![Scope::Read],
+        };
+        let delegated = Principal::delegated(
+            id,
+            &[Scope::Read],
+            Origin {
+                node: NodeId::random(),
+                by: OriginBy::Owner,
+                scopes: vec![Scope::Read],
+            },
+            NodeId::random(),
+        );
+        assert!(may_read_output(&Principal::Owner, &owner));
+        assert!(may_read_output(&device, &owner));
+        assert!(!may_read_output(&device, &Creator::Owner));
+        assert!(!may_read_output(&other, &owner));
+        assert!(!may_read_output(&agent, &owner));
+        assert!(!may_read_output(&delegated, &owner));
     }
 }

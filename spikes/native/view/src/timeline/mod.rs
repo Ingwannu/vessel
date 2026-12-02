@@ -52,6 +52,7 @@ mod rewind;
 mod rows;
 mod runs;
 mod sent_context;
+mod turns;
 mod usage;
 mod window;
 
@@ -91,6 +92,7 @@ pub use rows::Rows;
 pub use runs::{Folds, RunSummary, Tally, ToolRun};
 pub use sent_context::{SentContext, sent_context};
 pub use tool_sections::{ToolSection, ToolSectionLabel, tool_sections};
+pub use turns::{TurnFold, TurnFolds};
 pub use usage::ModelUsage;
 pub use window::{
     Align, FOLLOW, INSET, MARGIN, Span, at_end, covers, guess, off_by, offsets, scroll_for, span,

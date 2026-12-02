@@ -3,7 +3,7 @@
 
 use super::super::{Action, Status, authority::Authority};
 use super::{Mutation, Page, RowKey};
-use vessel_proto::automation::ScheduleInfo;
+use vessel_proto::automation::{ScheduleInfo, ScheduleState, ScheduleTarget};
 
 /// One visible row with its current authority and operation progress.
 #[derive(Debug)]
@@ -18,6 +18,7 @@ pub struct Row<'a> {
     pub authority: &'a Authority,
     /// Row-local operation.
     pub mutation: &'a Mutation,
+    presented: Status,
     /// Host prefix is present only for a fleet with multiple machines.
     pub host: Option<super::super::load::MachineKey>,
     /// Target lookup, read only when this list contains worktree targets.
@@ -63,10 +64,13 @@ impl Row<'_> {
     /// Keep the original snapshot so failure reverts only this row.
     #[must_use]
     pub fn status(&self) -> Status {
+        if !matches!(self.presented, Status::Active | Status::Paused) {
+            return self.presented;
+        }
         match self.mutation.progress() {
             Some(Action::Pause) => Status::Paused,
             Some(Action::Resume) => Status::Active,
-            Some(Action::RunNow | Action::Delete) | None => Status::of(&self.schedule.state),
+            Some(Action::RunNow | Action::Delete) | None => self.presented,
         }
     }
 
@@ -76,7 +80,15 @@ impl Row<'_> {
         if self.connection.is_none() || self.mutation.blocks_actions() {
             return Vec::new();
         }
-        super::super::actions(self.schedule, self.authority)
+        self.allowed()
+    }
+
+    fn allowed(&self) -> Vec<Action> {
+        let mut actions = super::super::actions(self.schedule, self.authority);
+        if self.presented.bucket() != super::super::Bucket::Active {
+            actions.retain(|action| *action == Action::Delete);
+        }
+        actions
     }
 }
 
@@ -91,15 +103,20 @@ impl Page {
             .iter()
             .find(|info| info.id == key.schedule)?;
         let state = cache.rows.get(&key.schedule)?;
+        let connection = cache
+            .connection
+            .as_ref()
+            .filter(|context| cache.origin.as_ref() == Some(*context));
+        let gone = connection.is_some()
+            && matches!((&schedule.definition.target, &cache.directory),
+                (ScheduleTarget::Session { session }, Some(directory)) if !directory.contains(session));
         Some(Row {
-            connection: cache
-                .connection
-                .as_ref()
-                .filter(|context| cache.origin.as_ref() == Some(*context)),
+            connection,
             key: key.clone(),
             schedule,
             authority: &state.authority,
             mutation: &state.mutation,
+            presented: Status::displayed(schedule, self.now, gone),
             host: self.multiple_machines().then(|| key.machine.clone()),
             worktrees: &snapshot.worktrees,
             projects: &snapshot.projects,
@@ -118,13 +135,11 @@ impl Page {
                 continue;
             };
             for info in &snapshot.schedules {
-                if Status::of(&info.state).bucket() != self.bucket {
-                    continue;
-                }
                 if let Some(row) = self.row(&RowKey {
                     machine: machine.clone(),
                     schedule: info.id,
-                }) && row.mutation.progress() != Some(Action::Delete)
+                }) && row.status().bucket() == self.bucket
+                    && row.mutation.progress() != Some(Action::Delete)
                 {
                     rows.push(row);
                 }
@@ -189,10 +204,11 @@ impl Row<'_> {
         {
             return Vec::new();
         }
-        let allowed = super::super::actions(self.schedule, self.authority);
+        let allowed = self.allowed();
         let pending = self.mutation.progress();
         let heartbeat = super::super::is_heartbeat(self.schedule);
-        let ended = matches!(Status::of(&self.schedule.state), Status::Ended(_)) && !heartbeat;
+        let ended = matches!(self.presented, Status::Ended(_)) && !heartbeat;
+        let paused = matches!(self.schedule.state, ScheduleState::Paused { .. });
         [
             Action::Pause,
             Action::Resume,
@@ -208,7 +224,8 @@ impl Row<'_> {
                 Some(Action::Resume) => *action == Action::Pause,
                 Some(Action::RunNow | Action::Delete) | None => false,
             };
-            let disabled = ended && matches!(action, Action::Pause | Action::RunNow);
+            let disabled = ended && (*action == Action::RunNow ||
+                *action == if paused { Action::Resume } else { Action::Pause });
             !opposite && (allowed.contains(action) || pending == Some(*action) || disabled)
         })
         .map(|action| MenuEntry {

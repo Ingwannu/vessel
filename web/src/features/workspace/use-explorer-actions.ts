@@ -38,7 +38,7 @@ import {
 } from "react";
 
 import { useFleet, useFleetState } from "../../context";
-import { contextOf, filePill } from "../../data/context-tray";
+import { addSessionContext, filePill } from "../../data/context-tray";
 import {
   absolutePath,
   childPath,
@@ -147,12 +147,10 @@ export function useExplorerActions(
   }, [folder, protocol]);
   const act = (key: FileActionKey, target: ExplorerTarget) => {
     switch (key) {
-      case "collapse-folder": {
-        const next = new Set(open);
-        next.delete(target.path);
-        onOpenChange(next);
+      case "collapse-folder":
+        // The menu resets the branch; the row click can fold it temporarily.
+        onOpenChange((now) => withoutWithin(now, target.path));
         return;
-      }
       case "copy-path":
         if (folder !== null) copy(absolutePath(folder, target.path));
         return;
@@ -167,8 +165,8 @@ export function useExplorerActions(
         );
         return;
       case "add-to-chat":
-        contextOf(session).add([filePill(target.path)]);
-        openChat?.();
+        if (addSessionContext(fleet, node, session, [filePill(target.path)]))
+          openChat?.();
         return;
       case "new-file":
       case "new-folder": {

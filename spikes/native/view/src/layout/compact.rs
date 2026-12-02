@@ -9,6 +9,7 @@ pub(super) const fn policy(target: &Target, role: AgentRole) -> Option<SheetProm
         (
             Target::NewTab
             | Target::Draft(_)
+            | Target::WorkspaceDraft(_)
             | Target::Agent(_)
             | Target::Terminal(_)
             | Target::Browser(_)

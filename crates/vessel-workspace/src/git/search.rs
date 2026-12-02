@@ -25,12 +25,28 @@ const MAX_GREP_BYTES: usize = 4 * 1024 * 1024;
 const MAX_ARGUMENT_BYTES: usize = 24 * 1024;
 
 impl Git {
-    /// Every tracked file and every untracked one that is not ignored, at
-    /// most [`MAX_INDEXED`]; `true` with them when that was all of them.
+    /// Tracked files without an unstaged deletion and untracked files that
+    /// are not ignored, at most [`MAX_INDEXED`]. The flag denotes completeness.
     ///
     /// # Errors
     /// As the run's.
     pub async fn files(&self, dir: &Path) -> Result<(Vec<RelPath>, bool), GitError> {
+        // A workspace rename changes the working tree without staging it.
+        // Keep deletions separate so a partial name listing can still
+        // exclude a tracked path whose deletion would occur past the limit.
+        let limits = Limits::LOCAL.with_stdout(64 * 1024 * 1024);
+        let deleted = self
+            .command(dir)
+            .args(["ls-files", "--deleted", "-z"])
+            .limits(limits)
+            .output()
+            .await?
+            .checked()?;
+        let deleted: HashSet<_> = deleted
+            .stdout
+            .split(|byte| *byte == 0)
+            .filter(|path| !path.is_empty())
+            .collect();
         let output = self
             .command(dir)
             .args([
@@ -43,7 +59,7 @@ impl Git {
             // Past the 16 MiB of other runs: the index's own bound is
             // [`MAX_INDEXED`] files, which at a hundred bytes a path is
             // about 48 MiB; a longer listing is cut and says so.
-            .limits(Limits::LOCAL.with_stdout(64 * 1024 * 1024))
+            .limits(limits)
             .output()
             .await?;
         let cut = output.stdout_cut;
@@ -51,7 +67,7 @@ impl Git {
         let mut seen = HashSet::new();
         let mut paths = Vec::new();
         for field in output.stdout.split(|byte| *byte == 0) {
-            if field.is_empty() {
+            if field.is_empty() || deleted.contains(field) {
                 continue;
             }
             // A conflicted file is listed once per stage.

@@ -490,3 +490,136 @@ schedules-heartbeat-older = Updating heartbeat cadence requires a newer node.
 schedules-heartbeat-edit-title = Edit heartbeat
 # Accessible name of the row that opens the heartbeat editor. $title is the displayed schedule name.
 schedules-heartbeat-edit-row = Edit heartbeat { $title }
+## Read-only schedule history
+
+# Read-only row-menu entry opening past runs; short.
+schedules-history-menu = View runs
+
+# History dialog title; $title is the original displayed schedule title.
+schedules-history-title = Run history · { $title }
+
+# History has loaded successfully but no run is retained.
+schedules-history-empty = No runs yet
+
+# Close the read-only history dialog; short.
+schedules-history-close = Close
+
+# Explicit history reload; short.
+schedules-history-refresh = Refresh
+
+# Run row button; present only if its outcome names a session.
+schedules-history-open-chat = Open chat
+
+# Run heading; $at is typed viewer date/time, $number numeric run number.
+schedules-history-run-at = Run { NUMBER($number, useGrouping: "false") } · { DATETIME($at) }
+
+# Typed skip reason; no diagnostic data.
+schedules-history-previous-running = The previous run is still active.
+
+# Typed skip reason; no diagnostic data.
+schedules-history-previous-waiting = The previous prompt is still queued.
+
+# Typed skip reason; a stopped chat cannot restart automatically.
+schedules-history-stopped = The chat was stopped and was not restarted automatically.
+
+# Typed missed slots; $count numeric from node.
+schedules-history-missed = Missed { NUMBER($count, useGrouping: "false") } scheduled times while the machine was unavailable.
+
+# Forward-compatible reason in run history.
+schedules-history-reason-unknown = Update the app to read this run’s reason.
+
+# Historical `InvalidRequest`; no wire diagnostic.
+schedules-history-run-invalid = The machine rejected the run’s input.
+
+# Historical Unauthorized; no wire diagnostic.
+schedules-history-run-unauthorized = The credential used for this run was not accepted.
+
+# Historical Forbidden, not a claim about current viewer scopes.
+schedules-history-run-forbidden = The identity that created this schedule could not perform the run.
+
+# Historical `ProtocolMismatch`.
+schedules-history-run-protocol = The run used an incompatible protocol.
+
+# Historical `NotFound`, not guessed target deletion now.
+schedules-history-run-not-found = A resource needed by this run could not be found.
+
+# Historical Conflict.
+schedules-history-run-conflict = Another operation prevented this run from starting.
+
+# Historical Unsupported.
+schedules-history-run-unsupported = The machine did not support an operation needed by this run.
+
+# Historical `HarnessNotInstalled`.
+schedules-history-run-agent-missing = The required agent was not installed.
+
+# Historical `SpawnFailed`.
+schedules-history-run-spawn = The agent could not start.
+
+# Historical Unavailable.
+schedules-history-run-unavailable = A service needed by this run was unavailable.
+
+# Historical Internal; no private diagnostic.
+schedules-history-run-internal = The machine could not complete this run.
+
+# History fallback heading when a typed calendar/catalog error prevents prepared rows.
+schedules-history-heading = Run history
+
+# Visible session identifier from a run outcome.
+schedules-history-session = Session { $id }
+# Status of a run whose intent is recorded before dispatch.
+schedules-history-making = Preparing
+# Status of the scheduled session's active first turn.
+schedules-history-running = Running
+# Status of a run waiting for a permission answer.
+schedules-history-waiting = Waiting for permission
+# Status of a first turn that ended normally.
+schedules-history-finished = Finished
+# Status of a prompt that started an existing session's turn.
+schedules-history-prompted = Prompt sent
+# Status of a prompt delivered into an existing active turn.
+schedules-history-steered = Steered
+# Status of a prompt still in the existing session's queue.
+schedules-history-queued = Queued
+# Status of a run that sent nothing, with its reason in the row.
+schedules-history-skipped = Skipped
+# Status of a failed run, turn, or session.
+schedules-history-failed = Failed
+# Status of a turn stopped by a person.
+schedules-history-cancelled = Cancelled
+# Status of a turn that reached a token or request limit.
+schedules-history-limited = Limit reached
+# Status of a turn that the provider refused.
+schedules-history-refused = Refused
+# Status of a session that exited before its turn completed.
+schedules-history-session-ended = Session ended
+# Status of a run or session interrupted by the node stopping.
+schedules-history-interrupted = Interrupted
+# Status for a run outcome this client does not recognize.
+schedules-history-unknown = Unknown result
+
+# Action that opens the selected run's facts. $number is its stable number.
+schedules-history-inspect-run = Run { NUMBER($number, useGrouping: "false") } details
+
+# Return from an inspected run to the same history list.
+schedules-history-back-to-runs = Back to runs
+
+# The selected run was absent after refresh. $number identifies that run.
+schedules-history-run-missing = Run { NUMBER($number, useGrouping: "false") } is no longer in the available history.
+
+# Original due instant of the selected run. $at is a typed date and time.
+schedules-history-due-at = Due { DATETIME($at) }
+
+# The run started when its cadence was due.
+schedules-history-trigger-due = Scheduled run
+
+# One run caught up after missed due times. $count is the number of missed times.
+schedules-history-trigger-caught-up = Catch-up run · { NUMBER($count, useGrouping: "false") } missed
+
+# A person or device asked for this run.
+schedules-history-trigger-manual = Run requested manually
+
+# The node used a trigger this client cannot describe.
+schedules-history-trigger-unknown = Unknown run trigger
+
+# Heading above the saved assistant reply in the selected schedule run's details.
+schedules-history-output = Run output

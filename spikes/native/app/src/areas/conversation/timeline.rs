@@ -2,9 +2,10 @@
 //! the session's one chat column; a run of tool calls folded into its
 //! summary row. What floats over the frame is `overlays`.
 
+use vessel_app_kit::theme::spacing;
 use vessel_app_kit::ui::{
-    AnyElement, Context, ElementId, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    AnyElement, Context, ElementId, FluentBuilder as _, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use vessel_app_kit::{Tokens, Type, TypeExt as _, breakpoint};
 use vessel_app_view::session::is_live;
@@ -60,8 +61,11 @@ pub(crate) fn timeline(
         .face(Type::Body)
         .relative()
         .child(list)
-        .child(super::outline::width_probe(shell, cx))
-        .children(super::outline::rail(shell, tokens, window, cx))
+        .when(super::outline::enabled(shell), |frame| {
+            frame
+                .child(super::outline::width_probe(shell, cx))
+                .children(super::outline::rail(shell, tokens, window, cx))
+        })
         .children(bar)
         .into_any_element()
 }
@@ -122,6 +126,7 @@ fn paint<'a>(
             .and_then(|bar| bar.marking(&area.list, breakpoint::phone(window))),
         seat,
         entries: area.timeline.entries(),
+        assistant_links: None,
         agent: area.info.as_deref().map(|info| &info.spec.harness),
         rewinds: rewinds(shell, area).then_some(&area.timeline),
         forks: std::ptr::eq(area, &raw const shell.areas.conversation)
@@ -154,7 +159,7 @@ fn row_element(
     let Some(area) = seat.get(shell) else {
         return div().into_any_element();
     };
-    let paint = paint(shell, area, seat, tokens, window);
+    let mut paint = paint(shell, area, seat, tokens, window);
     if let Some(tail) = area.tail_row(row) {
         return lane(tail_element(&paint, area, tail, cx));
     }
@@ -171,12 +176,47 @@ fn row_element(
     if quiet(&entry.kind) || area.timeline.rewound(index) {
         return div().into_any_element();
     }
+    if matches!(&entry.kind, EntryKind::Message { .. }) {
+        paint.assistant_links = super::assistant_links::Message::capture(shell, &paint.seat, index);
+    }
+    if let Some(turn) = area.turn_folds.at(index) {
+        let summary = paint.words.run_summary(&turn.summary);
+        let summary = if summary.is_empty() {
+            paint.catalog.chat().turn_details().to_owned()
+        } else {
+            summary
+        };
+        let prompt = entry_element(&paint, area, (index, entry), window, cx);
+        return lane(
+            div()
+                .flex()
+                .flex_col()
+                .child(prompt)
+                .child(run_header(
+                    &paint,
+                    ("collapsed-turn", index),
+                    summary,
+                    area.open_turns.contains(&index),
+                    Shell::toggle_turn,
+                    cx,
+                ))
+                .into_any_element(),
+        );
+    }
+    let inside_turn = area.turn_folds.body_of(index);
     let run = area
         .folds
         .as_ref()
         .and_then(|folds| folds.run_of(index))
-        .filter(|run| run.lead == index);
-    let mut content = div().flex().flex_col().gap(px(2.0));
+        .filter(|run| run.lead == index && inside_turn.is_none());
+    let mut content = div().flex().flex_col().gap(px(spacing::S0_5)).when(
+        inside_turn.is_some_and(|turn| area.open_turns.contains(&turn.lead)),
+        |row| {
+            row.pl(px(12.0))
+                .border_l_1()
+                .border_color(tokens.neutral.border)
+        },
+    );
     let run_open = run.is_some_and(|run| area.open_runs.contains(&run.lead));
     if let Some(run) = run {
         content = content.child(run_header(
@@ -265,14 +305,15 @@ fn entry_element(
     }
 }
 
-/// Whether entry `index`'s disclosure is open: a tool call while it
-/// works, else closed; turned by the person. A tool call whose permission
-/// waits stays closed: the card over the composer shows its detail.
+/// Reasoning follows the Chat default or the person's choice for this row.
+/// A working tool call opens until it waits for permission or the person
+/// changes the disclosure.
 fn open(area: &ConversationArea, index: usize) -> bool {
-    let default = area
-        .timeline
-        .entries()
-        .get(index)
+    let entry = area.timeline.entries().get(index);
+    if entry.is_some_and(|entry| matches!(entry.kind, EntryKind::Thought { .. })) {
+        return area.reasoning_open(index);
+    }
+    let default = entry
         .and_then(|entry| entry.kind.as_tool())
         .is_some_and(|tool| tool.working() && !area.timeline.asks_permission(&tool.id));
     default != area.toggled.contains(&index)
@@ -319,6 +360,9 @@ fn run_header(
     let seat = paint.seat.clone();
     div()
         .id(ElementId::NamedInteger(name.into(), id(lead)))
+        .role(gpui::Role::Button)
+        .aria_expanded(open)
+        .debug_selector(move || format!("{name}-{lead}"))
         .flex()
         .items_center()
         .gap(px(4.0))

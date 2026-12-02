@@ -352,6 +352,10 @@ pub struct SessionInfo {
     /// nodes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parked: Option<crate::parking::Parked>,
+    /// The current activity and durable Inbox projection on a session read.
+    /// Absent when the peer or read could not provide a matching snapshot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state_bucket: Option<crate::inbox_attention::AgentStateBucket>,
 }
 
 /// Where a session came from, when another node of the fleet had a hand in
@@ -426,6 +430,7 @@ impl SessionInfo {
             workspace: None,
             pull_request: None,
             parked: None,
+            state_bucket: None,
         }
     }
 

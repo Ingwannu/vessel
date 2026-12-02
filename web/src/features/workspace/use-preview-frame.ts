@@ -51,12 +51,16 @@ export function frameOf(answer: Answer | null, document: string): PreviewFrame {
     : { status: "ready", url: answer.url };
 }
 
-export function usePreviewFrame(document: string): PreviewFrame {
+export function usePreviewFrame(
+  document: string,
+  active: boolean,
+): PreviewFrame {
   const fleet = useFleet();
   const open = useFleetState((state) => state.link.kind === "open");
   const slot = `${TAB}-${useId().replace(/[^A-Za-z0-9_-]/g, "")}`;
   const [answer, setAnswer] = useState<Answer | null>(null);
   useEffect(() => {
+    if (!active) return;
     let current = true;
     const post = () => {
       const placed = open
@@ -88,6 +92,6 @@ export function usePreviewFrame(document: string): PreviewFrame {
       current = false;
       clearInterval(keep);
     };
-  }, [fleet, slot, document, open]);
+  }, [active, fleet, slot, document, open]);
   return frameOf(answer, document);
 }

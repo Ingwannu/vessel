@@ -11,13 +11,15 @@ use vessel_app_view::{
 };
 impl Area {
     pub(super) fn rebuild(&mut self, fleet: &Fleet, catalog: &Translator) -> bool {
-        let rows = presentation::rows(
-            &self.data.page,
-            fleet,
-            chrono::Utc::now(),
-            local_date,
-            catalog,
-        );
+        let history =
+            vessel_app_view::schedules::history::presentation::prepare(&self.data.history, catalog)
+                .map_err(|_error| Notice {
+                    label: catalog.schedules().display_unavailable().into(),
+                    variant: vessel_app_view::alert::Variant::Error,
+                });
+        let now = chrono::Utc::now();
+        self.data.page.set_clock(now);
+        let rows = presentation::rows(&self.data.page, fleet, now, local_date, catalog);
         let body = self.data.page.body();
         let mut host_errors: Vec<SharedString> = self
             .data
@@ -66,7 +68,9 @@ impl Area {
             || self.data.body != body
             || self.data.host_errors != host_errors
             || self.data.blocking != blocking
-            || self.data.local != local;
+            || self.data.local != local
+            || self.data.history_cache != history;
+        self.data.history_cache = history;
         self.data.rows = rows;
         self.data.body = body;
         self.data.host_errors = host_errors;

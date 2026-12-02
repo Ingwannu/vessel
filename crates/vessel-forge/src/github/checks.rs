@@ -12,6 +12,8 @@
 //!   cannot be read leaves that job without one, it does not fail the
 //!   check (Paseo still attaches what it has).
 
+use std::num::NonZeroU64;
+
 use chrono::{DateTime, Utc};
 use reqwest::Method;
 use serde::Deserialize;
@@ -42,6 +44,25 @@ struct Run {
     details_url: Option<String>,
     #[serde(default)]
     output: Option<Output>,
+    #[serde(default)]
+    check_suite: Option<CheckSuite>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CheckSuite {
+    id: u64,
+}
+
+#[derive(Debug, Deserialize)]
+struct WorkflowRuns {
+    total_count: u64,
+    workflow_runs: Vec<WorkflowRun>,
+}
+
+#[derive(Debug, Deserialize)]
+struct WorkflowRun {
+    id: u64,
+    check_suite_id: u64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -120,6 +141,11 @@ impl GitHub {
             .filter_map(annotation)
             .collect();
         let mut failed_jobs = Vec::new();
+        let workflow_run = match (workflow_run, found.check_suite.as_ref()) {
+            (Some(run), _) => Some(run),
+            (None, Some(suite)) => self.workflow_for_suite(&repo.host, &base, suite).await,
+            (None, None) => None,
+        };
         if let Some(workflow_run) = workflow_run {
             let jobs: Jobs = self
                 .get_json(
@@ -176,6 +202,35 @@ impl GitHub {
             failed_jobs,
             truncated,
         })
+    }
+
+    /// The check run's REST detail names a suite. The Actions endpoint can
+    /// resolve that suite within this repository when the rollup had no ID.
+    /// Keep check output and annotations when this extra read is unavailable.
+    async fn workflow_for_suite(
+        &self,
+        host: &ForgeHost,
+        base: &str,
+        suite: &CheckSuite,
+    ) -> Option<RunId> {
+        let id = NonZeroU64::new(suite.id)?;
+        let runs: WorkflowRuns = self
+            .get_json(
+                host,
+                &format!("{base}/actions/runs?check_suite_id={id}&per_page=2"),
+                "the check suite's workflow",
+            )
+            .await
+            .inspect_err(|error| tracing::debug!(%error, "a check suite's workflow is unavailable"))
+            .ok()?;
+        // A partial response, ambiguous suite or ignored filter must never
+        // attach logs from another workflow.
+        match runs.workflow_runs.as_slice() {
+            [run] if runs.total_count == 1 && run.check_suite_id == id.get() => {
+                RunId::new(run.id).ok()
+            }
+            _ => None,
+        }
     }
 
     /// A REST read of `path` on `host`'s API, as a person's.

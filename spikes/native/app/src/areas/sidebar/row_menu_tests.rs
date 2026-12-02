@@ -56,6 +56,70 @@ fn opened(cx: &mut TestAppContext, width: f32) -> (Entity<Shell>, &mut VisualTes
     (shell, cx, sent)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+#[gpui::test]
+fn sidebar_open_folder_launches_for_its_original_local_card_only(cx: &mut TestAppContext) {
+    use crate::areas::workspace::{Launched, Scratch, record_launches};
+
+    let (bin, work) = (Scratch::new("sidebar-bin"), Scratch::new("sidebar-work"));
+    crate::shell::language_tests::init(cx);
+    let (link, _sent) = Link::detached(COMMANDS).unwrap();
+    let (shell, cx) = cx.add_window_view(move |window, cx| Shell::with_test_link(window, cx, link));
+    cx.simulate_resize(size(px(1280.0), px(HEIGHT)));
+    let (original, launched) = shell.update_in(cx, |shell, window, cx| {
+        window.activate_window();
+        let context = crate::areas::labels::fixtures::install(shell);
+        let mut original = card(SessionId::random());
+        original.detail.cwd = Some(work.0.display().to_string());
+        let mut machine =
+            vessel_app_view::Machine::unreachable(original.machine.clone(), "fixture");
+        machine.node = Some(context.node());
+        machine.connection_epoch = Some(context.epoch());
+        machine.sessions = vec![original.clone()];
+        shell.fleet.machines = vec![machine];
+        shell.add_flow_this_computer(vec![context.node()], cx);
+        (original, record_launches(shell, &bin.0))
+    });
+    let prepare = |cx: &mut VisualTestContext| {
+        shell.update_in(cx, |shell, window, cx| {
+            shell.row_menu_open(&original, point(px(40.0), px(120.0)), window, cx);
+            let target = shell.areas.sidebar.rows.target.as_ref().unwrap();
+            target
+                .acts
+                .iter()
+                .position(|action| *action == RowAct::OpenFolder)
+                .unwrap()
+        })
+    };
+    let click = |cx: &mut VisualTestContext, index| {
+        cx.run_until_parked();
+        let at = cx.debug_bounds(format!("menu-row-{index}").leak()).unwrap();
+        cx.simulate_click(at.center(), Modifiers::none());
+        cx.run_until_parked();
+    };
+    let index = prepare(cx);
+    click(cx, index);
+    let expected = [Launched::OpenFolder(work.0.clone())];
+    assert_eq!(launched.asked(), expected);
+
+    let index = prepare(cx);
+    shell.update(cx, |shell, cx| {
+        shell
+            .fleet
+            .machines
+            .first_mut()
+            .unwrap()
+            .sessions
+            .first_mut()
+            .unwrap()
+            .detail
+            .cwd = Some(bin.0.display().to_string());
+        cx.notify();
+    });
+    click(cx, index);
+    assert_eq!(launched.asked(), expected);
+}
+
 fn labels_row(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> Bounds<Pixels> {
     shell
         .read_with(cx, |shell, _| {

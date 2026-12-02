@@ -114,6 +114,42 @@ async fn a_shell_is_opened_listed_typed_into_and_closed() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn send_keys_runs_a_literal_line_in_a_detached_shell() {
+    within(async {
+        let fixture = start().await;
+        let session = fixture.run_detached().await;
+        let opened = fixture
+            .vessel(&["shell", "--session", &session, "--detached"], b"")
+            .await;
+        assert!(opened.ok, "{}", opened.stderr);
+        let terminal = opened.stdout.split_whitespace().next().unwrap();
+        let sent = fixture
+            .vessel(
+                &[
+                    "shell",
+                    "send-keys",
+                    terminal.get(..8).unwrap(),
+                    "--literal",
+                    "printf 'sent-%s\\n' \"$((6*7))\"; exit",
+                    "enter",
+                ],
+                b"",
+            )
+            .await;
+        assert!(sent.ok, "{}", sent.stderr);
+        let replay = fixture.vessel(&["shell", "attach", terminal], b"").await;
+        assert!(replay.ok, "{}", replay.stderr);
+        assert!(
+            replay.stdout.lines().any(|line| line == "sent-42"),
+            "{}",
+            replay.stdout
+        );
+        fixture.stop().await;
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_script_runs_once_its_set_is_approved() {
     within(async {
         let fixture = start().await;
@@ -179,3 +215,34 @@ async fn a_script_runs_once_its_set_is_approved() {
 mod hooks;
 #[cfg(target_os = "linux")]
 mod interrupts;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn script_list_services_reads_only_the_selected_checkout() {
+    within(async {
+        let fixture = start().await;
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path().join("status-fixture");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(
+            root.join("vessel.toml"),
+            "[scripts.check]\ncommand = 'fixture-check'\n\n[services.preview]\ncommand = 'fixture-service'\n",
+        ).unwrap();
+        let added = fixture.vessel(&["project", "add", root.to_str().unwrap()], b"").await;
+        assert!(added.ok, "{}", added.stderr);
+        let sibling = folder.path().join("other-checkout");
+        std::fs::create_dir(&sibling).unwrap();
+        std::fs::write(
+            sibling.join("vessel.toml"),
+            "[services.other]\ncommand = 'fixture-other'\n",
+        ).unwrap();
+        let other = fixture.vessel(&["project", "add", sibling.to_str().unwrap()], b"").await;
+        assert!(other.ok, "{}", other.stderr);
+        let listed = fixture.vessel(&["script", "list", "--project", "status-fixture", "--services"], b"").await;
+        assert!(listed.ok, "{}", listed.stderr);
+        assert!(listed.stdout.contains("preview  stopped"), "{}", listed.stdout);
+        assert!(listed.stdout.contains("health not observed"), "{}", listed.stdout);
+        assert!(!listed.stdout.contains("fixture-check"), "{}", listed.stdout);
+        assert!(!listed.stdout.contains("other  stopped"), "{}", listed.stdout);
+        fixture.stop().await;
+    }).await;
+}

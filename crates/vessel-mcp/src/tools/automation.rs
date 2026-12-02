@@ -10,16 +10,46 @@
 //! reasons.
 
 use rmcp::model::{JsonObject, Tool};
+use serde::Serialize;
 use serde_json::{Value, json};
 use vessel_proto::automation::{
     AfterRun, Cadence, CatchUp, EverySeconds, ListPrompts, MaxRuns, ScheduleDefinition,
-    ScheduleTarget,
+    ScheduleInfo, ScheduleRun, ScheduleTarget,
 };
-use vessel_proto::{ProjectId, ScheduleId};
+use vessel_proto::mcp::AddedId;
+use vessel_proto::{ErrorCode, ProjectId, ScheduleId, WireError};
 
 use super::{ToolError, VesselTools, flag, number, required, text, tool};
 
+#[derive(Serialize)]
+pub(super) struct Inspection {
+    schedule: ScheduleInfo,
+    runs: Vec<ScheduleRun>,
+}
+
 impl VesselTools {
+    pub(super) async fn inspect_schedule(
+        &self,
+        args: &JsonObject,
+    ) -> Result<Inspection, ToolError> {
+        let id = parse(required(args, "id")?, "id")?;
+        let schedule = self.client.schedule(id).await?;
+        if !matches!(
+            schedule.definition.target,
+            ScheduleTarget::NewSession { .. }
+        ) {
+            // Paseo's inspect entry point omits heartbeats. The existing
+            // schedule_runs tool retains its own broader lookup contract.
+            return Err(vessel_client::CallError::Remote(WireError::new(
+                ErrorCode::NotFound,
+                "schedule not found",
+            ))
+            .into());
+        }
+        let runs = self.client.schedule_runs(id).await?;
+        Ok(Inspection { schedule, runs })
+    }
+
     pub(super) async fn automation(
         &self,
         name: &str,
@@ -212,6 +242,7 @@ pub(super) fn tools() -> Vec<Tool> {
             json!({ "schedule": schedule }),
             &["schedule"],
         ),
+        inspection_tool(),
         tool(
             "pause_schedule",
             "Stop one of your schedules until `resume_schedule`.",
@@ -240,6 +271,15 @@ pub(super) fn tools() -> Vec<Tool> {
             &[],
         ),
     ]
+}
+
+fn inspection_tool() -> Tool {
+    tool(
+        AddedId::InspectSchedule.as_str(),
+        "Inspect a new-session schedule's current state and its newest 50 runs.",
+        json!({ "id": { "type": "string", "description": "A schedule id from list_schedules." } }),
+        &["id"],
+    )
 }
 
 #[cfg(test)]

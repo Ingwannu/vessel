@@ -20,7 +20,12 @@ fn display_choices_reword_while_the_preference_and_input_stay(cx: &mut gpui::Tes
                 .iter()
                 .map(|row| (row.label.as_ref(), row.checked))
                 .collect();
-            assert_eq!(actual, [("Full", false), ("Collapse tool calls", true)]);
+            let english = [
+                ("Full", false),
+                ("Collapse tool calls", true),
+                ("Collapse turns", false),
+            ];
+            assert_eq!(actual, english);
             // Legacy table labels change for Korean but cannot expose an
             // untranslated picker in pseudo mode. Exercise the real dispatcher.
             let pseudo = Translator::get(resolve_language(
@@ -32,9 +37,11 @@ fn display_choices_reword_while_the_preference_and_input_stay(cx: &mut gpui::Tes
             shell.apply_language(pseudo, window, cx);
             assert_ne!(label(List::Display, shell), "Collapse tool calls");
             let pseudo_rows = rows(List::Display, shell, &Tokens::of(Scheme::Dark));
-            assert!(pseudo_rows.iter().all(|row| {
-                row.label.as_ref() != "Full" && row.label.as_ref() != "Collapse tool calls"
-            }));
+            assert_eq!(pseudo_rows.len(), english.len());
+            for (row, (untranslated, checked)) in pseudo_rows.iter().zip(english) {
+                assert_ne!(row.label.as_ref(), untranslated);
+                assert_eq!(row.checked, checked);
+            }
             shell.apply_language(Translator::get(ENGLISH).unwrap(), window, cx);
         },
         |shell| &shell.areas.session.composer,
@@ -49,7 +56,14 @@ fn display_choices_reword_while_the_preference_and_input_stay(cx: &mut gpui::Tes
                 .iter()
                 .map(|row| (row.label.as_ref(), row.checked))
                 .collect();
-            assert_eq!(actual, [("전체", false), ("도구 호출 접기", true)]);
+            assert_eq!(
+                actual,
+                [
+                    ("전체", false),
+                    ("도구 호출 접기", true),
+                    ("턴 접기", false)
+                ]
+            );
         },
     );
 }

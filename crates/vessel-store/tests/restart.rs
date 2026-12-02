@@ -55,6 +55,42 @@ async fn working(store: &Store) -> SessionInfo {
         .unwrap();
     session
 }
+
+#[tokio::test]
+async fn agent_buckets_do_not_join_a_stale_session_cursor_to_new_inbox_facts() {
+    use vessel_proto::inbox_attention::AgentStateBucket;
+
+    let (_temp, dir) = data_dir();
+    let store = Store::open(&dir, StoreConfig::default())
+        .await
+        .unwrap()
+        .store;
+    let stale = working(&store).await;
+    store
+        .append(
+            stale.id,
+            vec![record(
+                2,
+                SessionEvent::Agent {
+                    event: AgentEvent::TurnFailed {
+                        message: "fixture failure".to_owned(),
+                    },
+                },
+            )],
+        )
+        .await
+        .unwrap();
+    let current = store.session(stale.id).await.unwrap().unwrap();
+    let mut reads = [stale];
+    store.project_agent_buckets(&mut reads).await.unwrap();
+    assert_eq!(reads[0].state_bucket, None);
+
+    let mut reads = [current];
+    store.project_agent_buckets(&mut reads).await.unwrap();
+    assert_eq!(reads[0].state_bucket, Some(AgentStateBucket::Failed));
+    store.close().await;
+}
+
 async fn snapshot(store: &Store, session: SessionId) {
     assert!(
         store

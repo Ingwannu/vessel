@@ -326,6 +326,7 @@ mod tests {
             id: ProjectId::random(),
             name: "app".parse().unwrap(),
             root: PathBuf::from("/work/app"),
+            directory_identity: None,
             git: true,
             default_branch: None,
             state: ProjectState::Ready,

@@ -11,6 +11,8 @@ mod codex;
 mod gemini;
 mod opencode;
 
+pub(crate) use codex::archived_rollout as codex_archived_rollout;
+
 #[cfg(feature = "fakes")]
 pub(crate) use claude::slug as claude_slug;
 

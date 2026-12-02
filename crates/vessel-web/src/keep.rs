@@ -31,7 +31,7 @@
 //!   calls (a draft saved as the page is hidden must not be refused because
 //!   calls are in flight).
 
-mod disk;
+pub(crate) mod disk;
 mod drafts_doc;
 mod drafts_task;
 mod lenient;

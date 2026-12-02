@@ -51,12 +51,6 @@ export function AddProjectResults({
     page.kind === "new-directory-name" && page.name.trim() !== ""
       ? joinDirectoryPath(page.parentPath, page.name.trim())
       : null;
-  // Paseo's `add-project-flow.tsx:962-983`: the GitHub page keeps its rows
-  // (the typed choices) while it searches and under a search error; the
-  // other pages show rows once loaded and without an error.
-  const github = page.kind === "github-search";
-  const showRows =
-    !submitting && (!loading || github) && (queryError === null || github);
   const showEmpty =
     !submitting &&
     !loading &&
@@ -80,8 +74,9 @@ export function AddProjectResults({
       {!submitting && loading ? (
         <p className="add-project-state">Loading...</p>
       ) : null}
-      {showRows
-        ? rows.map((row, index) => (
+      {submitting
+        ? null
+        : rows.map((row, index) => (
             <button
               key={row.id}
               ref={index === activeIndex ? activeRef : undefined}
@@ -105,8 +100,7 @@ export function AddProjectResults({
                 )}
               </span>
             </button>
-          ))
-        : null}
+          ))}
       {showEmpty ? (
         <p className="add-project-state">{emptyText(page, machine)}</p>
       ) : null}

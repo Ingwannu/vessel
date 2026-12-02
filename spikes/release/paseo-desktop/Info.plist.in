@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key><string>net.teamwicked.vessel.gpui</string>
+    <key>CFBundleName</key><string>Vessel GPUI</string>
+    <key>CFBundleDisplayName</key><string>Vessel GPUI</string>
+    <key>CFBundleExecutable</key><string>vessel-gpui</string>
+    <key>CFBundleIconFile</key><string>vessel-gpui.icns</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key><string>net.teamwicked.vessel.gpui</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>vessel-gpui</string>
+            </array>
+        </dict>
+    </array>
+    <key>CFBundleShortVersionString</key><string>{VERSION}</string>
+    <key>CFBundleVersion</key><string>{VERSION}</string>
+    <key>LSMinimumSystemVersion</key><string>15.0</string>
+    <key>NSHighResolutionCapable</key><true/>
+</dict>
+</plist>

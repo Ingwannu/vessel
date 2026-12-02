@@ -1,8 +1,25 @@
 //! Existing root-follow behavior, with original acquisition correlation.
 use super::{Ask, Place, Problem, SessionId, Shell, Stale, Summary, Target};
+use vessel_app_view::connection::ConnectionContext;
 use vessel_app_view::workspace::root::session_root;
 use vessel_proto::SessionInfo;
+use vessel_proto::workspace::WorkspaceRoot;
 impl Shell {
+    /// Reuse the Explorer's authenticated session root before the composer
+    /// has run its own lookup for an @ mention.
+    pub(crate) fn code_composer_root(
+        &self,
+        session: SessionId,
+        connection: &ConnectionContext,
+    ) -> Option<WorkspaceRoot> {
+        let panel = &self.areas.workspace.code;
+        let receipt = panel.target.as_ref()?.receipt.as_ref()?;
+        if receipt.session != session || &receipt.context != connection || !receipt.current() {
+            return None;
+        }
+        panel.root().map(|(_, root)| *root)
+    }
+
     /// Follow the open session: read where it runs when it is not the one
     /// shown (the panel open only).
     pub(crate) fn code_follow(&mut self) {
@@ -32,6 +49,7 @@ impl Shell {
         if same {
             return;
         }
+        self.dismiss_editor_chooser();
         // This readonly producer cannot cause an alias-only legacy flush or
         // discard an editor while C5's retained-file cutover is still pending.
         if self.areas.workspace.code.files.viewer.is_some() {
@@ -49,11 +67,16 @@ impl Shell {
         // A new session is read whole: nothing it shows is stale.
         panel.stale = Stale::default();
         panel.changes.sources.invalidate();
+        panel.changes.close_changes_menus();
+        if matches!(panel.changes.scope, super::DiffScope::Commit { .. }) {
+            panel.changes.scope = super::DiffScope::Uncommitted;
+        }
         panel.changes.summary = Summary::Loading;
         panel.changes.states.clear();
         panel.changes.closed.clear();
         panel.changes.relist();
         panel.files.listings.clear();
+        panel.files.actions.root_retry = None;
         panel.files.facts.clear();
         panel.files.refused.clear();
         panel.files.open.clear();

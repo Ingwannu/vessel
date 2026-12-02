@@ -327,6 +327,11 @@ docs/plugins.md:739-753.
   Remove deletes the installation's folder after any write in flight.
   Reinstalling the id starts from defaults.
 - **UI.** Settings screens bind a document by id; see "Surfaces" below.
+- **CLI.** `vessel plugin settings show <id> <document>` uses the ordinary
+  host selector and that host's Admin settings read. Default output and
+  `--json` show the revision and parsed values or validation error from the
+  same typed reply. Reusing the node read keeps its migration and schema
+  behavior consistent with the settings screen.
 - **Protocol.** 43 (`PLUGIN_SETTINGS_PROTOCOL`), after the origin link's 42; assigned at its node-line merge.
 
 ### Surfaces (2026-11-21, P3b-1; coordinator ruling 2026-11-21)
@@ -433,6 +438,58 @@ the same document, as `OpenScreen` opens a screen.
     popover button unfolds its controls in place under it, since the app
     has no anchored popover for arbitrary content. A menu button lists its
     flat items only, as the page does.
+
+### Workspace header actions and composer pills
+
+The native desktop and compact workspace headers show direct-action
+`HeaderButton` declarations for the open session's registry workspace.
+The label registry already follows workspace membership, including the
+node-defined project fallback. Reusing it gives both headers the same
+workspace identity when several logical workspaces share a directory.
+
+The app reads the current connection's validated catalog for that node and
+resolves the selected address and action again on press. A catalog change
+may replace a declaration within one helper generation, so the action as
+well as the address must still match the capture. A watch that sees a new
+catalog withdraws the old buttons while the replacement is read. Read
+devices can open regular screens and see method buttons disabled. Methods
+use the existing `plugin.invoke` workspace context and error handling.
+The helper supervisor remains responsible for checking that the method and
+generation still run when the request arrives.
+
+The session composer's track bar displays direct-action `ComposerPill`
+declarations. It uses the same lookup and press checks with one additional
+owner: the composer must currently belong to the declaration's agent in
+that workspace. This uses the existing selected composer target, so a
+retained pane callback cannot follow focus to another agent. The call
+carries the agent together with the project and worktree.
+
+The foundation covers direct actions in session-backed workspaces with
+registry membership and a project context. Header and composer menus
+and popovers have their own presentation and lifetime work.
+
+### Native plugin settings screen selection
+
+Settings › Plugins offers declarative settings screens in the owning
+installation’s row menu when the current catalog permits Admin
+invocation. The menu captures the node, contribution and installation
+generation and rechecks them before opening. The separate settings
+namespace lets a regular screen keep the same local ID. The screen
+holds the selected host and uses the existing native surface renderer.
+Its method-backed controls use the typed global invocation path, and
+closing the screen returns to Settings.
+
+The native menu can also open a surface with one document-bound select in
+the main layout. It reads the document on the original authenticated
+connection. Choosing an option saves that property at the observed revision
+and carries sibling values through as opaque JSON. The editor shows the
+acknowledged value. A conflict or uncertain outcome blocks editing until
+Reload fetches the current revision. The installed generation and binding
+must still match the current catalog for a click, and the link checks the
+connection admission when sending or receiving. The settings RPCs compare
+document revisions on the node. Their requests carry no helper generation.
+Settings switches, inputs, multiple bindings and popover bindings await
+their own adapters.
 
 ## Alternatives
 

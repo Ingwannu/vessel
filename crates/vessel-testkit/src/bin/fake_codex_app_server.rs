@@ -67,6 +67,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{Value, json};
 
+#[path = "fake_codex_app_server/saved_history.rs"]
+mod saved_history;
 #[path = "fake_codex_app_server/version_audit.rs"]
 mod version_audit;
 
@@ -181,9 +183,16 @@ impl Server {
             "initialize" => {
                 let agent = format!("codex_cli_rs/{} (fake; x86_64) vessel", self.version);
                 self.send(&json!({"id": id, "result": {
-                    "userAgent": agent, "codexHome": "/fake/codex", "platformFamily": "unix",
+                    "userAgent": agent, "codexHome": saved_history::home(), "platformFamily": "unix",
                     "platformOs": "linux"
                 }}))
+            }
+            "thread/read" | "thread/items/list" => {
+                if let Some(result) = saved_history::reply(method, params) {
+                    self.send(&json!({"id": id, "result": result}))
+                } else {
+                    self.refuse(id, -32601, "no saved transcript fixture")
+                }
             }
             "thread/start" => {
                 let thread = format!("fake-thread-{}", std::process::id());

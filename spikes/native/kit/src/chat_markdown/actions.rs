@@ -15,6 +15,8 @@ use gpui_base::text::{SelectionFormat, TextView, TextViewState};
 pub struct Href {
     value: SharedString,
     source: Source,
+    standard_click: bool,
+    middle_click: bool,
 }
 
 /// Inferred text keeps literal percent bytes, unlike an authored href.
@@ -49,6 +51,18 @@ impl Href {
     #[must_use]
     pub const fn source(&self) -> Source {
         self.source
+    }
+
+    /// An ordinary press or explicit keyboard activation, excluding context clicks.
+    #[must_use]
+    pub const fn standard_click(&self) -> bool {
+        self.standard_click
+    }
+
+    /// A middle press, which a browser link may accept without activating a folder.
+    #[must_use]
+    pub const fn middle_click(&self) -> bool {
+        self.middle_click
     }
 }
 
@@ -141,7 +155,7 @@ pub(super) fn finish(
         CopyStyle::MarkdownCodeAware => SelectionFormat::Source,
     });
     if let Some(actions) = actions {
-        view = view.on_link_activate(move |target, _event, window, cx| {
+        view = view.on_link_activate(move |target, event, window, cx| {
             let source = match target.source() {
                 LinkSource::Authored => Source::Authored,
                 LinkSource::Inferred(InlineLinkKind::Text | InlineLinkKind::Code) => {
@@ -152,6 +166,8 @@ pub(super) fn finish(
                 Href {
                     value: target.href().clone(),
                     source,
+                    standard_click: event.standard_click(),
+                    middle_click: event.is_middle_click(),
                 },
                 window,
                 cx,

@@ -85,10 +85,10 @@ impl Shell {
                 with_layout(self, |layout| layout.move_neighbor(direction, mode(window)))
             }
             LayoutAction::StepTab(direction) => {
-                with_layout(self, |layout| layout.step_tab(direction).map(|_| ()))
+                self.select_in_layout(|layout| layout.step_tab(direction), window, cx)
             }
             LayoutAction::JumpTab(index) => {
-                with_layout(self, |layout| layout.jump_tab(index).map(|_| ()))
+                self.select_in_layout(|layout| layout.jump_tab(index), window, cx)
             }
             LayoutAction::Close(scope) => {
                 let plans = with_layout(self, |layout| {
@@ -112,7 +112,7 @@ impl Shell {
                             (Ok(_), None) => Err(LayoutError::InvalidState),
                         }
                     }
-                    Ok(plans) => self.layout_close_plans(plans, cx),
+                    Ok(plans) => self.layout_close_plans(plans, window, cx),
                     Err(error) => Err(error),
                 }
             }
@@ -140,9 +140,16 @@ impl Shell {
         self.layout_result(result, cx);
         true
     }
-    pub(super) fn layout_select(&mut self, tab: TabId, cx: &mut Context<'_, Self>) {
-        let result = with_layout(self, |layout| layout.select(tab));
+    pub(super) fn layout_select(
+        &mut self,
+        tab: TabId,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
+        let result =
+            self.select_in_layout(|layout| layout.select(tab).map(|()| Some(tab)), window, cx);
         self.layout_result(result, cx);
+        result.is_ok()
     }
     pub(super) fn layout_split(
         &mut self,
@@ -180,7 +187,11 @@ impl Shell {
         super::initialized(self);
         #[cfg(test)]
         let before = super::registry::retirement::Before::layout(self, key);
+        let draft = plan.target().workspace_draft(key);
         let result = result.and_then(|()| {
+            if draft.is_some_and(|reference| !self.can_close_workspace_draft(reference)) {
+                return Err(LayoutError::InvalidState);
+            }
             let mut book = self.areas.layout.book.borrow_mut();
             let layout = book
                 .as_mut()
@@ -188,6 +199,11 @@ impl Shell {
                 .ok_or(LayoutError::InvalidState)?;
             layout.close_confirmed(plan, CloseApproval::LifecycleSettled)
         });
+        if result.is_ok()
+            && let Some(reference) = draft
+        {
+            self.close_workspace_draft(reference, cx);
+        }
         #[cfg(test)]
         if result.is_ok() {
             self.layout_retired(before, super::registry::retirement::Source::Local, cx);
@@ -197,6 +213,7 @@ impl Shell {
     fn layout_close_plans(
         &mut self,
         plans: Vec<ClosePlan>,
+        window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Result<(), LayoutError> {
         // Until the concrete File owner joins this dispatcher, refusal must stay
@@ -214,8 +231,19 @@ impl Shell {
             return Err(LayoutError::Modified);
         }
         let key = super::key(self)?;
+        if plans.iter().any(|plan| {
+            plan.target()
+                .workspace_draft(&key)
+                .is_some_and(|reference| !self.can_close_workspace_draft(reference))
+        }) {
+            return Err(LayoutError::InvalidState);
+        }
+        let selected = self.layout_selected_tab(&key, window).map(|(tab, _)| tab);
         for plan in plans {
             self.layout_close_settled(&key, &plan, Ok(()), cx);
+        }
+        if selected.is_some_and(|tab| !self.layout_tab_exists(&key, tab)) {
+            self.restore_workspace_input(window, cx);
         }
         Ok(())
     }

@@ -31,4 +31,15 @@ fn chat_sentences_and_display_choices_keep_the_existing_words() {
         ko.display_choice(ConversationDisplay::CollapseTools),
         "도구 호출 접기"
     );
+    assert_eq!(
+        en.display_choice(ConversationDisplay::CollapseTurns),
+        "Collapse turns"
+    );
+    assert_eq!(
+        ko.display_choice(ConversationDisplay::CollapseTurns),
+        "턴 접기"
+    );
+    assert_eq!(en.expand_reasoning(), "Always expand reasoning");
+    assert_eq!(en.outline(), "Chat outline");
+    assert_eq!(ko.outline(), "채팅 개요");
 }

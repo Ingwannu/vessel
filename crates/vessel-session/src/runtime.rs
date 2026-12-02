@@ -27,6 +27,7 @@ mod private_dir;
 #[cfg(test)]
 mod registration;
 mod reload;
+mod saved_history;
 
 mod diagnostics;
 
@@ -359,5 +360,29 @@ impl SessionRuntime {
         self.shutdown.cancel();
         let _ = self.tasks.close();
         self.tasks.wait().await;
+    }
+}
+
+impl SessionRuntime {
+    /// The local account store chosen by the same environment as launch.
+    /// An unavailable account is left unbound by the node.
+    #[must_use]
+    pub fn provider_history_home(
+        &self,
+        spec: &vessel_proto::SessionSpec,
+        profile: Option<&vessel_harness::Profile>,
+    ) -> Option<std::path::PathBuf> {
+        if !matches!(&spec.mode, vessel_proto::SessionMode::Structured { .. })
+            || !vessel_harness::supports_saved_messages(&spec.harness)
+        {
+            return None;
+        }
+        match profile {
+            Some(profile) => self.config.harness_env.saved_history_home(profile),
+            None => self
+                .config
+                .harness_env
+                .saved_history_home(&vessel_harness::Profile::default_of(&spec.harness).ok()?),
+        }
     }
 }

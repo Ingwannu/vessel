@@ -86,29 +86,46 @@ pub enum Answered {
 pub struct Watch {
     /// The last state the node reported, sent back as `after`.
     anchor: Option<ObservedFile>,
-    /// The content hash of the last read the panel showed read-only.
-    seen: Option<ContentHash>,
-    /// Whether a read of the file has landed: no observation before it.
-    read: bool,
+    /// The last read's state. The first observation waits for that read.
+    seen: Option<ReadAnchor>,
     phase: Phase,
     /// The number of the latest pause.
     rests: u64,
 }
 
+/// What a completed read established before the next observation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReadAnchor {
+    /// The file was read and its content hash is known.
+    Hashed(ContentHash),
+    /// The file could not be found. A present observation must read again.
+    Missing,
+    /// No usable hash (for example, a large file or an unrelated read error).
+    Unknown,
+}
+
 impl Watch {
-    /// A read of the file landed: the read-only content the panel shows
-    /// now (`None`: not known, as for a file over 8 MiB or a failed read).
-    /// The watch may ask from now on.
-    pub fn seen(&mut self, hash: Option<ContentHash>) {
-        self.seen = hash;
-        self.read = true;
+    /// Reobserve against what is displayed after the authenticated admission
+    /// changes. An old pause number stays retired.
+    pub fn reconnect(&mut self) {
+        let _seen = self.seen.get_or_insert(ReadAnchor::Unknown);
+        self.anchor = None;
+        self.phase = Phase::Idle;
+    }
+
+    /// Let the watch compare its first answer with what the read established.
+    pub fn seen(&mut self, read: ReadAnchor) {
+        if read == ReadAnchor::Missing {
+            self.anchor = Some(ObservedFile::Missing);
+        }
+        self.seen = Some(read);
     }
 
     /// The next observation of `path` under `root`, when the watch is
     /// idle; `None` before a read of the file landed, and while one is
     /// out, resting or stopped.
     pub fn ask(&mut self, root: WorkspaceRoot, path: RelPath, now: Instant) -> Option<ObserveFile> {
-        if !self.read || self.phase != Phase::Idle {
+        if self.seen.is_none() || self.phase != Phase::Idle {
             return None;
         }
         let ask = ObserveFile {
@@ -166,8 +183,16 @@ impl Watch {
                 return Answered::Stopped;
             }
         };
-        let shown = editor.or(self.seen.as_ref());
+        let shown = editor.or(match &self.seen {
+            Some(ReadAnchor::Hashed(hash)) => Some(hash),
+            Some(ReadAnchor::Missing | ReadAnchor::Unknown) | None => None,
+        });
+        let missing = self.seen == Some(ReadAnchor::Missing);
         let changed = match (&self.anchor, &observed) {
+            // A restored file must be read even when it has the same hash
+            // as the editor's retained buffer. The read clears deletion.
+            (_, ObservedFile::Missing) if missing => false,
+            (before, ObservedFile::Ready { .. }) if missing => before.as_ref() != Some(&observed),
             // What the panel shows already: this editor's own save, or a
             // read that saw it first.
             (_, ObservedFile::Ready { revision }) if shown == Some(&revision.hash) => false,

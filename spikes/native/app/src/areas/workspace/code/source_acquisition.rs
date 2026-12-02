@@ -64,7 +64,7 @@ impl Shell {
             ticket,
             ask: GetChanges {
                 root,
-                scope: panel.changes.scope.scope(),
+                scope: panel.changes.scope.clone(),
                 ignore_whitespace: false,
             },
         };
@@ -98,7 +98,7 @@ impl Shell {
             ticket,
             ask: GetFileDiff {
                 root: summary.scope.root(),
-                scope: summary.comparison.scope(),
+                scope: summary.comparison.clone(),
                 path: path.clone(),
                 ignore_whitespace: false,
                 from_hunk: from,

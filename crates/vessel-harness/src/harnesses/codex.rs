@@ -108,19 +108,39 @@ fn session_files(
     }
     let mut found = Vec::new();
     for day in &level {
-        for file in children(home, day, Metadata::is_file)? {
-            let matches = file
-                .file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| rollout_id(name) == Some(id.as_str()));
-            if matches {
-                found.push(file);
-            }
-        }
+        found.extend(rollouts(home, day, id)?);
     }
+    Ok(unique_rollout(found, id)?.map(|file| SessionFiles::new(file, Vec::new())))
+}
+
+/// The same exact lookup in Codex's flat archive, for read-only reopening.
+pub(crate) fn archived_rollout(
+    home: &Path,
+    id: &HarnessSessionId,
+) -> Result<Option<PathBuf>, SessionFilesError> {
+    unique_rollout(rollouts(home, Path::new("archived_sessions"), id)?, id)
+}
+
+fn rollouts(
+    home: &Path,
+    dir: &Path,
+    id: &HarnessSessionId,
+) -> Result<Vec<PathBuf>, SessionFilesError> {
+    let mut paths = children(home, dir, Metadata::is_file)?;
+    paths.retain(|file| {
+        file.file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| rollout_id(name) == Some(id.as_str()))
+    });
+    Ok(paths)
+}
+
+fn unique_rollout(
+    mut found: Vec<PathBuf>,
+    id: &HarnessSessionId,
+) -> Result<Option<PathBuf>, SessionFilesError> {
     match found.len() {
-        0 => Ok(None),
-        1 => Ok(found.pop().map(|file| SessionFiles::new(file, Vec::new()))),
+        0 | 1 => Ok(found.pop()),
         count => Err(SessionFilesError::Ambiguous {
             harness: HarnessKind::Codex,
             id: id.clone(),

@@ -14,12 +14,14 @@ mod background;
 mod book;
 mod code;
 mod detail;
+mod directory_entry;
 mod open_targets;
 mod place;
 mod place_rows;
 mod project_icons;
 mod projects;
 mod remove;
+pub(crate) mod scripts;
 mod sidebar;
 mod start_card;
 mod start_header;
@@ -36,11 +38,20 @@ use vessel_app_view::workspace::words::WorkspaceWords;
 pub(crate) use add_flow::render as add_flow_sheet;
 #[expect(unused_imports, reason = "track P's seam: its first user is P's `@`")]
 pub(crate) use code::FindRefused;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use code::ViewSyntax;
 #[cfg(test)]
 pub(crate) use code::{ShownChangesContext, ShownDiffContext};
 pub(crate) use code::{code_beside, code_toggle, frame_row};
-pub(crate) use open_targets::Origin as OpenOrigin;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use code::{diff_row, file_header_frame, note_row};
+pub(crate) use directory_entry::render as render_directory_entry;
 pub(crate) use open_targets::open_button as open_in_editor;
+pub(crate) use open_targets::{FolderResolution, LocalDirectoryLauncher, Origin as OpenOrigin};
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(in crate::areas) use open_targets::{
+    Launched, Recording, Scratch, record_launches, record_launches_with_home,
+};
 pub(crate) use place::{PlacePick, Rows as PlaceRows};
 pub(crate) use projects::render as projects_content;
 pub(crate) use sidebar::layers as sidebar_project_layers;
@@ -58,6 +69,7 @@ pub(crate) struct Workspace {
     pub(crate) page: projects::Page,
     /// Add project's sheet.
     pub(crate) add_flow: add_flow::AddFlowSheet,
+    directory_entry: directory_entry::Entry,
     /// The composer tray's place.
     pub(crate) place: place::DraftPlace,
     /// A start in a project, in flight.
@@ -65,6 +77,10 @@ pub(crate) struct Workspace {
     /// Starts so far (each start's key).
     /// The code panel beside a session.
     pub(crate) code: code::CodePanel,
+    /// The newest download may update or finish its own progress toast.
+    latest_download: Option<u64>,
+    /// Dropping this workspace drops each progress receiver and cancels its read.
+    download_tasks: HashMap<u64, gpui::Task<()>>,
     /// The sidebar's projects unfolded past their first rows ("All
     /// projects (N)" pressed).
     pub(crate) projects_unfolded: bool,
@@ -76,6 +92,8 @@ pub(crate) struct Workspace {
     pub(crate) sidebar: sidebar::ProjectRows,
     /// Open in editor and reveal (TRACKER 467).
     pub(crate) open: open_targets::OpenTargets,
+    /// The selected checkout's scripts and run observations.
+    scripts: scripts::Scripts,
 }
 
 impl Workspace {
@@ -84,14 +102,18 @@ impl Workspace {
             projects: HashMap::new(),
             page: projects::Page::new(),
             add_flow: add_flow::AddFlowSheet::new(window, cx),
+            directory_entry: directory_entry::Entry::new(window, cx),
             place: place::DraftPlace::new(window, cx),
             start: None,
             code: code::CodePanel::new(window, cx),
+            latest_download: None,
+            download_tasks: HashMap::new(),
             projects_unfolded: false,
             icons: project_icons::ProjectIcons::default(),
             background: background::Background::default(),
             sidebar: sidebar::ProjectRows::new(cx),
             open: open_targets::OpenTargets::new(window, cx),
+            scripts: scripts::Scripts::default(),
         }
     }
 }
@@ -113,7 +135,7 @@ impl Shell {
     /// Read every online machine's projects that has not been read yet
     /// (the fleet was read again): the sidebar's group and the composer's
     /// tray show them without a visit to Settings first.
-    pub(crate) fn workspace_fleet(&mut self) {
+    pub(crate) fn workspace_fleet(&mut self, cx: &mut Context<'_, Self>) {
         let unread: Vec<String> = self
             .fleet
             .online()
@@ -128,8 +150,9 @@ impl Shell {
                 .insert(machine.clone(), ProjectsView::Loading);
             self.ask(&machine, Ask::Project(ProjectAsk::List));
         }
-        self.add_flow_fleet();
+        self.add_flow_fleet(cx);
         self.pulls_fleet();
+        self.code_watch();
     }
 
     /// A machine answered a workspace ask. Returns whether what is drawn
@@ -142,27 +165,42 @@ impl Shell {
         answer: Answer,
         cx: &mut Context<'_, Self>,
     ) -> bool {
+        if matches!(&answer, Answer::Read { .. } | Answer::Saved { .. })
+            && !self.file_answer_is_ours(machine)
+        {
+            return false;
+        }
         match answer {
+            Answer::Directory(answer) => self.directory_answered(answer, cx),
+            Answer::Background(answer) => return self.background_work_answered(answer, cx),
             Answer::Layout(answer) => self.layout_renamed(answer, cx),
-            Answer::Projects(result) => {
-                let _was = self
-                    .areas
-                    .workspace
-                    .projects
-                    .insert(machine.to_owned(), ProjectsView::listed(result));
-                self.projects_listed(machine);
-                self.ask_project_icons(machine);
+            Answer::Projects(result) => self.project_list_answered(machine, result),
+            Answer::Project(project) => self.project_clone_updated(machine, project, cx),
+            Answer::CloneWatchFailed { project, problem } => {
+                self.add_flow_clone_settled(machine, project, Err(problem), cx);
             }
-            Answer::Project(project) => {
-                if let Some(view) = self.areas.workspace.projects.get_mut(machine) {
-                    view.replace(project);
-                }
-            }
-            Answer::Took { form, result } => self.took_project(machine, form, result),
-            Answer::Folders { query, result } => self.add_flow_folders(machine, &query, result),
-            Answer::Repositories { query, result } => {
-                self.add_flow_repositories(machine, &query, result);
-            }
+            Answer::DirectoryCreated {
+                context,
+                ticket,
+                result,
+            } => self.project_directory_created(&context, ticket, result, cx),
+            Answer::Scripts { ask, result } => self.scripts_read(machine, ask, result),
+            Answer::ScriptChanged { ask, result } => self.script_changed(machine, &ask, result, cx),
+            Answer::Took {
+                ticket,
+                form,
+                result,
+            } => self.took_project(machine, ticket, form, result, cx),
+            Answer::Folders {
+                ticket,
+                query,
+                result,
+            } => self.add_flow_folders(machine, &query, ticket, result),
+            Answer::Repositories {
+                ticket,
+                query,
+                result,
+            } => self.add_flow_repositories(machine, &query, ticket, result),
             Answer::Icon { project, result } => {
                 self.background_answered(machine);
                 self.project_icon_read(machine, project, result);
@@ -198,23 +236,16 @@ impl Shell {
             Answer::Changes { ask, result } => self.changes_read(&ask, result),
             Answer::Diff { ask, result } => self.diff_read(&ask, result),
             Answer::Listed { ask, result } => self.folder_read(&ask, result),
-            Answer::Read { ask, result } => {
-                let version = result.as_ref().ok().map(|read| read.version.clone());
-                let seen = version.as_ref().and_then(|version| version.hash.clone());
-                self.file_read(&ask, result, cx);
-                self.code_file_seen(&ask, seen);
-                self.code_image_seen(&ask, version);
-            }
+            Answer::Read { ask, result } => self.file_read_answered(&ask, result, cx),
             Answer::Found { ask, result } => self.files_found(&ask, result),
             Answer::Grepped { ask, result } => self.files_grepped(&ask, result),
-            Answer::PathChanged { change, result } => self.path_changed(&change, result),
-            Answer::Observed { ask, result } => self.file_observed(&ask, result, cx),
+            Answer::PathChanged { change, result } => self.path_changed(machine, &change, result),
+            Answer::Observed { ask, result } => self.file_observed_from(machine, &ask, result, cx),
             Answer::Duplicated { ask, result } => self.entry_duplicated(&ask, result),
             Answer::Inspected { ask, result } => {
                 self.background_answered(machine);
                 self.folder_inspected(&ask, result);
             }
-            Answer::Downloaded { result, .. } => self.file_downloaded(result, cx),
             Answer::ImageRead { ask, result } => self.code_image_read(&ask, result, cx),
             // Track G1's: the git toolbar's reads and writes.
             Answer::Status { root, result } => {

@@ -39,3 +39,27 @@ composer-shell-command-problem = { $reason ->
     [invalid] The draft settings could not be used to load commands.
    *[unavailable] Commands could not be loaded. Try again.
     }
+
+# Heading above the composer for a new conversation.
+composer-shell-draft-welcome = What do you want to work on?
+
+# Example instruction shown as a placeholder, never sent automatically.
+composer-shell-draft-example-test = Fix a failing test in this project
+
+# Example instruction shown as a placeholder, never sent automatically.
+composer-shell-draft-example-structure = Explain how this project is structured
+
+# Example instruction shown as a placeholder, never sent automatically.
+composer-shell-draft-example-plan = Plan the next step for this feature
+
+# Example instruction shown as a placeholder, never sent automatically.
+composer-shell-draft-example-bug = Find and fix a bug in this project
+
+# Name of the machine’s home folder in the location picker.
+composer-shell-draft-home = Home folder
+
+# Empty new-session composer. $key is the displayed keyboard chord that starts a session.
+composer-shell-draft-placeholder = What should the agent do? ({ $key } starts)
+
+# Empty existing-session composer. $key is the displayed keyboard chord that sends a message.
+composer-shell-session-placeholder = Ask the agent… ({ $key } sends)

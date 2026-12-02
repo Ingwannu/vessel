@@ -22,6 +22,16 @@ outside the actor loop. The typed machine fallback comes from
 `GetNode.timezone`. The wasm Link has no direct dependency on the lookup.
 The form can accept an explicit zone when both sources are unavailable.
 
+The editor formats a cron forecast in the exact zone in the verified
+preview reply. The app uses Jiff's bundled IANA database, as the node
+does, to resolve the offset at the returned instant. The local clock
+offset could disagree with the label for a stored rule from another zone,
+especially across daylight-saving changes. Bundling the database also
+lets the browser format the same named zones. If the client cannot
+resolve a zone the node knows, it labels the original instant in UTC.
+Only the node calculates due times, and the existing typed cron parser
+continues to gate Save.
+
 The client follows Paseo's target-based Heartbeat label
 (`schedule-format.ts` 31–33). Every schedule targeting an existing
 session is a Heartbeat, regardless of who defined it. The row offers
@@ -30,8 +40,8 @@ only deletion when authorized and omits Pause, Resume and Run now
 model, including who runs the prompt, who may act on the schedule
 and whether it is removed when its defining session ends.
 
-Run history, the expiry editor and the active-empty documentation link
-are outside this rollout. Existing worktree selection leaves per-run
+The initial rollout deferred run history, the expiry editor and the
+active-empty documentation link. Existing worktree selection leaves per-run
 isolation as a parity gap. Heartbeat cadence editing requires a later
 owner-preserving node operation. Older nodes continue to offer the
 read-only heartbeat and its permitted delete action.
@@ -49,6 +59,24 @@ the screen does not draw because the node has no such behaviour, and
 which types in `view` hold the list, the detail, the form and the
 preview. Later slices implement this text. They do not invent a second
 contract in code.
+
+## Inspect a recorded run
+
+Native Schedules → View runs → Run details opens one confirmed record
+by run number in the existing history dialog. The details show its
+outcome, recorded session ID if any, due time and the reason it was
+triggered. The existing typed run outcome supplies the status, including
+cancelled turns. This uses the same bounded `schedule.runs` read as the
+list and needs no separate detail request or session lookup.
+
+Refresh keeps the run number within the current schedule and physical
+connection visit. A new list updates that record's outcome. When the
+list omits it, the detail names the missing run so the viewer can go back
+to the available records. Connection retirement keeps the last confirmed
+record with an unavailable notice. Opening another host starts a
+separate visit, even if its schedule and run use the same IDs. List
+positions and machine names can both be reused, so neither can identify
+the selected record across refresh or host switches.
 
 ## Existing implementation and constraints
 
@@ -192,8 +220,8 @@ protocol. "Same" means the screen does what that line does.
 | --- | --- | --- | --- |
 | List | `schedule/list`, then newest `createdAt` first across hosts (`screens/schedules-screen.tsx` 152) | `schedule.list` on each connected node | Same order. Tie-break is node id, then schedule id. A node that fails does not hide the others (`schedules-screen.tsx` 337–343). A node that has not answered is not an empty list. A node whose handshake is older than 11 is "schedules are not on this machine", not an empty list. A machine with 256 person-owned schedules has reached its creation quota. Agent-owned schedules have a separate quota and are included in the same reply. |
 | Host filter | Shown when there is more than one host (same file, 164) | none | The nodes the app already shows, each `Direct` or `Forwarded`. One node: no filter. |
-| Active / Ended | Active is derived `active` or `paused`; Ended is expired, finished, target gone (`schedule-derivation.ts` 98–100; filter labels `schedules-screen.tsx` 48–51) | none | Runnable is `Active` or `Paused`. Ended is every `Ended` reason and `Unknown`. `Unknown` is not dropped. |
-| Badge | Active, Paused, Expired, Finished, Target gone (`schedule-row.tsx` 78–96) | the `ScheduleState` on the info | Active, Paused, Finished (`EndReason::MaxRuns`), Expired, Target gone, and also Creator gone and Unknown. The badge is the node's state. The screen does not decide expired or target-gone from the clock or from a missing session (Paseo does: `isExpired` at `schedule-derivation.ts` 49–55, `isAgentTargetGone` at 57–63, applied in `deriveState` at 81–96). |
+| Active / Ended | Active is derived `active` or `paused`; Ended is expired, finished, target gone (`schedule-derivation.ts` 98–100; filter labels `schedules-screen.tsx` 48–51) | `schedule.list` and the same admission's `session.list` | Use the displayed state for bucketing. Unknown remains readable. |
+| Badge | Active, Paused, Expired, Finished, Target gone (`schedule-row.tsx` 78–96) | `ScheduleState`, expiry and the same admission's complete session list | Expiry wins, then a confirmed missing heartbeat target, then the node state. With no current complete directory, preserve the node state. |
 | Row meta | Cadence, created, last run or "Never run", next run only while active (`schedule-row.tsx` 99–122) | fields of `ScheduleInfo` | Same order. Next run only for `Active`. The instant is the node's; the relative phrase ("in 3h", "soon", thresholds in `schedule-format.ts` 173–195) is display only. |
 | Title | Name, else the new session's title, else the first prompt line (`schedule-format.ts` 35–48) | `ScheduleName`, `SessionSpec.title`, `PromptText` | Same order. No name and no title and a blank prompt cannot occur (`PromptText` refuses blank); the fallback sentence exists so a newer node's odd record still has a line. |
 | Open row | Opens the editor (`schedule-row.tsx` 171–176, 216–220) | `schedule.get` if the list row is not enough | A person's schedule targeting a new session on a `Direct` peer opens the editor on the listed `ScheduleInfo`. Heartbeats open their cadence detail in P3. Older nodes expose read-only values and authorized deletion. Other agent-owned schedules and forwarded schedules are read-only. |
@@ -312,10 +340,28 @@ Costs, listed for the node line and not drawn:
   missing call, a cadence edit would leave the agent as owner: the
   kind, the delete-only menu, and deletion when the session ends would
   stay.
-- A client-derived "expired" or "target gone" while the node still says
-  active.
 - Webhooks (ADR 0034 is not a screen). Saved prompts (the node has them;
   they are not this screen).
+
+### Live row state (F-I6)
+
+The browser and native list use the pinned row precedence: expiry, absent
+heartbeat target, then the node's stored state. A successful full session
+directory for the original alias and physical admission is required to
+prove absence. The browser fences its existing directory reads to the
+current bridge link, node status and request. Native uses the complete
+directory carried by the original online Fleet snapshot. A failure,
+retired connection, wrong alias or incomplete directory cannot establish
+absence. The next confirmed directory can move the row back to Active
+without rewriting the schedule.
+
+The derived badge determines the bucket and next-run label. Ended schedule
+rows keep disabled execution entries. Heartbeats omit them while retaining
+their permitted edit and delete paths. A confirmation uses its original
+row revision and admission. The browser stays on the same row after a
+refusal by removing its optimistic state and requesting the original
+host's list. Checking presence by a machine label or using an optimistic
+session patch would allow a stale response to move a row to the wrong bucket.
 
 Effects elsewhere: no row in `docs/ARCHITECTURE.md`, no new method, no
 generated TypeScript, no sidebar edit. The shell owner turns the
@@ -388,3 +434,36 @@ the start proceed. Archive preserves other live members' work and reports
 `archive deferred: other members`; Paseo drains the workspace's agents and
 terminals. An elapsed cadence keeps its existing rule and uses an elapsed-unit
 description.
+
+## Retained replies in run details
+
+View runs reads the selected schedule on its original connection. Selecting a
+run uses its number in that admitted history, so a refresh, another host or
+an expired row cannot substitute a different reply. Direct authorized peers
+can return bounded output when the protocol carries it. Retirement clears
+the reply from the open visit while native keeps the confirmed metadata.
+A missing reply keeps the outcome and cadence available.
+
+## Vessel 1.0 GPUI using the Paseo daemon
+
+The desktop backed by the Vessel 1.0 TypeScript daemon has one Schedules
+page entity per selected host. It uses the native kit for its actions and
+inputs. Link decodes the pinned Paseo schedule protocol and binds each call
+to the authenticated connection generation. The GPUI page controls the
+list, detail, editable draft, and run history. It applies results only while
+that connection is current.
+
+The Rust-node schedule model was considered for this desktop. Its UUID
+schedule keys, revisioned mutations, target ownership and run outcomes
+differ from the TypeScript daemon's opaque keys, patch updates and retained
+output. Projecting through that model would require fabricated metadata or
+discard user-visible data. This desktop shares toolkit controls and keeps
+a typed Paseo schedule boundary. It uses no extra network client or crate.
+
+The form sends sparse patches for existing schedules. An unchanged setting
+is omitted, an explicit clear is serialized as null where the protocol
+allows it, and unchanged elapsed intervals round trip without conversion.
+Existing-agent destinations remain fixed after creation. The daemon owns
+cadence validation, transitions and execution. The desktop applies write
+receipts after confirmation and requires a successful list refresh before
+enabling another write after an uncertain outcome.

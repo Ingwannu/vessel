@@ -36,6 +36,9 @@ pub enum QueueError {
         /// Its revision now.
         current: u32,
     },
+    /// An edit cannot reuse the last revision as a different version.
+    #[error("the prompt's edit revisions are exhausted")]
+    RevisionExhausted,
     /// `send_now` with `queue`, which is not a way to send now.
     #[error("a prompt is sent now with start, steer or interrupt, not queue")]
     NotNow,
@@ -133,8 +136,20 @@ impl Queue {
                 content,
             } => self.edit(entry, revision, content),
             QueueChange::Move { entry, before } => self.relocate(entry, before),
-            QueueChange::Remove { entry } => {
+            QueueChange::Remove {
+                entry,
+                expected_revision,
+            } => {
                 let place = self.find(entry)?;
+                let current = self
+                    .0
+                    .entries
+                    .get(place)
+                    .ok_or(QueueError::NoEntry)?
+                    .revision;
+                if expected_revision.is_some_and(|revision| revision != current) {
+                    return Err(QueueError::Stale { current });
+                }
                 let _removed = self.0.entries.remove(place);
                 self.settle();
                 Ok(Applied::Changed)
@@ -182,9 +197,12 @@ impl Queue {
                 current: found.revision,
             });
         }
+        let next = revision
+            .checked_add(1)
+            .ok_or(QueueError::RevisionExhausted)?;
         let before = std::mem::replace(&mut found.content, content);
         let queued_at = std::mem::replace(&mut found.queued_at, Utc::now());
-        found.revision = revision.saturating_add(1);
+        found.revision = next;
         if self.too_heavy() {
             if let Some(found) = self.0.entries.get_mut(place) {
                 found.content = before;
@@ -327,11 +345,12 @@ mod tests {
             QueueError::Stale { current: 1 }
         );
         assert_eq!(texts(&queue), ["a", "B", "c"]);
-        let _removed = queue.apply(QueueChange::Remove { entry: a }).unwrap();
-        assert_eq!(
-            queue.apply(QueueChange::Remove { entry: a }).unwrap_err(),
-            QueueError::NoEntry
-        );
+        let remove = QueueChange::Remove {
+            entry: a,
+            expected_revision: None,
+        };
+        let _removed = queue.apply(remove.clone()).unwrap();
+        assert_eq!(queue.apply(remove).unwrap_err(), QueueError::NoEntry);
         assert_eq!(
             queue
                 .apply(QueueChange::Move {
@@ -343,6 +362,52 @@ mod tests {
             "a refused move changes nothing"
         );
         assert_eq!(texts(&queue), ["B", "c"]);
+    }
+
+    #[test]
+    fn guarded_remove_checks_the_revision_before_mutating_the_held_queue() {
+        let mut queue = Queue::default();
+        let entry = queue.push(text("original"), Creator::Owner).unwrap();
+        assert!(queue.hold(QueueHold::Asked));
+        let _edited = queue
+            .apply(QueueChange::Edit {
+                entry,
+                revision: 0,
+                content: text("changed elsewhere"),
+            })
+            .unwrap();
+        let before = queue.get().clone();
+        let take = |expected_revision| QueueChange::Remove {
+            entry,
+            expected_revision: Some(expected_revision),
+        };
+        assert_eq!(
+            queue.apply(take(0)).unwrap_err(),
+            QueueError::Stale { current: 1 }
+        );
+        assert_eq!(queue.get(), &before);
+        let _removed = queue.apply(take(1)).unwrap();
+        assert_eq!(queue.get(), &PromptQueue::default());
+        assert_eq!(queue.apply(take(1)).unwrap_err(), QueueError::NoEntry);
+    }
+
+    #[test]
+    fn an_edit_cannot_change_the_content_without_advancing_its_revision() {
+        let mut queue = Queue::default();
+        let entry = queue.push(text("original"), Creator::Owner).unwrap();
+        queue.0.entries.first_mut().unwrap().revision = u32::MAX;
+        let before = queue.get().clone();
+        assert_eq!(
+            queue
+                .apply(QueueChange::Edit {
+                    entry,
+                    revision: u32::MAX,
+                    content: text("replacement"),
+                })
+                .unwrap_err(),
+            QueueError::RevisionExhausted
+        );
+        assert_eq!(queue.get(), &before);
     }
 
     #[test]

@@ -13,6 +13,7 @@ fn root(project: ProjectId) -> Register {
         },
         fresh: WorkspaceId::random(),
         at: DateTime::UNIX_EPOCH,
+        registration: Registration::Legacy,
     }
 }
 

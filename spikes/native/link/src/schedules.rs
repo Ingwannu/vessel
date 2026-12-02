@@ -17,6 +17,8 @@ pub(crate) use calls::Hub;
 pub enum Value {
     /// List and independently fallible metadata.
     Listed(Box<Snapshot>),
+    /// Newest runs for the requested schedule.
+    History(vessel_proto::automation::RunList),
     /// The node's typed mutation receipt.
     Written(WriteValue),
 }
@@ -55,7 +57,7 @@ impl Answer {
 const fn interrupted(ask: vessel_app_view::schedules::page::Ask, read: Failure) -> Failure {
     use vessel_app_view::schedules::page::Ask;
     match ask {
-        Ask::List => read,
+        Ask::List | Ask::History(_) => read,
         Ask::Pause(_) | Ask::Resume(_) | Ask::Run(_) | Ask::Delete(_) => Failure::Unconfirmed,
     }
 }

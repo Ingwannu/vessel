@@ -7,14 +7,17 @@ import { focusPage } from "../../ui/page-focus";
 
 export function useDraftPresence(
   text: RefObject<HTMLTextAreaElement | null>,
+  ready: boolean,
 ): RefObject<boolean> {
   const here = useRef(true);
   useEffect(() => {
     here.current = true;
-    focusPage(text.current);
     return () => {
       here.current = false;
     };
-  }, [text]);
+  }, []);
+  useEffect(() => {
+    if (ready) focusPage(text.current);
+  }, [ready, text]);
   return here;
 }

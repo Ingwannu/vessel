@@ -109,6 +109,24 @@ pub(crate) fn read(files: &FleetFiles) -> Result<(Secrets, [u8; 32]), SecretsErr
     Ok((Secrets(secrets), digest))
 }
 
+/// Check configured credentials without exposing them to the schedule service.
+/// Blocks; a bad credential store withholds the reply.
+pub(crate) fn reply_clear_of_credentials(files: &FleetFiles, text: &str) -> bool {
+    use vessel_llm::client::{ApiKey, Redactor};
+
+    let Ok((secrets, _digest)) = read(files) else {
+        return false;
+    };
+    let Some(root) = files.sources().parent() else {
+        return false;
+    };
+    let Ok(token) = vessel_store::DataDir::new(root).read_token() else {
+        return false;
+    };
+    let clear = |value: &str| !Redactor::new(Some(&ApiKey::new(value.to_owned()))).holds(text);
+    clear(token.expose()) && secrets.0.values().all(|value| clear(value.expose()))
+}
+
 fn parse(path: &Path, text: &str) -> Result<toml_edit::DocumentMut, SecretsError> {
     text.parse::<toml_edit::DocumentMut>().map_err(|error| {
         let at = error.span().map_or(0, |span| span.start);
@@ -241,6 +259,21 @@ mod tests {
 
     fn name(text: &str) -> SecretName {
         text.parse().unwrap()
+    }
+
+    #[test]
+    fn schedule_replies_fail_closed_on_known_credentials_and_bad_configuration() {
+        let (temp, files) = files();
+        let token = DataDir::new(temp.path()).load_or_create_token().unwrap();
+        set_secret(&files, &name("FIXTURE"), "opaque/value").unwrap();
+        assert!(reply_clear_of_credentials(&files, "The report is ready."));
+        assert!(!reply_clear_of_credentials(
+            &files,
+            r#"{"answer":"opaque\/value"}"#
+        ));
+        assert!(!reply_clear_of_credentials(&files, token.expose()));
+        std::fs::write(files.secrets(), "[malformed").unwrap();
+        assert!(!reply_clear_of_credentials(&files, "The report is ready."));
     }
 
     #[test]

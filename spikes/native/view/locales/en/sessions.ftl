@@ -44,6 +44,8 @@ sessions-copy-link = Copy session link
 # Keep short; session history or lifecycle control.
 # Session navigation feedback.
 sessions-navigation-offline = The session’s host is not connected. Reconnect and try the link again.
+# Navigation failed because the connection that supplied the recorded chat is gone.
+sessions-navigation-original-unavailable = This chat is unavailable on its original connection.
 # Session navigation feedback.
 sessions-navigation-refused = The host could not open this session.
 # Session navigation feedback.

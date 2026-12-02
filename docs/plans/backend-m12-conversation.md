@@ -46,6 +46,18 @@ Other areas use the conversation through seams, each one call:
 Tests: `view/tests/page/` replays the page's own cases (72 in the page
 binary at `70e9cf2`), with a 20,000-entry fold among them.
 
+### Submitting a question from the native dock
+
+The dock owns the answer editor separately from the ordinary composer,
+as Paseo's question card does. Its input events and buttons carry the
+existing field identity to ensure only the current question form can
+submit. The form becomes read-only when the existing typed answer goes
+to the node. This holds repeated Enter and queued clicks even before the
+card repaints. The native Link echoes the existing question ID in its
+answer event so a refusal for another request cannot reopen the form.
+A definite refusal for this question restores the same editable field
+and its text. The ordinary composer remains available with its own draft.
+
 ## Real shapes
 
 Screens are checked against fake-acp's `shapes` turn (`200de4c`): a long

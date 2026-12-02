@@ -388,7 +388,7 @@ pub(super) fn place(
         || PillParts {
             leading: Some(Glyph::Folder),
             label: Some(if draft.folder.trim().is_empty() {
-                t.home_folder.into()
+                shell.words.composer_shell().draft_home().into()
             } else {
                 draft.folder.clone().into()
             }),
@@ -997,7 +997,7 @@ fn machine_rows(shell: &Shell, query: &str, tokens: &Tokens, built: &mut Built) 
         // transport's); the state, as the line would not fit the row.
         if matches!(machine.reach, Reach::Unreachable(_)) {
             row.disabled = true;
-            row.detail = Some(shell.t.unreachable.into());
+            row.detail = Some(shell.words.shell_nav().unreachable().into());
         }
         row.checked = shell.areas.draft.machine.as_deref() == Some(machine.name.as_str());
         built.rows.push(row);
@@ -1016,8 +1016,7 @@ fn place_rows(rows: PlaceRows, built: &mut Built) {
 /// The machine's projects (track F's rows, Paseo's project picker), then
 /// the folders under their own heading, then "Add project".
 fn folder_rows(shell: &Shell, query: &str, built: &mut Built) {
-    let t = shell.t;
-    let words = t.lang.options();
+    let words = shell.t.lang.options();
     built.header.search = true;
     built.header.empty = words.no_folders.into();
     let projects = shell.project_rows(query);
@@ -1035,8 +1034,9 @@ fn folder_rows(shell: &Shell, query: &str, built: &mut Built) {
         built.rows.push(row);
         built.meanings.push(Meaning::Folder(typed.to_owned()));
     }
-    if matches(t.home_folder, query) {
-        let mut row = ComboRow::new(t.home_folder);
+    let home = shell.words.composer_shell().draft_home();
+    if matches(home, query) {
+        let mut row = ComboRow::new(home);
         row.leading = Some(Leading::Glyph(Glyph::Folder));
         row.checked = current.is_empty();
         built.rows.push(row);

@@ -181,7 +181,13 @@ impl Runner for TurnRunner {
         })
     }
 
-    async fn follow(&self, job: Job, session: SessionId, follow: FollowSender) {
+    async fn follow(
+        &self,
+        job: Job,
+        session: SessionId,
+        _turn: Option<crate::automation::schedules::RunTurn>,
+        follow: FollowSender,
+    ) {
         if self.asks {
             let run = ScheduleRun {
                 outcome: RunOutcome::Waiting { session },
@@ -191,6 +197,7 @@ impl Runner for TurnRunner {
                 .send(crate::automation::schedules::Followed {
                     schedule: job.schedule,
                     run,
+                    reply: None,
                     committed: None,
                 })
                 .await;
@@ -368,10 +375,9 @@ async fn missed_ends_still_take_the_agents_schedules() {
 #[tokio::test]
 async fn a_run_that_reached_nothing_does_not_hide_the_one_before() {
     let clock = HandClock::at("2026-01-01T10:00:00Z");
-    let started = Made::outcome(RunOutcome::Started {
-        session: SessionId::random(),
-    });
-    let (runner, mut jobs) = FakeRunner::answering(started.clone());
+    let session = SessionId::random();
+    let started = || Made::outcome(RunOutcome::Started { session });
+    let (runner, mut jobs) = FakeRunner::answering(started());
     let node = scheduler(Arc::clone(&runner), clock).await;
     let info = node
         .schedules
@@ -394,7 +400,7 @@ async fn a_run_that_reached_nothing_does_not_hide_the_one_before() {
         });
     let _refused = node.schedules.run(info.id, person()).await.unwrap();
     let _job = jobs.recv().await.unwrap();
-    *runner.answer.lock().unwrap_or_else(PoisonError::into_inner) = started;
+    *runner.answer.lock().unwrap_or_else(PoisonError::into_inner) = started();
     let _third = node.schedules.run(info.id, person()).await.unwrap();
     let third = jobs.recv().await.unwrap();
     assert_eq!(

@@ -42,7 +42,7 @@ use vessel_harness::{LinkError, ModelProxy, Profile, SessionFiles, SessionFilesE
 use vessel_proto::settings::AppendSystemPrompt;
 use vessel_proto::{ProfileName, ResolvedMcpServers, SessionEvent};
 
-use crate::delivery::{Cancel, Change, Deliver};
+use crate::delivery::{BackgroundPrompt, Cancel, Change, Deliver};
 use crate::lifecycle::drain_deadline;
 use crate::parking::{ParkOrder, Route};
 use crate::structured::StructuredActor;
@@ -146,6 +146,7 @@ pub(crate) enum Control {
     /// Boxed: the rest are small, and they are many.
     Move(Box<MoveOrder>),
     Deliver(Deliver),
+    BackgroundPrompt(BackgroundPrompt),
     SideQuestion(crate::side_questions::SidePrompt),
     Queue(Change),
     Cancel(Cancel),

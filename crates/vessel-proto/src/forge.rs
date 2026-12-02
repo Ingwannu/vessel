@@ -23,6 +23,7 @@
 //!   request places a session in; no event is added.
 
 mod access;
+mod background;
 mod calls;
 mod names;
 mod pane;
@@ -33,6 +34,10 @@ mod repos;
 pub use access::{
     ForgeAccess, ForgeStatus, GhState, HostStatus, PullRequestList, PullRequestView, RefusedReason,
     SessionPullEntry, SessionPullRequest, TokenSource,
+};
+pub use background::{
+    BackgroundMonitor, BackgroundWork, CHANGE_REQUEST_WATCH_PROTOCOL, ListBackgroundWork,
+    StartChangeWatch, StopBackgroundWork, StopOwnChangeWatch, WatchStarted, WatchStopped,
 };
 pub use calls::{
     GetForgeStatus, GetPullRequest, ListPullRequests, MergeOutcome, MergePullRequest, MergeRefusal,

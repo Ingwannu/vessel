@@ -70,7 +70,7 @@ pub(crate) fn sidebar_row(
 ) -> Stateful<Div> {
     crate::areas::sidebar::nav_row(
         "nav-search",
-        shell.t.lang.palette().search,
+        shell.words.sidebar().search(),
         Some(Glyph::Search),
         shell.areas.palette.is_open(),
         touch,

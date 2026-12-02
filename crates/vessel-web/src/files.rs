@@ -117,10 +117,11 @@ include!(concat!(env!("OUT_DIR"), "/files.rs"));
 /// names and session ids, which may hold dots, so the extension rule
 /// cannot tell them from files. `plugin` is a plugin's screen
 /// (`/plugin/<node>/<plugin>/<screen>`, ADR 0115 "Surfaces").
-const APP_ROUTES: [&str; 9] = [
+const APP_ROUTES: [&str; 10] = [
     "fleet",
     "new",
     "sessions",
+    "workspaces",
     "schedules",
     "sync",
     "devices",

@@ -6,6 +6,18 @@ PolyForm Strict License 1.0.0, reproduced unchanged below.
 
 Required Notice: Copyright 2026 Team-WICKED (https://github.com/Team-WICKED)
 
+The native Fluent catalogues use elements from Mohamed Boudra's Paseo.
+See the source maps for [Arabic](spikes/native/view/locales/ar/PASEO-SOURCES.tsv),
+[Spanish](spikes/native/view/locales/es/PASEO-SOURCES.tsv),
+[French](spikes/native/view/locales/fr/PASEO-SOURCES.tsv),
+[Japanese](spikes/native/view/locales/ja/PASEO-SOURCES.tsv),
+[Brazilian Portuguese](spikes/native/view/locales/pt-BR/PASEO-SOURCES.tsv),
+[Russian](spikes/native/view/locales/ru/PASEO-SOURCES.tsv), and
+[Simplified Chinese](spikes/native/view/locales/zh-CN/PASEO-SOURCES.tsv).
+See the
+[Apache License 2.0 notice](spikes/native/view/locales/es/PASEO-LICENSE.txt).
+The language picker labels in `language-choice.ftl` also derive from Paseo.
+
 ---
 
 # PolyForm Strict License 1.0.0

@@ -58,6 +58,13 @@ restores or archives it; archiving kills it and puts it in the archive
   attention (a turn's end or failure, a permission or a question asked,
   the session's end) at or after the last `read`'s `through`, which only
   moves forward. Agents may not mark read or unread.
+- Native attention that arises while its conversation is already focused
+  stays visible through a window focus return. A valid prompt in that
+  conversation can acknowledge it through the existing read path. An
+  outstanding permission continues to require its own response. This
+  keeps the acknowledgement tied to the person's interaction and keeps
+  the same monotonic host read mark. See `areas/conversation/read.rs` and
+  the focused regression beside it for dispatch and delayed-frame checks.
 - `session.resume` starts the same session again: same id, same log
   continued after its final status, its title, choices and held queue
   kept, `session/load` under its current profile with the agent's replay
@@ -182,3 +189,67 @@ The decision stands; these refine it where it said nothing.
   answers still gets a typed reply rather than a hung call.
 - Reference: Paseo's delete closes the agent and flushes its queued
   persistence before removing it, so it waits rather than refusing.
+
+## Saved history when a checkout is unavailable (Paseo 0.18.1, F-A45)
+
+Opening an existing session in the web or native app uses the stored
+session and its transcript. `session.get`, `session.read`, and subscription
+replay keep their original session and event sequence even when its recorded
+directory is gone. The durable transcript already holds the provider events
+Vessel received or imported, so opening it requires no provider process, no
+working-directory fallback, and no change to archive or runtime state.
+
+Start again in the web or native app and `vessel session resume` use
+`session.resume`. The node checks the recorded launch directory under the
+session claim before changing schedules, reserving credentials, or starting
+the provider. Creating a session checks the resolved directory for its
+requested place. Reload checks before unarchiving. The harness still checks
+when it prepares the actual launch. A missing path or a file in its place
+reports the working-directory refusal. When the directory returns, the
+same session and provider conversation can resume and take a new prompt.
+
+A live provider may outlast its directory, so the actor checks the actual
+launch path again before sending a prompt or waking a parked provider.
+Interrupt delivery checks before cancelling the current turn. The queue
+keeps its existing rules for prompts that have not been delivered.
+
+### Supplemental provider text on a passive open
+
+Paseo 0.18.1 asks for the provider's saved history when a checkout is gone.
+The first authenticated `session.subscribe` or nonwaiting `session.read`
+from zero reconciles the saved text on the node that owns the ended
+session. The capture at session creation binds the
+canonical provider store and its directory identity to that local session
+in the same database transaction. At reopen the recorded profile must
+resolve to that same store before and after the read.
+The rollout must be unique and match the exact provider conversation ID
+and original working directory. Its user and assistant text must begin
+with the complete retained journal's message text and roles.
+
+The Claude reader uses the existing account-local project transcript
+lookup and reads visible messages from the root conversation. Codex
+accepts exactly one legacy rollout from its regular or archived storage.
+When local decoding supplies no history, start a prompt-free app-server
+helper in the node's probe directory with the exact `CODEX_HOME`. The
+helper verifies the account reported at initialization and the exact
+thread and cwd before and after reading. It sends `thread/read` for
+metadata or legacy turns and follows `thread/items/list` in ascending
+order for paginated threads. Repeated cursors, repeated message keys,
+changed thread snapshots, invalid identity, and exceeded limits supply
+no suffix. The helper receives no interactive profile options or launch
+credentials, rejects provider requests for user action, and exits after
+the bounded read.
+
+Append the proven suffix to the existing sequence so web, native and CLI
+all use the normal history entry and repeat opens do not duplicate messages.
+Hold the session's start claim through commitment to exclude a resume on a
+stale sequence. The history stays local and the session retains its
+archive and run state. Reading the saved text does not install or wake a
+session provider, and the original cwd remains required for new work.
+
+Older sessions without a captured store keep their Vessel journal. The
+profile name alone cannot prove their launch account after reconfiguration.
+Moved profiles, missing prefixes and incompatible transcripts also keep
+the journal. Gemini, OpenCode and added agents have no account-bound
+saved-message reader in this path. Rich replay events such as tool results
+and subagent timelines require their own typed projection.

@@ -84,6 +84,12 @@ impl Selection {
         self.by == SelectBy::Cells && self.anchor == self.head
     }
 
+    /// Whether both ends still have rows in the current screen or scrollback.
+    #[must_use]
+    pub fn is_retained(&self, grid: &Grid) -> bool {
+        grid.retains_text_row(self.anchor) && grid.retains_text_row(self.head)
+    }
+
     /// Its first and last cell, both included, grown to whole words or
     /// lines and to whole wide scalars.
     #[must_use]

@@ -44,6 +44,8 @@ impl sql::Registry for CanonicalRegistry {
             | StoreError::Sqlite(_)
             | StoreError::Commit(_)
             | StoreError::RegistryConflict
+            | StoreError::EmptyIdentifiedPrompt
+            | StoreError::AdmissionIntegrity
             | StoreError::RegistryFinished(_)
             | StoreError::RegistryFull
             | StoreError::RegistryRecordTooLarge

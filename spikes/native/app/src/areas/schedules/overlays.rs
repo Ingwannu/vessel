@@ -74,6 +74,11 @@ pub(super) fn menu(
         );
     }
     let actions: Vec<_> = row.menu.iter().map(|entry| entry.action).collect();
+    let history_index = items.len();
+    items.push(
+        MenuItem::new(shell.words.schedules().history_menu())
+            .with_leading(kit::assets::Glyph::CalendarClock),
+    );
     let selected = Rc::clone(selected);
     let handlers = MenuHandlers {
         state: |shell: &mut Shell| &mut shell.areas.schedules.ui.menu,
@@ -90,6 +95,10 @@ pub(super) fn menu(
             }
             if edit && index == 0 {
                 shell.schedule_edit_open(&selected, window, cx);
+                return;
+            }
+            if index == history_index {
+                super::history::open(shell, &selected, window, cx);
                 return;
             }
             if let Some(action) = actions.get(index.saturating_sub(usize::from(edit))) {

@@ -89,6 +89,7 @@ export class AccountReader {
   readonly store = new Store<AccountRead>({ kind: "idle" });
   readonly #calls: AccountCalls;
   #generation = 0;
+  #inFlight = 0;
   #node: NodeKey | null = null;
   #scope: UsageReportScope = { kind: "machine" };
 
@@ -100,6 +101,7 @@ export class AccountReader {
    * read cached (never contacts a source). */
   open(node: NodeKey, scope: UsageReportScope = { kind: "machine" }): void {
     this.#generation += 1;
+    this.#inFlight = 0;
     this.#node = node;
     this.#scope = scope;
     this.store.set({ kind: "loading", node });
@@ -109,8 +111,16 @@ export class AccountReader {
   /** The section closed or the machine went away. */
   stop(): void {
     this.#generation += 1;
+    this.#inFlight = 0;
     this.#node = null;
     this.store.set({ kind: "idle" });
+  }
+
+  /** Background summary reads reuse the cache and never overlap. */
+  pollCached(): void {
+    if (this.#node !== null && this.#inFlight === 0) {
+      this.#read(this.#generation, this.#node, "cached");
+    }
   }
 
   /** Paseo's Refresh all: every enabled source, explicitly (Operate). */
@@ -195,8 +205,10 @@ export class AccountReader {
   }
 
   #read(generation: number, node: NodeKey, refresh: LimitRefresh): void {
+    this.#inFlight += 1;
     void this.#calls.read(node, refresh, this.#scope).then((outcome) => {
       if (generation !== this.#generation) return;
+      this.#inFlight -= 1;
       const shown = this.#shown();
       if (outcome.ok) {
         this.store.set({

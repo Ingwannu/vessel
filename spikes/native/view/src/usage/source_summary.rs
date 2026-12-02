@@ -1,12 +1,12 @@
 //! Available observations, including their pending refresh, feed pins; source/account labels cannot define identities.
 use super::{Inventory, LimitStatus, SummaryAccount, SummaryWindow, limit_view, window_label};
-use crate::{agent_mark::AgentMark, localization::Translator};
+use crate::{agent_mark::AgentMark, localization::Translator, prefs::UsagePreferences};
 use vessel_proto::{
     conversation::FiniteNumber,
     limits::{LimitKey, LimitPeriod},
     usage_reports::{
-        BuiltinUsageSource, SavedUsageSource, SourceReportState, UsageShortLabel, UsageSourceId,
-        UsageSummary,
+        BuiltinUsageSource, SavedUsageSource, SourceReportEntry, SourceReportState, UsageReports,
+        UsageShortLabel, UsageSourceAvailability, UsageSourceId, UsageSummary,
     },
 };
 /// One canonical source identity works across the legacy adapter and generic report transport.
@@ -40,33 +40,76 @@ fn report_window(
             .and_then(|value| FiniteNumber::new(value.get())),
     }
 }
+/// Usage cards and the summary share one order and one visibility filter.
+#[must_use]
+pub fn visible_source_cards<'a>(
+    reports: &'a UsageReports,
+    preferences: &UsagePreferences,
+) -> Vec<&'a SourceReportEntry> {
+    ordered_source_cards(reports, preferences)
+        .into_iter()
+        .filter(|entry| {
+            preferences
+                .card_visibility
+                .get(entry.id())
+                .copied()
+                .unwrap_or(true)
+        })
+        .collect()
+}
+
+/// Show available cards in the same order, including locally hidden ones
+/// so the Usage options can restore them.
+#[must_use]
+pub fn ordered_source_cards<'a>(
+    reports: &'a UsageReports,
+    preferences: &UsagePreferences,
+) -> Vec<&'a SourceReportEntry> {
+    let mut cards: Vec<_> = reports
+        .reports
+        .as_slice()
+        .iter()
+        .filter(|entry| {
+            reports
+                .sources
+                .as_slice()
+                .iter()
+                .find(|source| &source.id == entry.source())
+                .is_none_or(|source| source.availability == UsageSourceAvailability::Enabled)
+        })
+        .collect();
+    cards.sort_by_cached_key(|entry| {
+        (
+            preferences
+                .card_order
+                .iter()
+                .position(|id| id == entry.id())
+                .unwrap_or(usize::MAX),
+            entry.source_label.as_str().to_lowercase(),
+            entry
+                .account_label
+                .as_ref()
+                .map(|label| label.as_str().to_lowercase()),
+            entry.id().clone(),
+        )
+    });
+    cards
+}
+
 /// Source defaults and independent explicit used/remaining values remain pure view data.
 #[must_use]
 pub fn summary_candidates(
     inventory: &Inventory,
+    preferences: &UsagePreferences,
     words: &'static Translator,
 ) -> Vec<SummaryAccount<UsageSourceId, LimitKey>> {
     if let Some(reports) = inventory.source_reports() {
         if reports.policy == vessel_proto::limits::ExternalLookup::Off {
             return Vec::new();
         }
-        return reports
-            .reports
-            .as_slice()
-            .iter()
+        return visible_source_cards(reports, preferences)
+            .into_iter()
             .filter_map(|entry| {
-                if reports
-                    .sources
-                    .as_slice()
-                    .iter()
-                    .find(|source| &source.id == entry.source())
-                    .is_some_and(|source| {
-                        source.availability
-                            != vessel_proto::usage_reports::UsageSourceAvailability::Enabled
-                    })
-                {
-                    return None;
-                }
                 let observed = match &entry.state {
                     SourceReportState::Available { observed }
                     | SourceReportState::Refreshing {
@@ -183,10 +226,7 @@ mod tests {
     use vessel_proto::{
         limits::{ExternalLookup, LimitPercent},
         usage::CostVisibility,
-        usage_reports::{
-            AvailableUsageReport, SourceReportEntry, SuccessfulUsageReport, UsageReports,
-            UsageWindow,
-        },
+        usage_reports::{AvailableUsageReport, SuccessfulUsageReport, UsageWindow},
     };
     #[test]
     fn only_existing_typed_artwork_is_selected() {
@@ -294,7 +334,7 @@ mod tests {
             reports: reports.clone(),
             refresh_problem: None,
         };
-        let candidates = summary_candidates(&inventory, words);
+        let candidates = summary_candidates(&inventory, &UsagePreferences::default(), words);
         assert_eq!(candidates.len(), 3);
         let pinned = super::super::pinned_windows(
             &candidates,
@@ -311,9 +351,61 @@ mod tests {
                     reports,
                     refresh_problem: None
                 },
+                &UsagePreferences::default(),
                 words
             )
             .is_empty()
+        );
+    }
+    #[test]
+    fn saved_card_visibility_and_order_are_shared_by_usage_and_sidebar() {
+        let entries: Vec<_> = ["alpha", "beta", "gamma"]
+            .into_iter()
+            .map(|source| {
+                SourceReportEntry::new(
+                    format!("{source}:fixture").parse().unwrap(),
+                    source.parse().unwrap(),
+                    None,
+                    None,
+                    None,
+                    SourceReportState::Available {
+                        observed: observed_window(),
+                    },
+                )
+            })
+            .collect();
+        let reports = UsageReports {
+            at: chrono::DateTime::UNIX_EPOCH,
+            policy: ExternalLookup::On,
+            cost_visibility: CostVisibility::Permitted,
+            sources: vessel_proto::usage_reports::ReportSourceDescriptors::default(),
+            reports: entries.try_into().unwrap(),
+            source_failures: vessel_proto::usage_reports::ReportSourceFailures::default(),
+        };
+        let prefs: UsagePreferences = serde_json::from_value(serde_json::json!({
+            "cardOrder": ["gamma:fixture"],
+            "cardsOff": ["beta:fixture"]
+        }))
+        .unwrap();
+        let reopened: UsagePreferences =
+            serde_json::from_str(&serde_json::to_string(&prefs).unwrap()).unwrap();
+        assert_eq!(reopened, prefs);
+        let cards = visible_source_cards(&reports, &reopened)
+            .into_iter()
+            .map(|card| card.source().as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(cards, ["gamma", "alpha"]);
+        let inventory = Inventory::Sources {
+            reports,
+            refresh_problem: None,
+        };
+        let summary = summary_candidates(&inventory, &reopened, Translator::get(ENGLISH).unwrap());
+        assert_eq!(
+            summary
+                .iter()
+                .map(|card| card.source.as_str())
+                .collect::<Vec<_>>(),
+            ["gamma", "alpha"]
         );
     }
 }

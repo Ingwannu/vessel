@@ -9,7 +9,7 @@ use vessel_proto::forge::{
 };
 
 use super::stand::{set, stand};
-use crate::provider::Forge as _;
+use crate::provider::{Forge as _, Priority};
 
 /// The timeline query's answer, trimmed to a few items of each kind.
 const TIMELINE: &str = r#"{"data":{"repository":{"pullRequest":{
@@ -33,7 +33,7 @@ async fn the_timeline_is_in_time_then_id_order_with_threads_and_truncation() {
     let (shared, github, repo) = stand().await;
     set(&shared, "POST /graphql", StatusCode::OK, &[], TIMELINE);
     let timeline = github
-        .timeline(&repo, PullNumber::new(7).unwrap())
+        .timeline(&repo, PullNumber::new(7).unwrap(), Priority::Person)
         .await
         .unwrap();
     assert!(timeline.truncated, "a kind had a next page");
@@ -69,8 +69,32 @@ async fn the_timeline_is_in_time_then_id_order_with_threads_and_truncation() {
     ));
 }
 
+#[tokio::test]
+async fn a_watch_timeline_with_graphql_field_errors_is_incomplete() {
+    let (shared, github, repo) = stand().await;
+    let body = TIMELINE.replace("\"hasNextPage\":true", "\"hasNextPage\":false");
+    let body = format!(
+        r#"{}, "errors":[{{"type":"FORBIDDEN"}}]}}"#,
+        body.strip_suffix('}').unwrap()
+    );
+    set(&shared, "POST /graphql", StatusCode::OK, &[], &body);
+    let activity = github
+        .timeline(&repo, PullNumber::new(7).unwrap(), Priority::Background)
+        .await
+        .unwrap();
+    assert!(
+        !activity.items.is_empty(),
+        "GraphQL also returned usable data"
+    );
+    assert!(
+        activity.truncated,
+        "the watch cannot treat partial data as complete"
+    );
+}
+
 const RUN: &str = r#"{"id":11,"name":"test","status":"completed","conclusion":"failure",
 "html_url":"https://github.com/owner/name/runs/11","details_url":"https://ci.example/11",
+"check_suite":{"id":7},
 "output":{"title":"2 failed","summary":"Two tests failed","text":null}}"#;
 
 const NOTES: &str = r#"[{"path":"src/a.rs","start_line":3,"end_line":4,
@@ -158,5 +182,88 @@ async fn a_check_is_read_whole_and_a_log_behind_an_http_redirect_is_refused() {
     assert!(
         asked.iter().all(|(key, ..)| !key.contains("signed-blob")),
         "the redirect was not followed"
+    );
+    assert!(
+        asked
+            .iter()
+            .all(|(key, ..)| !key.contains("check_suite_id")),
+        "the rollup's workflow ID takes precedence"
+    );
+}
+
+#[tokio::test]
+async fn check_details_use_the_check_suite_to_recover_a_missing_workflow_id() {
+    let (shared, github, repo) = stand().await;
+    set_suite_workflow(
+        &shared,
+        r#"{"total_count":1,"workflow_runs":[{"id":22,"check_suite_id":7}]}"#,
+    );
+    set(
+        &shared,
+        "GET /repos/owner/name/actions/runs/22/jobs?per_page=100",
+        StatusCode::OK,
+        &[],
+        r#"{"total_count":1,"jobs":[
+        {"id":31,"name":"unit","status":"completed","conclusion":"failure"}]}"#,
+    );
+    set(
+        &shared,
+        "GET /repos/owner/name/actions/jobs/31/logs",
+        StatusCode::OK,
+        &[],
+        "FAILED: test output\n",
+    );
+    let report = github
+        .check(&repo, RunId::new(11).unwrap(), None)
+        .await
+        .unwrap();
+
+    assert_eq!(report.failed_jobs.len(), 1);
+    let log = report.failed_jobs[0].log.as_ref().unwrap();
+    assert_eq!(log.text.as_str(), "FAILED: test output");
+}
+
+#[tokio::test]
+async fn check_details_keep_annotations_when_the_workflow_is_not_unique_to_its_suite() {
+    for workflows in [
+        r#"{"total_count":0,"workflow_runs":[]}"#,
+        r#"{"total_count":1,"workflow_runs":[{"id":22,"check_suite_id":8}]}"#,
+        r#"{"total_count":2,"workflow_runs":[{"id":22,"check_suite_id":7},{"id":23,"check_suite_id":7}]}"#,
+    ] {
+        let (shared, github, repo) = stand().await;
+        set_suite_workflow(&shared, workflows);
+        let report = github
+            .check(&repo, RunId::new(11).unwrap(), None)
+            .await
+            .unwrap();
+
+        assert_eq!(report.annotations.len(), 1);
+        assert!(report.failed_jobs.is_empty());
+        let asked = &shared.lock().unwrap().asked;
+        assert!(asked.iter().all(|(key, ..)| !key.contains("/jobs")));
+    }
+}
+
+fn set_suite_workflow(shared: &super::stand::Shared, workflows: &str) {
+    set(
+        shared,
+        "GET /repos/owner/name/check-runs/11",
+        StatusCode::OK,
+        &[],
+        RUN,
+    );
+    set(
+        shared,
+        "GET /repos/owner/name/check-runs/11/annotations?per_page=20",
+        StatusCode::OK,
+        &[],
+        NOTES,
+    );
+    set(
+        shared,
+        "GET /repos/owner/name/actions/runs?check_suite_id=7&per_page=2",
+        StatusCode::OK,
+        &[],
+        workflows,
     );
 }

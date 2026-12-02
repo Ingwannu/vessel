@@ -52,10 +52,7 @@ fn a_bound_reopen_follows_the_binding_and_an_unbound_one_opens(cx: &mut TestAppC
             node: NodeId::random(),
             session,
         };
-        let binding = Binding {
-            host: host.clone(),
-            address,
-        };
+        let binding = Binding::for_address(host.clone(), address);
         shell.areas.conversation.open("fixture", session);
         shell.areas.conversation.lost = Some("offline".to_owned());
         shell.areas.session.open = Some(open(session, Some(binding.clone())));

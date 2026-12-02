@@ -11,12 +11,14 @@ use vessel_app_view::sessions::{NavigationTarget, NavigationTicket, SessionAddre
 use vessel_proto::ErrorCode;
 
 /// One explicitly requested navigation or copy-link lookup.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct Ask {
     /// The UI ignores answers to a superseded request.
     pub ticket: NavigationTicket,
     /// Stable address, or a validated saved-host name from a visible row.
     pub target: NavigationTarget,
+    /// A visit-scoped lookup ends when its owner drops this channel.
+    pub cancel: Option<tokio::sync::oneshot::Receiver<()>>,
 }
 /// Metadata fetched without mutating runtime state.
 #[derive(Debug, Clone)]
@@ -27,12 +29,32 @@ pub struct Located {
     pub host: NodeName,
     /// The node's authoritative session projection.
     pub card: Card,
+    original: Option<access::Admission>,
+}
+
+impl Located {
+    /// Validate any exact connection receipt at the point of opening the UI.
+    ///
+    /// # Errors
+    /// An exact lookup's original connection retired or closed.
+    pub fn into_open(self) -> Result<(Card, Binding), Failure> {
+        let binding = Binding::located(self.host, self.address, self.original);
+        binding.available()?;
+        if self.card.session != binding.address.session
+            || self.card.machine != binding.host.as_str()
+        {
+            return Err(Failure::WrongSession);
+        }
+        Ok((self.card, binding))
+    }
 }
 /// Safe feedback without forwarding arbitrary transport or credential text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Failure {
     /// The address has no connected saved host.
     Offline,
+    /// The originating admission disappeared or its transport closed.
+    AdmissionUnavailable,
     /// A node returned a structured refusal.
     Refused(ErrorCode),
     /// The bounded metadata lookup did not complete.

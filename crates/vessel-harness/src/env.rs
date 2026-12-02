@@ -108,6 +108,28 @@ impl HarnessEnv {
         })
     }
 
+    /// Home for passive provider history. Profiles that change the OS home
+    /// environment can change the provider's fallback independently, so the
+    /// generic profile-home resolver cannot prove their history store.
+    #[must_use]
+    pub fn saved_history_home(&self, profile: &Profile) -> Option<PathBuf> {
+        use crate::profile::same_variable;
+
+        if profile
+            .env()
+            .map(|(name, _value)| name)
+            .chain(profile.unset())
+            .any(|name| {
+                ["HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH"]
+                    .iter()
+                    .any(|home| same_variable(name.as_str(), home))
+            })
+        {
+            return None;
+        }
+        self.home(profile)
+    }
+
     /// `command` for `harness`, inheriting this account and no other: its
     /// home variable as here (removed when unset here) and, on Unix, `HOME`.
     /// The profile's own changes come after.

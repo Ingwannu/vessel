@@ -14,7 +14,7 @@
 
 import "./file-viewers.css";
 
-import { type ReactNode, useMemo } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 
 import { Markdown, type MarkdownFiles } from "../../data/markdown";
 import { imageType, type PreviewPanel } from "../../data/workspace/file-panels";
@@ -39,19 +39,27 @@ export interface PreviewProps {
   /** The file's version, so its images are read again when it changes. */
   version: string;
   onOpenFile: (path: RelPath) => void;
+  active: boolean;
 }
 
 export function FilePreview(props: PreviewProps) {
+  // Keep the last visible document while a hidden preview's Source changes.
+  const { active, text, version } = props;
+  const [last, setLast] = useState({ text, version });
+  if (active && (last.text !== text || last.version !== version)) {
+    setLast({ text, version });
+  }
+  const shown = active ? { text, version } : last;
   return props.panel === "html" ? (
-    <HtmlPreview text={props.text} />
+    <HtmlPreview text={shown.text} active={active} />
   ) : (
-    <MarkdownPreview {...props} />
+    <MarkdownPreview {...props} {...shown} />
   );
 }
 
-function HtmlPreview({ text }: { text: string }) {
+function HtmlPreview({ text, active }: { text: string; active: boolean }) {
   const document = useMemo(() => withPreviewCsp(text), [text]);
-  const frame = usePreviewFrame(document);
+  const frame = usePreviewFrame(document, active);
   if (frame.status === "loading") return <FileLoading />;
   return frame.status === "ready" ? (
     <iframe
@@ -144,7 +152,7 @@ function MarkdownPreview({
     [node, root, folder, path, version, onOpenFile],
   );
   return (
-    <div className="md-doc-scroll">
+    <div className="md-doc-scroll" data-testid="markdown-preview-scroll">
       <div className="md-doc" data-testid="markdown-preview">
         {document.frontMatter.length > 0 ? (
           <dl className="md-front" data-testid="markdown-front-matter">

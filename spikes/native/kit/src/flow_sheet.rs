@@ -31,8 +31,8 @@
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, Context, Div, ElementId, MouseButton, ScrollHandle, SharedString, Stateful, Window,
-    anchored, deferred, div, point, px, relative, rgba,
+    AnyElement, Context, Div, ElementId, FocusHandle, KeyDownEvent, MouseButton, ScrollHandle,
+    SharedString, Stateful, Window, anchored, deferred, div, point, px, relative, rgba,
 };
 use gpui_base::input::{Enter, Escape, MoveDown, MoveUp};
 
@@ -76,6 +76,14 @@ pub struct FlowSheetFrame {
     pub context: Option<SharedString>,
     /// Whether the back arrow shows (a later page).
     pub back: bool,
+    /// Optional navigation above the search input.
+    pub navigation: Option<AnyElement>,
+    /// An optional destination input below the search input.
+    pub location: Option<AnyElement>,
+    /// Optional primary controls after the results.
+    pub primary: Option<AnyElement>,
+    /// When set, Enter is captured only from the editors.
+    pub enter_editors: Option<Vec<FocusHandle>>,
     /// The page's field; on a page without one it stays, hidden, to keep
     /// the keys (Paseo's `keyboardCapture`, 1 by 1 at no opacity).
     pub field: AnyElement,
@@ -99,10 +107,14 @@ impl std::fmt::Debug for FlowSheetFrame {
     }
 }
 
+type SheetShortcut<V> = fn(&mut V, &KeyDownEvent, &mut Window, &mut Context<'_, V>);
+
 /// The owner's keys, its back arrow, and a press outside.
 pub struct FlowHandlers<V: 'static> {
     /// Up, Down, Enter, Escape, before the field takes them.
     pub on_key: fn(&mut V, CommandKey, &mut Window, &mut Context<'_, V>),
+    /// Optional additional key handling scoped to this sheet.
+    pub on_shortcut: Option<SheetShortcut<V>>,
     /// The back arrow.
     pub back: fn(&mut V, &mut Window, &mut Context<'_, V>),
     /// A press on the scrim.
@@ -123,8 +135,16 @@ impl<V: 'static> std::fmt::Debug for FlowHandlers<V> {
 fn keys<V: 'static>(
     panel: Stateful<Div>,
     handlers: FlowHandlers<V>,
+    enter_editors: Option<Vec<FocusHandle>>,
     cx: &mut Context<'_, V>,
 ) -> Stateful<Div> {
+    let panel = if let Some(shortcut) = handlers.on_shortcut {
+        panel.on_key_down(cx.listener(move |view: &mut V, event, window, cx| {
+            shortcut(view, event, window, cx);
+        }))
+    } else {
+        panel
+    };
     panel
         .capture_action(cx.listener(move |view: &mut V, _: &MoveUp, window, cx| {
             cx.stop_propagation();
@@ -135,6 +155,12 @@ fn keys<V: 'static>(
             (handlers.on_key)(view, CommandKey::Down, window, cx);
         }))
         .capture_action(cx.listener(move |view: &mut V, _: &Enter, window, cx| {
+            if enter_editors
+                .as_ref()
+                .is_some_and(|editors| !editors.iter().any(|editor| editor.is_focused(window)))
+            {
+                return;
+            }
             cx.stop_propagation();
             (handlers.on_key)(view, CommandKey::Enter, window, cx);
         }))
@@ -265,6 +291,7 @@ pub fn flow_sheet<V: 'static>(
         .border_color(neutral.border)
         .relative()
         .child(title_row(&frame, handlers, tokens, cx))
+        .children(frame.navigation)
         .child(if frame.field_shown {
             div()
                 .py(px(spacing::S1))
@@ -278,7 +305,8 @@ pub fn flow_sheet<V: 'static>(
                 .overflow_hidden()
                 .opacity(0.0)
                 .child(frame.field)
-        });
+        })
+        .children(frame.location);
     let results = div()
         .id("flow-sheet-results")
         .flex_shrink(1.0)
@@ -289,6 +317,7 @@ pub fn flow_sheet<V: 'static>(
         .children(frame.results);
     let panel = div()
         .id("flow-sheet")
+        .debug_selector(|| "flow-sheet".to_owned())
         .role(gpui::Role::Dialog)
         .aria_label(frame.label.clone())
         .w(px(WIDTH))
@@ -309,8 +338,13 @@ pub fn flow_sheet<V: 'static>(
         })
         .child(header)
         .child(results)
+        .children(
+            frame
+                .primary
+                .map(|primary| div().p(px(spacing::S4)).child(primary)),
+        )
         .child(footer(&frame.hints, tokens));
-    let panel = keys(panel, handlers, cx);
+    let panel = keys(panel, handlers, frame.enter_editors, cx);
     let size = window.viewport_size();
     let scrim = div()
         .id("flow-sheet-scrim")

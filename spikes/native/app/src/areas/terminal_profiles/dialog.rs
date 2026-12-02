@@ -18,6 +18,7 @@
 //! - Difference: a refusal is said in the app's words for its code, never
 //!   the node's text (the Devices page's rule).
 
+use vessel_app_kit::field::FieldId;
 use vessel_app_kit::ui::{Context, Window};
 use vessel_app_kit::{Editability, TextField};
 use vessel_app_view::devices::MachineKey;
@@ -50,6 +51,11 @@ impl Edit {
     /// The machine whose list it changes.
     pub(super) const fn machine(&self) -> &MachineKey {
         &self.machine
+    }
+
+    /// The Arguments field identifies this editor for both Save and Enter.
+    pub(super) fn source(&self) -> FieldId {
+        self.args.id()
     }
 
     /// The node did not keep the save: the fields are editable again and
@@ -101,7 +107,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let Some(machine) = self.areas.terminal_profiles.page.clone() else {
+        let Some(machine) = self.terminal_profiles_page_key().cloned() else {
             return;
         };
         // The catalog is the app's for its life: borrowed apart from `self`.
@@ -135,9 +141,12 @@ impl Shell {
             window,
             cx,
         );
-        let args = TextField::new(
+        let args = TextField::with_source(
             words.args_placeholder(),
-            |shell: &mut Self, _text, window, cx| shell.terminal_profile_save(window, cx),
+            |shell: &mut Self, source, _text, window, cx| {
+                shell.terminal_profile_save(source, window, cx);
+            },
+            |_, _, _, _| {},
             window,
             cx,
         );
@@ -179,14 +188,22 @@ impl Shell {
     /// list goes to the node and the dialog waits.
     pub(super) fn terminal_profile_save(
         &mut self,
+        source: FieldId,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        let Some(machine) = self.terminal_profiles_page_key().cloned() else {
+            return;
+        };
         let Some(list) = self.terminal_profiles_page_list().cloned() else {
             return;
         };
         let state = &mut self.areas.terminal_profiles;
-        let Some(edit) = state.edit.as_mut().filter(|edit| !edit.saving) else {
+        let Some(edit) = state
+            .edit
+            .as_mut()
+            .filter(|edit| !edit.saving && edit.machine == machine && edit.source() == source)
+        else {
             return;
         };
         edit.refused = None;
@@ -199,7 +216,6 @@ impl Shell {
             Err(errors) => edit.errors = errors,
             Ok(next) => {
                 edit.errors = DraftErrors::default();
-                let machine = edit.machine.clone();
                 if self.terminal_profiles_save(machine, next)
                     && let Some(edit) = self.areas.terminal_profiles.edit.as_mut()
                 {

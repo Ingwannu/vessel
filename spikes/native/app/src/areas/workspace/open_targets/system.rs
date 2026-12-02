@@ -16,24 +16,24 @@
 //!   thread that waits on the child. On Windows a `.cmd`/`.bat` goes through
 //!   std's batch-file handling (cmd.exe with std's quoting, which refuses an
 //!   argument it cannot quote safely: that refusal is the toast). The file
-//!   manager is GPUI's (`reveal_path`, `open_with_system`), not a process of
-//!   ours.
+//!   manager's Reveal uses GPUI. A folder handoff uses the same desktop
+//!   backends through `folder`, which can return a rejection to the app.
 //! - Cost: a reaper thread per editor started, gone when the editor's
 //!   launcher exits (most CLIs hand off to a running editor at once).
 
-use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 
-use vessel_app_kit::ui::App;
 use vessel_app_view::open_targets::{Entry, EntryKind, Env, Platform, Probe};
 
-use super::launcher::Launcher;
+mod environment;
+#[cfg(not(test))]
+mod folder;
+#[cfg(not(test))]
+mod launch;
 
-/// The prefix of the variables that steer this app (`main.rs`).
-#[cfg_attr(test, expect(dead_code, reason = "tests never start a program"))]
-const OWN_PREFIX: &str = "VESSEL_APP_";
+#[cfg(not(test))]
+pub(crate) use launch::System;
 
 /// This computer as the rules read it.
 #[derive(Debug, Clone)]
@@ -54,7 +54,7 @@ impl Computer {
             platform: Platform::current(),
             env: Env {
                 path: var("PATH"),
-                home: var("HOME"),
+                home: var("HOME").or_else(|| dirs::home_dir()?.into_os_string().into_string().ok()),
                 local_app_data: var("LOCALAPPDATA"),
                 program_files: var("ProgramFiles"),
             },
@@ -108,52 +108,5 @@ impl Probe for Computer {
 
     fn canonical(&self, path: &Path) -> io::Result<PathBuf> {
         std::fs::canonicalize(path)
-    }
-}
-
-/// The app's launcher: real programs, GPUI's file manager.
-#[derive(Debug, Default)]
-#[cfg_attr(test, expect(dead_code, reason = "tests never start a program"))]
-pub(crate) struct System;
-
-impl Launcher for System {
-    fn start(&self, program: &Path, args: &[OsString]) -> io::Result<()> {
-        let mut command = Command::new(program);
-        let _args = command
-            .args(args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        for (name, _value) in std::env::vars_os() {
-            if name.to_string_lossy().starts_with(OWN_PREFIX) {
-                let _removed = command.env_remove(name);
-            }
-        }
-        #[cfg(unix)]
-        {
-            use std::os::unix::process::CommandExt as _;
-            let _grouped = command.process_group(0);
-        }
-        tracing::info!(program = %program.display(), "starting an editor");
-        let mut child = command.spawn()?;
-        let reaper = std::thread::Builder::new()
-            .name("vessel-editor-reaper".to_owned())
-            .spawn(move || {
-                let _status = child.wait();
-            });
-        if let Err(error) = reaper {
-            // The editor runs; only its exit status goes unread until the
-            // app exits.
-            tracing::warn!(%error, "no thread to reap an editor's launcher");
-        }
-        Ok(())
-    }
-
-    fn reveal(&self, path: &Path, cx: &App) {
-        cx.reveal_path(path);
-    }
-
-    fn open_folder(&self, path: &Path, cx: &App) {
-        cx.open_with_system(path);
     }
 }

@@ -29,8 +29,8 @@
 use vessel_app_kit::assets::Glyph;
 use vessel_app_kit::theme::{radius, spacing};
 use vessel_app_kit::ui::{
-    AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, div, px,
+    AnyElement, Context, FluentBuilder as _, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use vessel_app_kit::{Tokens, Type, TypeExt as _, glyph};
 use vessel_app_link::workspace::{Ask, FileAsk};
@@ -180,12 +180,12 @@ pub(super) fn trigger(
     if !shell.code_panels_offered() {
         return None;
     }
-    let labels = shell.words().labels();
+    let labels = shell.words.file_browser();
     let sort = shell.explorer_sort();
     let word = match sort {
-        ExplorerSort::Name => labels.sort_name,
-        ExplorerSort::Modified => labels.sort_modified,
-        ExplorerSort::Size => labels.sort_size,
+        ExplorerSort::Name => labels.sort_name(),
+        ExplorerSort::Modified => labels.sort_modified(),
+        ExplorerSort::Size => labels.sort_size(),
     };
     let neutral = tokens.neutral;
     let hover = super::tree::hover_surface(tokens);
@@ -195,7 +195,7 @@ pub(super) fn trigger(
             .role(gpui::Role::Button)
             .aria_label(word)
             .flex()
-            .flex_row()
+            .map(|trigger| shell.reading_direction().row(trigger))
             .flex_none()
             .items_center()
             .gap(px(spacing::S1))

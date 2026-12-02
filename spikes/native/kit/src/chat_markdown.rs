@@ -196,8 +196,10 @@ impl std::fmt::Debug for FindMarks<'_> {
 /// A reply's renderer state, kept across frames by the reply's id.
 struct Kept {
     state: Entity<TextViewState>,
-    /// The version of the text it holds.
+    /// Revision is local to a row. A replacement chat can reuse it at the
+    /// same render position, so keep the exact source to retire old links.
     version: u64,
+    source: SharedString,
     /// The marks' key it shows; `None`: none shown.
     marked: Option<u64>,
 }
@@ -246,11 +248,13 @@ pub fn chat_markdown_with(
     let kept = window.use_keyed_state(id.into(), cx, |_, cx| Kept {
         state: cx.new(|cx| TextViewState::markdown(text, cx)),
         version,
+        source: text.to_owned().into(),
         marked: None,
     });
     let state = kept.update(cx, |kept, cx| {
-        if kept.version != version {
+        if kept.version != version || kept.source.as_str() != text {
             kept.version = version;
+            kept.source = text.to_owned().into();
             kept.state.update(cx, |state, cx| state.set_text(text, cx));
             kept.marked = None;
         }

@@ -57,6 +57,28 @@ impl Viewport {
         HistoryRange::of(grid).offset(self.anchor)
     }
 
+    /// Hold the live top row across an output handoff when Find is inspecting it.
+    /// A later refresh keeps it in history only if output actually moved it.
+    pub fn pin_live_for_output(&mut self, grid: &Grid) {
+        self.refresh(grid);
+        if self.anchor.is_none()
+            && let Some(range) = self.retained
+            && range.shown == Shown::Primary
+        {
+            self.anchor = Some(range.end);
+        }
+    }
+
+    /// Cancel a pending live pin without moving an already scrolled viewport.
+    pub fn release_live_pin(&mut self) {
+        if self
+            .retained
+            .is_some_and(|range| self.anchor == Some(range.end))
+        {
+            self.anchor = None;
+        }
+    }
+
     /// Move toward older output using the current grid.
     pub fn earlier(&mut self, lines: Scroll, grid: &Grid) {
         self.refresh(grid);
@@ -143,6 +165,25 @@ mod tests {
         assert_eq!(viewport.offset(model.grid()), Scroll(0));
         let _feed = model.replay(b"\r\n9");
         assert_eq!(first(&model, viewport), '8');
+    }
+
+    #[test]
+    fn cancelling_a_pending_live_pin_keeps_following_output() {
+        let mut model =
+            TerminalModel::new(GridSize::new(12, 2).unwrap(), ScrollbackLines::default());
+        let _feed = model.replay(b"before\r\nlive");
+        let mut viewport = Viewport::default();
+        viewport.pin_live_for_output(model.grid());
+        viewport.release_live_pin();
+        let _feed = model.replay(b"\r\nnext");
+        viewport.refresh(model.grid());
+        assert_eq!(first(&model, viewport), 'l');
+
+        viewport.pin_live_for_output(model.grid());
+        let _feed = model.replay(b"\r\nlast");
+        viewport.refresh(model.grid());
+        viewport.release_live_pin();
+        assert_eq!(first(&model, viewport), 'l');
     }
 
     #[test]

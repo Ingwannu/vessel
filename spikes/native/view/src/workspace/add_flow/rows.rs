@@ -302,7 +302,8 @@ fn location_rows(inputs: &Inputs<'_>, repository: &Repository) -> Vec<Row> {
 }
 
 fn parent_rows(inputs: &Inputs<'_>) -> Vec<Row> {
-    let options = directory_options(inputs.recent, inputs.suggested, &inputs.page.field);
+    let parents = suggested_parents(inputs.recent);
+    let options = directory_options(&parents, inputs.suggested, &inputs.page.field);
     inputs
         .usable(options)
         .into_iter()

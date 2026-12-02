@@ -23,7 +23,9 @@
 
 mod apply;
 mod restarting;
+mod timeline;
 pub(crate) use restarting::RestartOp;
+pub(crate) use timeline::TimelineWrite;
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -76,6 +78,8 @@ pub(crate) enum WriteOp {
 /// A change to the database.
 #[derive(Debug)]
 pub(crate) enum Write {
+    /// Retained keyed prompt admission and settlement.
+    Timeline(TimelineWrite),
     /// Accepted label writes belong to the serial publication actor.
     WorkspaceLabels(Box<crate::workspace_labels::Write>),
     /// One elected person's exact local notification admission.
@@ -91,6 +95,7 @@ pub(crate) enum Write {
     Create {
         info: Box<SessionInfo>,
         eligibility: crate::RestartEligibility,
+        provider_history_home: Option<String>,
         done: Done<SessionCommit<()>>,
     },
     /// Append records to a session's log. Shared with the session runtime's
@@ -225,6 +230,7 @@ pub(crate) struct Setup {
 
 /// One caller's answer, held until its batch is committed.
 enum Answer {
+    Timeline(timeline::TimelineAnswer),
     LabelAssigned(
         Done<crate::WorkspaceLabelCommit<vessel_proto::workspace_labels::WorkspaceLabelAssigned>>,
         Result<
@@ -278,6 +284,7 @@ impl Answer {
     /// Send it, as a failure if the commit failed.
     fn send(self, failed: Option<&Arc<rusqlite::Error>>) {
         let sent = match self {
+            Self::Timeline(answer) => answer.send(failed),
             Self::LabelAssigned(done, result) => done.send(after(failed, result)).is_ok(),
             Self::LabelUpdated(done, result) => done.send(after(failed, result)).is_ok(),
             Self::LabelDeleted(done, result) => done.send(after(failed, result)).is_ok(),

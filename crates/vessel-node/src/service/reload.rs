@@ -6,8 +6,8 @@
 //!   MCP servers and its login, and sees what the agent's own history has
 //!   beyond the log (turns made outside Vessel).
 //! - Order, as Paseo's handler: refuse an agent (Paseo has no tool for it;
-//!   a person reloads), unarchive (`unarchiveAgentState`, kept even if the
-//!   reload then fails, as there), then a live session is reloaded in place
+//!   a person reloads), validate the launch directory, unarchive (kept
+//!   if a later launch fails), then a live session is reloaded in place
 //!   and an ended one is started again (Paseo's `ensureAgentLoaded` for a
 //!   closed agent), both with the log's prompts so the replay is lined up
 //!   rather than dropped.
@@ -54,6 +54,7 @@ impl NodeService {
             return Err(ServiceError::Draining);
         }
         let info = self.sessions.get(id).await?;
+        self.require_launch_directory(&info.spec).await?;
         if info.marks.archived_at.is_some() {
             let _unarchived = self.sessions.mark(id, Mark::Unarchive).await?;
         }

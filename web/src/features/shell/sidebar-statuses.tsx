@@ -1,15 +1,15 @@
 // The sidebar grouped by status (the Display menu's "Status"; Paseo's
-// status buckets in the board's words): Needs you, Working, Idle, and
-// Ended when ended sessions are shown, each session with its machine.
+// five status buckets), each session with its machine.
 
 import { Link } from "@tanstack/react-router";
 import { Fragment, useMemo } from "react";
 
 import { useFleetState } from "../../context";
 import { prefs } from "../../data/prefs";
-import { sidebarStatuses } from "../../data/sidebar";
+import { sidebarStatuses, type SessionMark as Mark } from "../../data/sidebar";
 import { useStore } from "../../data/store";
 import { useWhere } from "../../data/where";
+import type { AgentStateBucket } from "../../wire/proto";
 import { BranchChip } from "../workspace/branch-chip";
 import { useLabels } from "../workspace-labels/use-labels";
 import { SessionMark } from "./session-mark";
@@ -21,6 +21,14 @@ import {
   statForSession,
 } from "./sidebar-trailing";
 import { useDiffStats } from "./use-diff-stats";
+
+const BUCKET_MARK = {
+  needs_input: "needs-you",
+  failed: "failed",
+  working: "working",
+  review: "idle",
+  done: "idle",
+} satisfies Record<AgentStateBucket, Mark>;
 
 export function SidebarStatuses() {
   const where = useWhere();
@@ -39,7 +47,7 @@ export function SidebarStatuses() {
       <div className="side-scroll">
         {groups.length === 0 ? <p className="side-empty">No sessions</p> : null}
         {groups.map((group) => (
-          <Fragment key={group.mark}>
+          <Fragment key={group.bucket}>
             <div className="side-status">{group.label}</div>
             {group.sessions.map((session) => (
               <Link
@@ -48,13 +56,16 @@ export function SidebarStatuses() {
                   place === "sessions" &&
                     node === session.node &&
                     id === session.id,
-                  session.unread ? " sub unread" : " sub",
+                  group.bucket === "review" ? " sub unread" : " sub",
                 )}
                 to="/sessions/$node/$id"
                 params={{ node: session.node, id: session.id }}
               >
                 <span className="slot">
-                  <SessionMark mark={session.mark} unread={session.unread} />
+                  <SessionMark
+                    mark={BUCKET_MARK[group.bucket]}
+                    unread={group.bucket === "review"}
+                  />
                 </span>
                 <span className="label">{session.title}</span>
                 <BranchChip branch={session.branch} />

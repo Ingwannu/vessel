@@ -13,12 +13,14 @@ use vessel_proto::automation::{
     Cadence, CatchUp, EverySeconds, RunOutcome, ScheduleDefinition, ScheduleInfo, ScheduleRun,
     ScheduleTarget,
 };
-use vessel_proto::{Creator, Delivered, ScheduleId, SessionId};
+use vessel_proto::{
+    Creator, Delivered, HarnessKind, ScheduleId, SessionId, SessionInfo, SessionMode, SessionSpec,
+};
 use vessel_store::{DataDir, Store, StoreConfig};
 
 use crate::automation::schedules::rules::{Asker, Via};
 use crate::automation::schedules::{
-    Clock, FollowSender, Job, Made, Parts, Runner, Schedules, start,
+    Clock, FollowSender, Job, Made, Parts, RunTurn, Runner, Schedules, start,
 };
 
 /// A wall clock moved by hand.
@@ -108,13 +110,21 @@ impl Runner for FakeRunner {
             let mut running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
             running.0 = running.0.saturating_sub(1);
         }
-        self.answer
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        let answer = self.answer.lock().unwrap_or_else(PoisonError::into_inner);
+        Made {
+            end: answer.end,
+            ..Made::outcome(answer.outcome.clone())
+        }
     }
 
-    async fn follow(&self, _job: Job, _session: SessionId, _follow: FollowSender) {}
+    async fn follow(
+        &self,
+        _job: Job,
+        _session: SessionId,
+        _turn: Option<RunTurn>,
+        _follow: FollowSender,
+    ) {
+    }
 
     async fn settle(&self, run: &ScheduleRun) -> Option<RunOutcome> {
         matches!(run.outcome, RunOutcome::Making).then_some(RunOutcome::Interrupted)
@@ -190,6 +200,27 @@ pub(super) async fn scheduler_on(
     runner: Arc<FakeRunner>,
     clock: HandClock,
 ) -> Scheduler {
+    // These timing fixtures use a fake runner and synthetic target IDs.
+    // Give saved heartbeats a stored target so startup can reconcile them
+    // without requiring a real session or harness process.
+    for info in store.automation().await.unwrap().schedules {
+        if let ScheduleTarget::Session { session } = info.definition.target
+            && store.session(session).await.unwrap().is_none()
+        {
+            let spec = SessionSpec::new(
+                HarnessKind::ClaudeCode,
+                SessionMode::Structured {
+                    model: None,
+                    resume: None,
+                    options: Vec::new(),
+                },
+            );
+            store
+                .create_session(SessionInfo::new(session, spec, info.created_at))
+                .await
+                .unwrap();
+        }
+    }
     let (schedules, commands) = Schedules::channel();
     let (ended, ends) = broadcast::channel(16);
     let stop = CancellationToken::new();

@@ -1,9 +1,63 @@
 //! These use the real shell controls with no node, updater or credentials.
+mod sent_retry;
+
 use crate::shell::{Shell, language_tests};
 use gpui::{ClipboardItem, Image, ImageFormat, TestAppContext};
 use std::sync::Arc;
 use vessel_app_kit::field::composer_hooks::{KeyAnswer, Pasted};
 use vessel_app_view::composer::drafts::DraftKey;
+
+#[gpui::test]
+fn a_reopened_preview_retries_its_read_and_ignores_a_late_sibling(cx: &mut TestAppContext) {
+    use super::{PictureState, source};
+    use vessel_app_view::composer::attach::{attachment_name, mime_of};
+    use vessel_app_view::composer::sent::Sent;
+    use vessel_app_view::connection::{ConnectionEpochs, MachineKey};
+    use vessel_proto::{AttachmentId, AttachmentKind, AttachmentRef, NodeId, SessionId};
+
+    language_tests::init(cx);
+    let (shell, cx) = cx.add_window_view(Shell::without_io);
+    cx.run_until_parked();
+    shell.update_in(cx, |shell, window, cx| {
+        let first = Sent {
+            connection: ConnectionEpochs::default()
+                .admit(MachineKey::from_book("laptop"), NodeId::random())
+                .unwrap(),
+            session: SessionId::random(),
+            attachment: AttachmentId::random(),
+        };
+        let next = Sent {
+            attachment: AttachmentId::random(),
+            ..first.clone()
+        };
+        let file = |id| AttachmentRef {
+            id,
+            name: attachment_name("preview.png", "image").unwrap(),
+            mime: mime_of("preview.png").unwrap(),
+            kind: AttachmentKind::Image,
+            size: 1,
+        };
+
+        shell.open_sent_image(first.clone(), file(first.attachment), window, cx);
+        assert!(matches!(source(shell), Some(PictureState::Pending)));
+        shell.areas.composer.sent.borrow_mut().read(&first, None);
+        assert!(matches!(source(shell), Some(PictureState::Failed)));
+
+        shell.close_image(window, cx);
+        shell.open_sent_image(first.clone(), file(first.attachment), window, cx);
+        assert!(matches!(source(shell), Some(PictureState::Pending)));
+        shell.open_sent_image(next.clone(), file(next.attachment), window, cx);
+        shell.areas.composer.sent.borrow_mut().read(&first, None);
+        assert!(matches!(source(shell), Some(PictureState::Pending)));
+        shell
+            .areas
+            .composer
+            .sent
+            .borrow_mut()
+            .read(&next, Some(Arc::from([1_u8])));
+        assert!(matches!(source(shell), Some(PictureState::Ready(_))));
+    });
+}
 
 #[gpui::test]
 fn closing_the_image_restores_the_original_composer_focus(cx: &mut TestAppContext) {

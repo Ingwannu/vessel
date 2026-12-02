@@ -23,9 +23,13 @@ import {
   removeLabel,
   type ContextWords,
 } from "../../data/context-words";
+import type { QueuedAttachmentSource } from "../../data/queued-attachments";
 import type { Tray } from "../../data/tray";
+import type { ContentBlock } from "../../wire/proto";
 import type { TrayItem } from "../../data/tray-item";
 import { Icon, IconButton, Tooltip } from "../../ui/kit";
+import { LocalImagePreview } from "./local-image-preview";
+import { QueuedImagePreview } from "./queued-image-preview";
 
 /** What a chip says under its name. */
 function stateLine(item: TrayItem): { text: string; problem: boolean } {
@@ -61,12 +65,16 @@ function Chip({ item, tray }: { item: TrayItem; tray: Tray }) {
       className={line.problem ? "attachment-chip problem" : "attachment-chip"}
       aria-busy={uploading || undefined}
     >
-      {item.preview === null ? (
+      {item.kind === "image" ? (
+        <LocalImagePreview
+          file={item.file}
+          name={item.name}
+          thumb={item.preview}
+        />
+      ) : (
         <span className="attachment-icon">
           <Icon name="file" size={14} />
         </span>
-      ) : (
-        <img className="attachment-thumb" src={item.preview} alt="" />
       )}
       <span className="attachment-text">
         <span className="attachment-name">{item.name}</span>
@@ -143,19 +151,39 @@ function Pill({
   );
 }
 
+function queuedName(block: ContentBlock): string {
+  switch (block.type) {
+    case "attachment":
+      return block.attachment.name;
+    case "context":
+      return block.title;
+    case "review":
+      return "Review feedback";
+    case "resource_link":
+      return block.name;
+    case "opaque":
+    case "text":
+      return "Queued content";
+  }
+}
+
 const NO_CONTEXT = new Store<readonly ContextPill[]>([]);
 
 export function AttachmentStrip({
   tray,
   context = null,
+  source = null,
 }: {
   tray: Tray;
   /** The session's context pills; the new-session page has none. */
   context?: ContextTray | null;
+  /** The owner of node attachments recovered from a queued prompt. */
+  source?: QueuedAttachmentSource | null;
 }) {
   const items = useStore(tray.items, (value) => value);
   const pills = useStore(context?.pills ?? NO_CONTEXT, (value) => value);
-  if (items.length === 0 && pills.length === 0) {
+  const queued = useStore(tray.queuedBlocks, (value) => value);
+  if (items.length === 0 && pills.length === 0 && queued.length === 0) {
     return null;
   }
   const words = contextWords(navigator.language);
@@ -164,6 +192,42 @@ export function AttachmentStrip({
       {items.map((item) => (
         <Chip key={item.key} item={item} tray={tray} />
       ))}
+      {queued.map((block, index) => {
+        const name = queuedName(block);
+        const original = tray.queuedAttachments.imageSource(block);
+        return (
+          <li className="attachment-chip" key={"queued-" + String(index)}>
+            {original !== undefined &&
+            source !== null &&
+            source.node === original.node &&
+            source.session === original.session &&
+            block.type === "attachment" &&
+            block.attachment.kind === "image" ? (
+              <QueuedImagePreview
+                key={`${original.node}\u0000${original.session}\u0000${block.attachment.id}`}
+                node={original.node}
+                session={original.session}
+                file={block.attachment}
+              />
+            ) : (
+              <span className="attachment-icon">
+                <Icon name="file" size={14} />
+              </span>
+            )}
+            <span className="attachment-name">{name}</span>
+            <IconButton
+              label={`Remove ${name}`}
+              icon="close"
+              size="xs"
+              onClick={() => {
+                tray.queuedBlocks.update((blocks) =>
+                  blocks.filter((item) => item !== block),
+                );
+              }}
+            />
+          </li>
+        );
+      })}
       {context === null
         ? null
         : pills.map((pill) => (

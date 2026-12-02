@@ -31,6 +31,7 @@ pub(super) fn apply(
     indexer: &mut Indexer,
 ) -> Answer {
     match write {
+        Write::Timeline(write) => Answer::Timeline(super::timeline::apply(transaction, write)),
         Write::WorkspaceLabels(write) => workspace_labels::apply(transaction, *write, effects),
         Write::NotificationClaim {
             authority,
@@ -43,9 +44,17 @@ pub(super) fn apply(
         Write::Create {
             info,
             eligibility,
+            provider_history_home,
             done,
         } => session_answer(transaction, info.id, done, |connection| {
-            super::restarting::create(connection, &info, eligibility)
+            super::restarting::create(connection, &info, eligibility)?;
+            if let Some(home) = provider_history_home {
+                let _bound = connection.execute(
+                    "UPDATE sessions SET provider_history_home = ?2 WHERE id = ?1",
+                    rusqlite::params![info.id.to_string(), home],
+                )?;
+            }
+            Ok(())
         }),
         Write::Append {
             session,

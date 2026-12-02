@@ -25,7 +25,12 @@ import type {
 import { wantsNotices } from "./alerts";
 import { Drafts } from "./drafts";
 import { prefs } from "./prefs";
-import { keep, withoutSession, withSession } from "./fleet-sessions";
+import {
+  SessionDirectories,
+  type SessionDirectory,
+  withoutSession,
+  withSession,
+} from "./fleet-sessions";
 import { entriesOf } from "./records";
 import { Store } from "./store";
 
@@ -43,6 +48,8 @@ export interface FleetState {
    * `null` for a node older than model routing. */
   models: Readonly<Record<NodeKey, readonly ModelRoute[] | null>>;
   sessions: Readonly<Record<NodeKey, readonly SessionInfo[]>>;
+  // Only an entire successful list for this admission proves absence.
+  sessionDirectories?: Readonly<Record<NodeKey, SessionDirectory>>;
   /** Every agent a node lists with what it knows of each (`agent.list`,
    * protocol 11): read once a node shows an added agent, or Settings ›
    * Agents opens; `[]` from an older node. */
@@ -62,6 +69,7 @@ const INITIAL: FleetState = {
   profiles: {},
   models: {},
   sessions: {},
+  sessionDirectories: {},
   agents: {},
   errors: {},
   selected: null,
@@ -80,9 +88,11 @@ export class Fleet {
   /** Nodes whose session list is being polled: a slow node is asked
    * again only once its last answer is in, so polls never pile up. */
   readonly #polling = new Set<NodeKey>();
+  readonly #directories: SessionDirectories;
 
   constructor(bridge: Bridge) {
     this.bridge = bridge;
+    this.#directories = new SessionDirectories(bridge, this.store);
     this.drafts = new Drafts(this);
     bridge.onLink((link) => {
       this.store.update((state) => ({ ...state, link }));
@@ -166,6 +176,7 @@ export class Fleet {
       profiles: kept(state.profiles),
       models: kept(state.models),
       sessions: kept(state.sessions),
+      sessionDirectories: kept(state.sessionDirectories ?? {}),
       agents: kept(state.agents),
       errors: kept(state.errors),
       selected:
@@ -187,7 +198,7 @@ export class Fleet {
         this.bridge.call(node, "harness.list", null),
         this.bridge.call(node, "profile.list", {}),
         this.#models(node),
-        this.bridge.call(node, "session.list", null),
+        this.#directories.read(node),
       ]);
       this.store.update((state) => {
         const errors = Object.fromEntries(
@@ -198,10 +209,6 @@ export class Fleet {
           harnesses: { ...state.harnesses, [node]: harnesses },
           profiles: { ...state.profiles, [node]: profiles },
           models: { ...state.models, [node]: models },
-          sessions: {
-            ...state.sessions,
-            [node]: keep(state.sessions[node], sessions),
-          },
           errors,
         };
       });
@@ -259,16 +266,9 @@ export class Fleet {
 
   async refreshSessions(node: NodeKey): Promise<void> {
     try {
-      const sessions = await this.bridge.call(node, "session.list", null);
-      this.store.update((state) => {
-        const before = state.sessions[node];
-        const after = keep(before, sessions);
-        return after === before
-          ? state
-          : { ...state, sessions: { ...state.sessions, [node]: after } };
-      });
+      await this.#directories.read(node);
     } catch {
-      // The node's state says why; the list stays as it was.
+      // Conversation rows keep their cache, but it no longer proves absence.
     }
   }
 

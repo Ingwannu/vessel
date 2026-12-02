@@ -10,7 +10,7 @@ use vessel_app_kit::{self as kit, Tokens, Type, TypeExt as _, theme::spacing};
 use vessel_app_view::schedules::presentation::PreparedRow;
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 pub(super) fn render(
     shell: &Shell,

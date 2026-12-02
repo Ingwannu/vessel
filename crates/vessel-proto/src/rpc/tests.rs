@@ -473,7 +473,7 @@ fn protocol_seventeen_methods_know_their_version_and_scope() {
 }
 
 /// Protocol 25's methods (ADR 0082): the workspace registry's six metadata
-/// calls, each unary. Creation, archive and restore have no row.
+/// calls, each unary.
 const PROTOCOL_TWENTY_FIVE: &[(&str, Scope)] = &[
     ("workspace.registry", Scope::Read),
     ("workspace.list", Scope::Read),
@@ -1016,6 +1016,9 @@ const FORWARDABLE: &[&str] = &[
     "workspace.registry",
     "workspace.list",
     "workspace.get",
+    "workspace.open_project",
+    "workspace.restore",
+    "workspace.session.create",
     "workspace.rename",
     "workspace.pin",
     "workspace.release_automation",
@@ -1044,6 +1047,8 @@ const FORWARDABLE: &[&str] = &[
     "terminal.activity",
     "pr.timeline",
     "pr.check",
+    "session.submit_prompt",
+    "session.observe_prompt_receipt",
 ];
 
 #[test]

@@ -65,6 +65,7 @@ pub(crate) fn frame(
             .p(px(spacing::S4))
             .child(shell.words.layout().panel_unavailable().to_owned());
     };
+    shell.restore_draft_when_admitted(window, cx);
     let mut agent = Some(renderer);
     let content = if let Some(pane) = super::queries::projected_pane(shell, &layout, &key, window)
         .and_then(|id| {
@@ -99,6 +100,7 @@ pub(crate) fn frame(
         ))
         .children(super::compact::overlay(shell, &layout, tokens, window, cx))
         .children(super::workspace_menu::overlay(shell, tokens, window, cx))
+        .children(super::workspace_menu::title::overlay(shell, tokens, window, cx))
         .children(super::menu::overlay(shell, tokens, window, cx))
         .children(super::header::menu_overlay(shell, tokens, window, cx))
         .children(crate::areas::terminal_tabs::overlay(shell, tokens, window, cx))
@@ -298,9 +300,9 @@ fn tab_view(
     .child(vessel_app_kit::anchor_probe(&place))
     .max_w(px(spacing::S32))
     .truncate()
-    .on_click(cx.listener(move |shell, _event, _window, cx| {
+    .on_click(cx.listener(move |shell, _event, window, cx| {
         if key(shell).as_ref() == Ok(&select_key) {
-            shell.layout_select(id, cx);
+            let _selected = shell.layout_select(id, window, cx);
         }
     }))
     .on_mouse_down(
@@ -383,10 +385,11 @@ pub(super) fn tab_label(shell: &Shell, target: &Target) -> String {
         Target::Terminal(id) => crate::areas::terminal_tabs::label(shell, *id),
         Target::Browser(id) => id.as_str().to_owned(),
         Target::Draft(id) => id.to_string(),
+        Target::WorkspaceDraft(_) => shell.words.layout().launch_agent().to_owned(),
         Target::Changes => shell.words.layout().changes().to_owned(),
         Target::Files => shell.words.layout().files().to_owned(),
-        Target::Scripts
-        | Target::PullRequest
+        Target::Scripts => shell.words().labels().scripts_and_services.to_owned(),
+        Target::PullRequest
         | Target::WorkingDiff
         | Target::ProviderSubagent { .. }
         | Target::Plugin { .. }

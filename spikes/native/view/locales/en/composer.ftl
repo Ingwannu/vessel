@@ -72,6 +72,8 @@ composer-file-failed = Upload failed. Click to try again
 composer-image-loading = Loading image…
 # Image viewer action or status; a complete label.
 composer-image-failed = Failed to load image
+# Retry the captured sent image after its download failed.
+composer-image-retry = Retry image
 # Image viewer action or status; a complete label.
 composer-image-close = Close image
 # Image viewer action or status; a complete label.
@@ -152,7 +154,7 @@ composer-file-local-failed = The attachment could not be saved on this device. I
 
 
 # Recovered pending-byte retention never authorizes automatic replay.
-composer-file-local-recovered = These retained attachments may belong to a message sent before restart. Sending is blocked until its delivery can be reconciled.
+composer-file-local-recovered = Delivery of this draft could not be confirmed before restart. Sending remains blocked until its outcome is known.
 
 
 # Attachment delivery status or explicit retry of a request never sent.
@@ -161,6 +163,18 @@ composer-file-submission-not-sent = The message was not sent. Its prepared attac
 
 # Attachment delivery status or explicit retry of a request never sent.
 composer-file-submission-preparing = Preparing attachments…
+
+
+# Attachment preparation refused before a prompt was dispatched.
+composer-file-submission-upload-blocked = An attachment could not be prepared. The message has not been sent.
+
+
+# The retained message can rejoin the editor only after a definite non-send.
+composer-file-submission-edit-draft = Edit draft
+
+
+# Neither draft is replaced if the combined text exceeds the local limit.
+composer-file-submission-edit-too-long = The unsent message and current draft are too long to combine.
 
 
 # Retained attachment delivery status; uncertainty never authorizes automatic retry.
@@ -186,6 +200,15 @@ composer-sent-review = Review
 # The composer's review pill, the name of its press: it opens the
 # workspace's Changes (Paseo's composer.attachments.openReview).
 composer-open-review = Open review attachment
+
+# Accessible name of the composer button that previews an attached browser element.
+composer-open-browser-element = Open browser element attachment
+
+# Accessible name of the composer button that previews an attached pull request item.
+composer-open-context = Open context attachment
+
+# Accessible name of the composer button that previews an attached conversation history.
+composer-open-chat-history = Open chat history attachment
 
 # A sent review's count of comments, its pill's second line. $count is a number.
 composer-sent-comments = { NUMBER($count) ->

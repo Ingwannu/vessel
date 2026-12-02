@@ -64,9 +64,13 @@ external lookup. Query/attempt completion never substitutes a new success time.
 Callbacks retain authenticated ConnectionContext and the existing parent-modal
 ticket; pins additionally retain the accepted observation ticket. A reconnect,
 parent replacement, changed disclosure or retired observation cannot retarget an
-old action. Pin rows expose checkbox/toggled metadata and their source/window
-identity. This alone does not establish platform accessibility or keyboard
-traversal.
+old action. Pin rows use shared checkbox focus and GPUI's Tab and
+Space/Enter activation, so keyboard and pointer both reach that receipt
+check and the existing preferences writer. A pin uses the typed source
+and window IDs, as Paseo does. It applies to each account of that source
+with the window. The sidebar uses displayed report values with their
+original source grouping. The GPUI regression drives keyboard add and
+remove with equally named windows from two synthetic providers.
 
 The host picker captures rendered NodeIds, not mutable list indices. Its terminal
 choice uses the shared close_and_restore after admission. Parent close validates

@@ -282,11 +282,22 @@ impl EditorModel {
         self.write(None)
     }
 
+    /// Retry opening the file after the first read failed. Loading replaces
+    /// the error so consecutive presses cannot admit a second retry.
+    pub fn retry_failed_read(&mut self) -> Step {
+        if self.status != EditorStatus::Failed {
+            return Step::None;
+        }
+        self.status = EditorStatus::Loading;
+        self.error = None;
+        self.reload()
+    }
+
     /// Replace the buffer with the file on disk (the panel asks first when
     /// the buffer is modified: Paseo's "Reload from disk?").
     pub fn reload(&mut self) -> Step {
         self.read_sequence = self.read_sequence.saturating_add(1);
-        self.reloading = true;
+        self.reloading = self.loaded();
         Step::Read {
             sequence: self.read_sequence,
         }
@@ -296,6 +307,9 @@ impl EditorModel {
     /// after a git write): a clean buffer follows it, a modified one
     /// conflicts (Paseo's `reconcile`).
     pub fn reconcile(&mut self) -> Step {
+        if self.status == EditorStatus::Failed {
+            return self.retry_failed_read();
+        }
         if !self.loaded() {
             return Step::None;
         }

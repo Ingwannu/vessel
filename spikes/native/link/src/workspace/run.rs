@@ -12,15 +12,19 @@ use vessel_proto::workspace::{
 
 use super::calls::{call, file_problem};
 use super::{
-    Answer, Ask, FileAsk, Form, GitAsk, GitWrite, GitWritten, Hub, PathChange, ProjectAsk, Reply,
-    Save, WorktreeAsk, follow,
+    Answer, Ask, FileAsk, Form, GitAsk, GitWrite, GitWritten, Hub, PathChange, ProjectAsk,
+    ProjectFlowTicket, Reply, Save, WorktreeAsk, follow,
 };
 
 /// Run one ask to its answer.
 pub(super) async fn run(hub: &Hub, client: &NodeClient, reply: &Reply, ask: Ask) {
     let answer = match ask {
+        Ask::Directory(ask) => Answer::Directory(ask.refused(Problem::Unsent)),
+        Ask::Background(ask) => Answer::Background(ask.refused(&Problem::Unsent)),
         Ask::Layout(ask) => Answer::Layout(super::layout::run(client, ask).await),
-        Ask::Project(ask) => project(hub, client, reply, ask).await,
+        Ask::Project(ask) | Ask::ProjectFlow { ask, .. } => project(hub, client, reply, ask).await,
+        Ask::Scripts(ask) => super::scripts::list(client, ask).await,
+        Ask::ChangeScript(ask) => super::scripts::change(client, ask).await,
         Ask::Worktree(ask) => worktree(client, ask).await,
         Ask::Git(ask) => git_ask(client, ask).await,
         Ask::File(ask) => file(client, ask).await,
@@ -37,7 +41,22 @@ pub(super) async fn run(hub: &Hub, client: &NodeClient, reply: &Reply, ask: Ask)
                 .map(Box::new),
         },
     };
+    // Publish the accepted mutation before the first watch result can arrive.
+    let cloning = if let Answer::Took {
+        form: Form::Clone,
+        result: Ok(project),
+        ..
+    } = &answer
+        && is_cloning(project)
+    {
+        Some(project.clone())
+    } else {
+        None
+    };
     reply.send(answer).await;
+    if let Some(project) = cloning {
+        follow::clone_of(hub, client, reply, project);
+    }
 }
 
 async fn project(hub: &Hub, client: &NodeClient, reply: &Reply, ask: ProjectAsk) -> Answer {
@@ -51,9 +70,9 @@ async fn project(hub: &Hub, client: &NodeClient, reply: &Reply, ask: ProjectAsk)
             }
             Answer::Projects(result)
         }
-        ProjectAsk::Add(ask) => took(hub, client, reply, Form::Folder, call(client, ask).await),
-        ProjectAsk::Clone(ask) => took(hub, client, reply, Form::Clone, call(client, ask).await),
-        ProjectAsk::Init(ask) => took(hub, client, reply, Form::New, call(client, ask).await),
+        ProjectAsk::Add(ask, ticket) => took(Form::Folder, Some(ticket), call(client, ask).await),
+        ProjectAsk::Clone(ask, ticket) => took(Form::Clone, Some(ticket), call(client, ask).await),
+        ProjectAsk::Init(ask) => took(Form::New, None, call(client, ask).await),
         ProjectAsk::Remove(project) => Answer::Forgot {
             project,
             result: call(client, RemoveProject { project }).await.map(drop),
@@ -68,11 +87,13 @@ async fn project(hub: &Hub, client: &NodeClient, reply: &Reply, ask: ProjectAsk)
             approved: Some((ask.digest.clone(), ask.approved)),
             result: call(client, ask).await,
         },
-        ProjectAsk::SuggestFolders(ask) => Answer::Folders {
+        ProjectAsk::SuggestFolders(ask, ticket) => Answer::Folders {
+            ticket,
             query: ask.query.as_str().to_owned(),
             result: call(client, ask).await,
         },
-        ProjectAsk::SearchRepositories(ask) => Answer::Repositories {
+        ProjectAsk::SearchRepositories(ask, ticket) => Answer::Repositories {
+            ticket,
             query: ask.query.as_str().to_owned(),
             result: call(client, ask).await,
         },
@@ -82,9 +103,13 @@ async fn project(hub: &Hub, client: &NodeClient, reply: &Reply, ask: ProjectAsk)
                 .await
                 .map(|icon| icon.icon),
         },
-        ProjectAsk::CreateDirectory(ask) => {
-            took(hub, client, reply, Form::Directory, call(client, ask).await)
-        }
+        ProjectAsk::CreateDirectory {
+            context, ticket, ..
+        } => Answer::DirectoryCreated {
+            context,
+            ticket,
+            result: Err(Problem::Unsent),
+        },
     }
 }
 
@@ -190,10 +215,6 @@ async fn file(client: &NodeClient, ask: FileAsk) -> Answer {
                 .map_err(|error| file_problem(&error)),
             ask,
         },
-        FileAsk::Download(download) => Answer::Downloaded {
-            result: super::download::fetch(client, &download).await,
-            download,
-        },
         FileAsk::Image(ask) => Answer::ImageRead {
             result: super::image_bytes::fetch(client, &ask).await,
             ask,
@@ -237,21 +258,17 @@ async fn saved(client: &NodeClient, save: Save) -> Answer {
     }
 }
 
-/// A project the node answered with, into an answer; followed when it is
-/// being cloned.
+/// A project mutation's initial reply.
 fn took(
-    hub: &Hub,
-    client: &NodeClient,
-    reply: &Reply,
     form: Form,
+    ticket: Option<ProjectFlowTicket>,
     result: Result<ProjectInfo, Problem>,
 ) -> Answer {
-    if let Ok(project) = &result
-        && is_cloning(project)
-    {
-        follow::clone_of(hub, client, reply, project.clone());
+    Answer::Took {
+        form,
+        ticket,
+        result,
     }
-    Answer::Took { form, result }
 }
 
 async fn git(client: &NodeClient, write: GitWrite) -> Result<GitWritten, Problem> {

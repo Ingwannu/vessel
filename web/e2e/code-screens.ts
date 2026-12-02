@@ -156,11 +156,10 @@ test("the code on the page", async ({ page }) => {
   await shot(page, "27-settings-projects", { fullPage: true });
   await page.getByRole("button", { name: "Add project" }).last().click();
   await page
-    .getByRole("dialog", { name: "Add project: method" })
-    .getByRole("button", { name: /^Clone from GitHub/ })
+    .getByRole("dialog", { name: "Add project", exact: true })
+    .getByRole("radio", { name: "Clone", exact: true })
     .click();
   await shot(page, "28-add-project-clone");
-  await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
 
   // A phone: the branch's chip opens the panel as a sheet.

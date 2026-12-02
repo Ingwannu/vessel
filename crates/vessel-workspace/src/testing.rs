@@ -78,6 +78,11 @@ impl Sandbox {
 
     /// Run git in `dir` (the test's own setup steps), panicking on failure.
     pub(crate) fn run(&self, dir: &Path, args: &[&str]) {
+        drop(self.output(dir, args));
+    }
+
+    /// Standard output from a successful run with the fixture's config.
+    pub(crate) fn output(&self, dir: &Path, args: &[&str]) -> String {
         let output = Command::new("git")
             .current_dir(dir)
             .envs(self.env.iter().map(|(name, value)| (name, value)))
@@ -89,6 +94,7 @@ impl Sandbox {
             "git {args:?} failed: {}",
             String::from_utf8_lossy(&output.stderr)
         );
+        String::from_utf8_lossy(&output.stdout).trim().to_owned()
     }
 
     /// Write `text` to `relative` in `dir`, making its folders.

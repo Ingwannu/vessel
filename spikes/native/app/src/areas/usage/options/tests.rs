@@ -59,6 +59,11 @@ fn usage_cog_toggles_and_retained_intents_cannot_close_or_replace_a_new_opening(
     });
     cx.simulate_click(at, Modifiers::none());
     cx.run_until_parked();
+    assert!(shell.read_with(cx, |shell, _| super::super::sidebar::visible(shell)));
+    let visibility_switch = cx.debug_bounds("usage-show-sidebar").unwrap().center();
+    cx.simulate_click(visibility_switch, Modifiers::none());
+    cx.run_until_parked();
+    assert!(!shell.read_with(cx, |shell, _| super::super::sidebar::visible(shell)));
     let first = shell.read_with(cx, |shell, _| {
         shell.areas.usage.options_open.clone().unwrap()
     });

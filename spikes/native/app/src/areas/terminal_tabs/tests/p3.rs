@@ -7,6 +7,7 @@ use vessel_app_view::terminal::grid::Scroll;
 use vessel_app_view::terminal::{
     GridSize, MAX_PENDING, Origin, Outgoing, ScrollbackLines, SelectBy, Selection,
 };
+use vessel_proto::{EventRecord, EventSeq, SessionEvent, TerminalBytes, TerminalOutput};
 
 use super::super::find::Count;
 use super::super::select::Selected;
@@ -217,6 +218,64 @@ fn find_counts_and_moves_round_the_matches(cx: &mut TestAppContext) {
     });
 }
 
+#[gpui::test]
+fn terminal_find_keeps_the_inspected_viewport_across_output(cx: &mut TestAppContext) {
+    let (probe, cx) = open(cx);
+    let (shell, session) = probe.read_with(cx, |probe, _| (probe.0.clone(), probe.2));
+    let key = laptop(super::shell_info(session).id);
+    let top = shell.update_in(cx, |shell, window, cx| {
+        live(shell, &key, b"start\r\nsecond\r\npadding\r\nneedle", cx);
+        shell.terminal_find_open(&key, window, cx);
+        let source = shell
+            .areas
+            .terminal_tabs
+            .panes
+            .get(&key)
+            .and_then(|pane| pane.find.as_ref())
+            .map(|find| find.field.id())
+            .unwrap();
+        shell.terminal_find_changed(source, "needle".to_owned(), cx);
+        let Some(pane) = shell.areas.terminal_tabs.panes.get(&key) else {
+            panic!("the terminal pane is needed for the find fixture");
+        };
+        let grid = pane.model.as_ref().unwrap().grid();
+        assert_eq!(pane.viewport.offset(grid), Scroll(0));
+        let top = grid.text_at(Scroll(0), 0, 0);
+        for (seq, data) in [
+            (0, b"\r\nmore".as_slice()),
+            (1, b"\r\nstill more".as_slice()),
+        ] {
+            answer(
+                shell,
+                Reply::Record {
+                    terminal: key.terminal,
+                    record: EventRecord {
+                        seq: EventSeq::new(seq),
+                        at: chrono::DateTime::UNIX_EPOCH,
+                        event: SessionEvent::Terminal(TerminalOutput {
+                            data: TerminalBytes::new(data.to_vec().into()),
+                        }),
+                    },
+                },
+                cx,
+            );
+        }
+        top
+    });
+    cx.run_until_parked();
+    shell.read_with(cx, |shell, _| {
+        let Some(pane) = shell.areas.terminal_tabs.panes.get(&key) else {
+            panic!("the inspected terminal pane should still be open");
+        };
+        let grid = pane.model.as_ref().expect("the output was parsed").grid();
+        let scroll = pane.viewport.offset(grid);
+        assert_eq!(scroll, Scroll(2));
+        assert_eq!(grid.text_at(scroll, 0, 0), top);
+        let find = pane.find.as_ref().expect("Find should still be open");
+        assert_eq!(find.count(), Count::At("1".to_owned(), "1".to_owned()));
+    });
+}
+
 /// Ctrl+C copies a selection and sends nothing; without one it is the
 /// shell's ^C (Paseo's `handleCtrlClipboardShortcut`, off macOS). Typing
 /// clears the selection.
@@ -254,6 +313,64 @@ fn ctrl_c_copies_a_selection_and_is_the_shells_without_one(cx: &mut TestAppConte
         shell.terminal_tab_key(&key, &down("ctrl-c"), window, cx);
     });
     assert_eq!(drained(&probe, &shell, &key, cx), "x\u{3}");
+}
+
+#[gpui::test]
+fn terminal_copy_during_output_waits_for_the_selected_pane(cx: &mut TestAppContext) {
+    let (probe, cx) = open(cx);
+    let (shell, session) = probe.read_with(cx, |probe, _| (probe.0.clone(), probe.2));
+    let key = laptop(super::shell_info(session).id);
+    let copy_key = if cfg!(target_os = "macos") {
+        "cmd-c"
+    } else {
+        "ctrl-c"
+    };
+    for (leave, expected) in [(false, "copy"), (true, "previous")] {
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string("previous".to_owned()));
+        shell.update_in(cx, |shell, window, cx| {
+            live(shell, &key, b"copy me", cx);
+            let Some(pane) = shell.areas.terminal_tabs.panes.get_mut(&key) else {
+                panic!("the terminal pane is needed for the clipboard fixture");
+            };
+            let grid = pane.model.as_ref().unwrap().grid();
+            let mut selection = Selection::new(grid.text_at(Scroll(0), 0, 0), SelectBy::Cells);
+            selection.extend(grid.text_at(Scroll(0), 0, 3));
+            pane.selected = Some(Selected::on(selection, grid));
+            answer(
+                shell,
+                Reply::Record {
+                    terminal: key.terminal,
+                    record: EventRecord {
+                        seq: EventSeq::ZERO,
+                        at: chrono::DateTime::UNIX_EPOCH,
+                        event: SessionEvent::Terminal(TerminalOutput {
+                            data: TerminalBytes::new(b"\r\nmore".to_vec().into()),
+                        }),
+                    },
+                },
+                cx,
+            );
+            assert!(
+                shell
+                    .areas
+                    .terminal_tabs
+                    .panes
+                    .get(&key)
+                    .is_some_and(|pane| { pane.model.is_none() })
+            );
+            shell.terminal_tab_key(&key, &down(copy_key), window, cx);
+            if leave {
+                shell.terminal_tab_focused_out(&key, cx);
+            }
+        });
+        cx.run_until_parked();
+        assert!(
+            sent(&probe, cx).is_empty(),
+            "the copy key belongs to the selection"
+        );
+        let copied = cx.read_from_clipboard().and_then(|item| item.text());
+        assert_eq!(copied.as_deref(), Some(expected));
+    }
 }
 
 /// Coordinator, P3 question 2: a paste past the typed keys' room, then a

@@ -21,7 +21,9 @@
 //! - Cost: a paired machine's routes cannot be trimmed from the app; the
 //!   CLI pairs the machine again for a new set.
 
-use vessel_app_kit::ui::{AnyElement, Div, IntoElement as _, ParentElement as _, Styled as _, div};
+use vessel_app_kit::ui::{
+    AnyElement, Context, Div, IntoElement as _, ParentElement as _, Styled as _, div,
+};
 use vessel_app_kit::{Tokens, Type, TypeExt as _, settings};
 use vessel_app_view::connections::Route;
 
@@ -29,7 +31,12 @@ use super::{choices, overview};
 use crate::shell::Shell;
 
 /// The Connections page.
-pub(super) fn render(shell: &Shell, tokens: &Tokens, compact: bool) -> AnyElement {
+pub(super) fn render(
+    shell: &Shell,
+    tokens: &Tokens,
+    compact: bool,
+    cx: &mut Context<'_, Shell>,
+) -> AnyElement {
     let Some(machine) = choices::chosen_machine(shell) else {
         return div().into_any_element();
     };
@@ -45,7 +52,8 @@ pub(super) fn render(shell: &Shell, tokens: &Tokens, compact: bool) -> AnyElemen
     div()
         .flex()
         .flex_col()
-        .children(overview::unreachable(machine, shell, tokens))
+        .children(overview::unreachable(machine, shell, tokens, compact, cx))
+        .children(super::book::retry::row(shell, machine, tokens, compact, cx))
         .children(routes.map(|routes| {
             let card = routes
                 .iter()

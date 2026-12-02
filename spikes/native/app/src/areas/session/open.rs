@@ -70,6 +70,7 @@ impl crate::shell::Shell {
     /// Show a session's conversation, following it.
     pub(super) fn follow(&mut self, open: Open, cx: &mut Context<'_, Self>) {
         self.creation_departing();
+        self.workspace_title_departing();
         self.conversation_opened(&open, cx);
         let view = &mut self.areas.session;
         view.conversation = Conversation::default();
@@ -80,18 +81,20 @@ impl crate::shell::Shell {
         self.command(follow_command(&open));
         self.areas.session.open = Some(open);
         self.route = Route::Session;
+        #[cfg(not(target_arch = "wasm32"))]
+        self.observe_reopened_prompt(cx);
         cx.notify();
     }
 }
 
 impl crate::shell::Shell {
-    /// Open a session from a card or a row, the composer focused.
-    pub(crate) fn open_session(
+    /// A new or reopened conversation must retain its original authenticated
+    /// node before a desktop link can gain local authority.
+    pub(super) fn bind_session_host(
         &mut self,
-        mut open: Open,
-        window: &mut Window,
+        open: &mut Open,
         cx: &mut Context<'_, Self>,
-    ) {
+    ) -> bool {
         if open.binding.is_none()
             && let Some(node) = self
                 .fleet
@@ -103,37 +106,41 @@ impl crate::shell::Shell {
             let Ok(host) = Name::parse(&open.machine) else {
                 self.notice = Some(self.words.sessions().navigation_refused().to_owned());
                 cx.notify();
-                return;
+                return false;
             };
-            open.binding = Some(vessel_app_link::sessions::Binding {
+            open.binding = Some(vessel_app_link::sessions::Binding::for_address(
                 host,
-                address: SessionAddress {
+                SessionAddress {
                     node,
                     session: open.session,
                 },
-            });
+            ));
+        }
+        true
+    }
+
+    /// Open a session from a card or row and restore its retained input focus.
+    pub(crate) fn open_session(
+        &mut self,
+        mut open: Open,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if !self.bind_session_host(&mut open, cx) {
+            return;
         }
         self.cancel_session_navigation();
         // Track P: the session composer swaps the draft it holds.
         self.composer_switched(open.session, window, cx);
-        // An ended session takes prompts too: sending starts it again.
-        let structured = open.structured;
-        let takes_prompts = structured && open.archived_at.is_none();
         self.areas.session.pending = None;
         self.areas.session.resuming = None;
         self.areas.session.resume_error = None;
         self.follow(open, cx);
-        let placeholder = self
-            .t
-            .composer_placeholder(&crate::areas::settings::send_key_words(self));
+        let placeholder = crate::areas::settings::session_placeholder(self);
         self.areas
             .session
             .composer
             .set_placeholder(&placeholder, window, cx);
-        if takes_prompts {
-            self.areas.session.composer.focus(window, cx);
-        } else if !structured {
-            self.focus_terminal(window, cx);
-        }
+        self.restore_reopened_workspace_input(window, cx);
     }
 }

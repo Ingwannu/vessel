@@ -390,12 +390,17 @@ pub struct SidebarView {
     #[cfg_attr(feature = "ts", ts(as = "Vec<String>"))]
     pub labels: LabelPicks,
     /// Whether the footer shows the usage summary (Paseo's footer item,
-    /// off by default; ADR 0107).
+    /// on by default; ADR 0107).
+    #[serde(default = "sidebar_usage_default")]
     pub usage: bool,
     /// What a row shows after its name. Absent on an older file, which
     /// reads as last activity.
     #[serde(default)]
     pub trailing: SidebarTrailing,
+}
+
+const fn sidebar_usage_default() -> bool {
+    true
 }
 
 impl Default for SidebarView {
@@ -407,7 +412,7 @@ impl Default for SidebarView {
             sort: SessionSort::default(),
             ended: true,
             labels: no_picks(),
-            usage: false,
+            usage: sidebar_usage_default(),
             trailing: SidebarTrailing::Timestamp,
         }
     }
@@ -481,7 +486,7 @@ mod tests {
         let text = serde_json::to_string(&values).unwrap();
         assert_eq!(
             text,
-            r#"{"appearance":{"theme":"system","interface_size":14,"code_size":12,"content_width":"comfortable","conversation":"full"},"layout":{"sidebar":"shown","inspector":"shown","explorer_sort":"name"},"terminal":{"scrollback":10000},"editor":{"vim_keybindings":false},"open_location":{"explorer_files":"main","diffs":"main","diff_files":"main","pull_requests":"explorer"},"composer":{"send":"enter","delivery":"steer"},"shortcuts":{},"notifications":{"alerts":"off","title":true},"sidebar":{"group":"machine","sort":"created","ended":true,"labels":[],"usage":false,"trailing":"timestamp"},"usage":{"display":"used","host":null,"pins":null},"defaults":{}}"#
+            r#"{"appearance":{"theme":"system","interface_size":14,"code_size":12,"content_width":"comfortable","conversation":"full"},"layout":{"sidebar":"shown","inspector":"shown","explorer_sort":"name"},"terminal":{"scrollback":10000},"editor":{"vim_keybindings":false},"open_location":{"explorer_files":"main","diffs":"main","diff_files":"main","pull_requests":"explorer"},"composer":{"send":"enter","delivery":"steer"},"shortcuts":{},"notifications":{"alerts":"off","title":true},"sidebar":{"group":"machine","sort":"created","ended":true,"labels":[],"usage":true,"trailing":"timestamp"},"usage":{"display":"used","host":null,"pins":null,"card_order":[],"card_visibility":{}},"defaults":{}}"#
         );
         assert_eq!(serde_json::from_str::<Preferences>(&text).unwrap(), values);
     }

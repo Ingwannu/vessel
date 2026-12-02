@@ -425,17 +425,23 @@ impl Shell {
         else {
             return;
         };
+        self.areas.conversation.reveal_turn_entry(found);
+        let area = &self.areas.conversation;
         let folded_in = area
             .folds
             .as_ref()
             .and_then(|folds| folds.run_of(found))
             .map(|run| run.lead)
-            .filter(|lead| *lead != found && !area.open_runs.contains(lead));
+            .filter(|lead| {
+                *lead != found
+                    && !area.open_runs.contains(lead)
+                    && area.turn_folds.body_of(found).is_none()
+            });
         if let Some(lead) = folded_in {
             self.toggle_run(&super::Seat::SESSION, lead, cx);
         }
         let area = &self.areas.conversation;
-        if let Some(row) = area.rows.row_index(found, area.folds.as_ref(), &area.logs) {
+        if let Some(row) = area.row_of(found) {
             area.list.reveal(area.at(row), Reveal::Nearest);
         }
     }

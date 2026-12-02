@@ -28,6 +28,7 @@ mod conversation;
 mod forge;
 mod forking;
 mod lsp;
+mod profiles;
 mod search;
 mod sessions;
 mod terminals;
@@ -118,6 +119,9 @@ impl VesselTools {
                 self.workspace(name, args).await
             }
             "get_pull_request" | "open_pull_request" => self.forge(name, args).await,
+            "subscribe_change_request" | "unsubscribe_change_request" => {
+                self.change_watch(name, args).await
+            }
             "search_sessions" => self.search(args).await,
             "fork_session" | "rewind_session" => self.forking(name, args).await,
             "create_session" => self.create_session(args).await,
@@ -133,6 +137,8 @@ impl VesselTools {
             | "pause_schedule" | "resume_schedule" | "delete_schedule" | "list_saved_prompts" => {
                 self.automation(name, args).await
             }
+            "inspect_schedule" => Ok(json!(self.inspect_schedule(args).await?)),
+            "list_profiles" => Ok(json!({ "profiles": self.scheduling_profiles(args).await? })),
             "kill_session" => {
                 let node = self.target(args).await?;
                 let session = session(args)?;
@@ -218,7 +224,11 @@ impl ServerHandler for VesselTools {
         _request: Option<PaginatedRequestParams>,
         _context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
-        Ok(ListToolsResult::with_all_items(tools()))
+        let mut available = tools();
+        if self.can_watch_change_request() {
+            available.extend(forge::watch_tools());
+        }
+        Ok(ListToolsResult::with_all_items(available))
     }
 
     async fn call_tool(
@@ -286,6 +296,7 @@ fn tools() -> Vec<Tool> {
         .chain(forge::tools(&node, &session))
         .chain(terminals::tools(&node))
         .chain(automation::tools())
+        .chain(std::iter::once(profiles::tool()))
         .chain(lsp::tools())
         .collect()
 }

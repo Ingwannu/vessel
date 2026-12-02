@@ -194,7 +194,7 @@ async fn probe_for(
                 }
                 AgentOutput::Event(AgentEvent::HarnessLog { line }) => keep(&mut log, line),
                 AgentOutput::Commands(listed) => commands = Some(listed),
-                AgentOutput::Event(_) | AgentOutput::Usage(_) => {}
+                AgentOutput::Event(_) | AgentOutput::Usage(_) | AgentOutput::InputEcho { .. } => {}
                 AgentOutput::Disconnected(disconnect) => {
                     return Err(Unready::Disconnected(disconnect));
                 }

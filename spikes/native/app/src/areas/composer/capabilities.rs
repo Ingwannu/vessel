@@ -32,6 +32,10 @@ impl Capabilities {
             None | Some(State::Reading(_) | State::Failed(_)) => None,
         }
     }
+    pub(super) fn remove(&mut self, session: SessionId) {
+        let _removed = self.states.remove(&session);
+    }
+
     pub(super) fn blocked(&self, session: SessionId) -> bool {
         matches!(
             self.states.get(&session),
@@ -49,6 +53,25 @@ impl Shell {
             .iter()
             .find(|machine| machine.name == name.as_str())
             .and_then(vessel_app_view::Machine::connection_context)
+    }
+
+    /// Attachment dispatch stays with the editor's bound session across alias changes.
+    pub(super) fn attachment_connection_for_open(
+        &self,
+        name: &Name,
+        session: SessionId,
+    ) -> Option<vessel_app_view::connection::ConnectionContext> {
+        let open = self.areas.session.open.as_ref()?;
+        if open.machine != name.as_str() || open.session != session {
+            return None;
+        }
+        let connection = self.attachment_context(name)?;
+        open.binding
+            .as_ref()
+            .is_none_or(|binding| {
+                binding.address.session == session && binding.allows_connection(&connection)
+            })
+            .then_some(connection)
     }
 
     pub(super) fn read_creation_capabilities(
@@ -97,6 +120,15 @@ impl Shell {
         why: &CapabilityFailure,
         cx: &mut Context<'_, Self>,
     ) {
+        if self.settle_workspace_input(
+            session,
+            Err(vessel_app_view::creation::Failure::Refused(
+                vessel_proto::ErrorCode::Unsupported,
+            )),
+            cx,
+        ) {
+            return;
+        }
         tracing::info!(?why, %session, "attachment preparation failed");
         let message = self.words.composer().file_capabilities_failed().to_owned();
         if let Some(tray) = self

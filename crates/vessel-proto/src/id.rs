@@ -172,6 +172,11 @@ uuid_id! {
 }
 
 uuid_id! {
+    /// One change-request monitor registration. A replacement receives a new id.
+    ChangeWatchId
+}
+
+uuid_id! {
     /// A pending permission request inside a structured session. Minted by the
     /// node (not the harness) so many clients can answer the same request and
     /// the first answer wins.

@@ -60,6 +60,39 @@ callback updates matching pending UI to uncertain before replacement follow begi
 The callback precedes generation-allocation failure as well, so exhaustion cannot
 leave an obsolete Sending indicator. Notices cannot mint or readmit operations.
 
+## Workspace draft tabs in the existing session frame
+
+The pane header's **+ → Agent** opens an editable draft when the open session
+has an explicit membership in an active workspace on its authenticated node.
+The menu captures the exact connection epoch, session, workspace, backing and
+descriptor revision. The choice rechecks that receipt before allocating any
+editor or tab. A confirmed unregistered session still uses the global New page,
+as do legacy sessions without a bound identity or registry support.
+
+The existing W12 tab strip and `PanelContext` host the draft inside the current
+session layout. `Target::WorkspaceDraft` contains the exact `NodeId`,
+`WorkspaceId`, and `DraftId` when the host layout uses a session key. The
+renderer and `composer_destination` resolve that same content address and
+require its retained W3 editor and current placement. Moving the whole session
+layout to a workspace key here could disassociate existing terminal or agent
+owners or collide with another session in the same workspace. This bridge
+leaves that later resident migration independent.
+
+Pointer selection, the compact switcher and relative/numbered tab shortcuts
+validate draft placement before publishing selection. An old live editor
+stays retained if the admission changes. A sidebar session reopen also records
+the exact selected cold draft tab and the current Link admission. Once the
+existing registry follow confirms its workspace, the session frame mounts that
+tab's kept text using the existing draft store and restores editor focus if
+the user has left focus free. Registry arrival cannot retarget a different
+session, a different tab or another connection epoch. Explicit tab selection
+or navigation supersedes the request. A navigation binding tied to an opaque
+original-only lease cannot automatically restore on this receiver because it
+cannot prove the lease's epoch. Explicit draft tab selection still uses its
+existing path. Opening or restoring a draft tab makes no session-start or history
+request. The source curator, history intake and workspace-draft submission
+retain their own entry points and gates.
+
 ## Decision Log
 
 - Purpose and intent: two agent panes must own independent conversation, scroll,
@@ -400,3 +433,83 @@ field directly; it does not prove the product
 pane mount, painted bounds, read tracking, caret/IME, owner effects, snapshots,
 live follow or removal of legacy globals. Every resident constructor/module
 test gate remains in place.
+
+### Revealing a terminal without a holding session
+
+The workspace navigation adapter should accept the original `NodeId`, the
+canonical `WorkspaceId` and the `TerminalId`. J can supply these identities
+from a notice. G can supply them from a workspace terminal action. When a
+notice carries only the original node and terminal, resolve the workspace
+with `RegistrySnapshot::owner(WorkspaceResource::Terminal { terminal })` on
+that node. Use the same snapshot to validate the active workspace descriptor.
+The folder and node-book alias are display and connection hints. A Local
+directory can back more than one workspace and an alias can be reassigned.
+
+After validation, the navigation adapter should open `LayoutKey::Workspace`
+for the verified pair and reveal the existing `Target::Terminal` using the
+layout's `OpenIntent::Reveal`. This preserves the tab's existing placement and
+gives it focus. Keep a request ticket through registry lookup and commit the
+route and tab together. A newer navigation, a mismatched connection identity,
+an inactive workspace or missing terminal membership must leave the current
+route and focus intact. The link and terminal panel must enforce the original
+node identity at dispatch as an alias can change after the lookup.
+
+At the Rust-foundation baseline, normal terminal admission can register a
+project root but publishes no exact terminal membership. G owns that
+membership's lifetime and node-qualified terminal follow, input and close.
+C/K owns mounting the workspace route and revealing the tab. The live frame
+currently requires an open session, and `terminal_tabs::pane_key` supports
+only session layouts. J owns notification delivery. The integration regression
+needs a real terminal with no session, an alias reassigned to a different node,
+and missing or stale targets, each exercised through the reachable route.
+
+### Workspace draft persistence and close
+
+The admitted workspace tab reuses its original node, workspace, and draft
+identifier when the existing session reopens. Its text and attachment
+checkpoint use that same address in the composer stores. Reopening the
+app restores the selected tab only after the existing registry admission
+succeeds. Hydrating the tab and its saved attachments creates no session
+or prompt. Leaving a workspace preserves its draft tabs.
+
+Explicit tab close settles through the layout owner's exact close plan.
+The draft editor, text, context, and attachment tray are abandoned only
+after that plan succeeds. Intake or an outstanding creation blocks a
+close, and changes on sibling drafts do not participate. The text
+checkpoint retains a five-minute finalized marker so an older pending
+attachment or remembered-tab checkpoint cannot resurrect that draft
+during settlement. New tabs get a different draft identifier.
+
+## Starting a retained workspace chat
+
+The native session pane's **+ → Agent** tab exposes Send after the workspace
+editor is admitted. The sidebar reopening path can restore that editor and its
+attachments without issuing a creation command. Enter and the Send button
+capture the same draft, stable tab and original Link admission. The pointer
+control lives in the editor card's trailing action row so it shares the
+admitted pane's interactive region while keeping the exact draft owner.
+
+- Purpose and intent: the draft must start one chat at its admitted workspace
+  and transfer its first prompt only after registration. The previous tab's
+  text and files must outlive a refusal and another pane's selection.
+- Existing implementation and constraints: the ordinary `session.create`
+  accepts a project or worktree placement. A matching root alone cannot prove
+  ownership of the registry workspace or fence archive. The node already has
+  the revision-aware start lease used by scheduled and recovered resources.
+  The composer already owns capability probing, uploads and prompt settlement.
+- Choice: `workspace.session.create` compares node, workspace, typed root
+  and revision, claims that lease and uses ordinary person-authorized session
+  launch. The setup and worktree guards apply to the existing backing. The
+  result carries the original Link admission for passive follow.
+- Why: path aliases and inherited global picker state can point at a different
+  workspace. The native editor selects an available harness on its admitted
+  host, preferring the saved harness there. The exact-key send keeps its own
+  immutable composer snapshot. It closes on accepted first input and opens
+  the created session only if the originating tab still owns selection.
+- Effects and limits: known first-input failures can retry against the
+  registered session. Uncertain results keep the draft and leave retries
+  fenced until reconciliation. Recovered input never dispatches itself.
+  The protocol 56 observer recovers a lost acknowledgement across restart
+  under the original creator, draft revision and message identity. Protocol 55
+  gates registry-backed creation separately so an earlier registered-session
+  peer can preserve the draft and use its ordinary prompt contract.

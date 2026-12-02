@@ -138,7 +138,8 @@ pub struct GitLabels {
 
 const EN: GitLabels = GitLabels {
     switch_dirty_title: "Uncommitted changes",
-    switch_dirty_message: "You have uncommitted changes. Stash them before switching branches?",
+    // Confirmation after Git refused a branch switch. The save includes new files.
+    switch_dirty_message: "Stash your tracked changes and untracked files before switching branches?",
     stash_and_switch: "Stash & Switch",
     commit_branch: "Branch",
     commit_files: "Files",
@@ -204,7 +205,7 @@ const EN: GitLabels = GitLabels {
 
 const KO: GitLabels = GitLabels {
     switch_dirty_title: "커밋하지 않은 변경",
-    switch_dirty_message: "커밋하지 않은 변경이 있습니다. 브랜치를 전환하기 전에 임시 보관할까요?",
+    switch_dirty_message: "추적 중인 파일의 변경 사항과 추적되지 않는 파일을 임시 보관한 뒤 브랜치를 전환할까요?",
     stash_and_switch: "임시 보관하고 전환",
     commit_branch: "브랜치",
     commit_files: "파일",

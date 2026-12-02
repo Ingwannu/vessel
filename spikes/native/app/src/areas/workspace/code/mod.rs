@@ -26,8 +26,15 @@
 mod actions;
 mod actions_view;
 mod appear;
+mod change_path;
 mod change_rows;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use change_rows::{diff_row, file_header_frame, note_row};
 mod changes;
+mod document;
+#[cfg(test)]
+#[cfg(not(target_arch = "wasm32"))]
+mod document_tests;
 mod download;
 mod editing;
 mod editing_view;
@@ -36,11 +43,16 @@ mod elsewhere;
 mod files;
 mod found;
 mod frame;
+mod history;
 mod image_view;
 mod line_syntax;
 mod panels;
 mod panels_view;
+mod path_changes;
 mod pull_tab;
+#[cfg(test)]
+#[cfg(not(target_arch = "wasm32"))]
+mod retry_tests;
 mod review;
 mod search;
 mod shown_source;
@@ -68,10 +80,12 @@ use vessel_app_view::workspace::file_tree::{EntryFacts, Listing, Sorting, TreeRo
 use vessel_app_view::workspace::problem::Problem;
 
 use vessel_proto::SessionId;
-use vessel_proto::workspace::{DiffSummary, RelPath, WorkspaceRoot};
+use vessel_proto::workspace::{DiffScope, DiffSummary, RelPath, WorkspaceRoot};
 
 pub(crate) use elsewhere::FindRefused;
 pub(crate) use frame::{code_beside, code_toggle, frame_row};
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use line_syntax::ViewSyntax;
 #[cfg(test)]
 pub(crate) use shown_source::{ShownChangesContext, ShownDiffContext};
 
@@ -119,7 +133,7 @@ enum Summary {
 
 /// The Changes tab.
 struct Changes {
-    scope: ScopeKind,
+    scope: DiffScope,
     summary: Summary,
     /// Files folded by the person.
     closed: HashSet<RelPath>,
@@ -127,6 +141,8 @@ struct Changes {
     rows: Vec<ChangeRow>,
     list: VirtualList,
     picker: ComboboxState,
+    path_menu: change_path::PathMenu,
+    history: history::History,
     sources: shown_source::Sources,
     /// The review comment being written (ADR 0124, `review/`).
     review: review::Review,
@@ -135,9 +151,14 @@ struct Changes {
 /// A file shown in the Files tab.
 struct Viewer {
     path: RelPath,
+    document: document::Document,
     text: Shown,
     list: VirtualList,
-    /// The line to bring to the top once read (from 1: a search's hit).
+    /// The requested line stays with the opening for the external editor.
+    requested_line: Option<u32>,
+    /// Opening connection even when an older read has no file receipt.
+    opened_on: Option<vessel_app_view::connection::ConnectionContext>,
+    /// The one-shot reveal of that line in the local viewer.
     goto: Option<u32>,
     /// The lines chosen for the composer (from 0, first and last).
     chosen: Option<(usize, usize)>,
@@ -218,13 +239,15 @@ impl CodePanel {
             tab: Tab::Changes,
             target: None,
             changes: Changes {
-                scope: ScopeKind::Uncommitted,
+                scope: ScopeKind::Uncommitted.scope(),
                 summary: Summary::Loading,
                 closed: HashSet::new(),
                 states: HashMap::new(),
                 rows: Vec::new(),
                 list: VirtualList::new(false),
                 picker: ComboboxState::new(window, cx),
+                path_menu: change_path::PathMenu::new(cx),
+                history: history::History::default(),
                 sources: shown_source::Sources::default(),
                 review: review::Review::new(cx),
             },
@@ -255,7 +278,9 @@ impl CodePanel {
         self.finder.machine_gone(from);
         if let Some(target) = self.target.as_mut().filter(|target| target.machine == from) {
             target.receipt = None;
+            self.files.actions.root_retry = None;
             self.changes.sources.invalidate();
+            self.changes.close_changes_menus();
             to.clone_into(&mut target.machine);
         }
     }
@@ -269,11 +294,13 @@ impl CodePanel {
             .is_some_and(|target| target.machine == name)
         {
             self.changes.sources.invalidate();
+            self.changes.close_changes_menus();
             self.target = None;
             self.changes.summary = Summary::Loading;
             self.changes.states.clear();
             self.changes.relist();
             self.files.listings.clear();
+            self.files.actions.root_retry = None;
             self.files.facts.clear();
             self.files.refused.clear();
             self.files.viewer = None;
@@ -284,15 +311,6 @@ impl CodePanel {
     /// The session's folder on the machine, when it said.
     fn cwd(&self) -> Option<&std::path::Path> {
         self.target.as_ref()?.cwd.as_deref()
-    }
-
-    /// The root shown, when the session is in one.
-    fn root(&self) -> Option<(&str, &WorkspaceRoot)> {
-        let target = self.target.as_ref()?;
-        match &target.place {
-            Place::Root(root) => Some((target.machine.as_str(), root)),
-            Place::Reading | Place::Outside | Place::Failed(_) => None,
-        }
     }
 }
 
@@ -360,24 +378,6 @@ enum Slot {
 }
 
 impl Shell {
-    /// The file the Files tab shows for the open session, for the header's
-    /// Open (Paseo's active file): its path on the machine and the line it
-    /// was opened at.
-    pub(crate) fn code_shown_file(&self) -> Option<(std::path::PathBuf, Option<u32>)> {
-        let panel = &self.areas.workspace.code;
-        let (machine, session) = self.code_session()?;
-        let target = panel.target.as_ref()?;
-        if !panel.open
-            || panel.tab != Tab::Files
-            || target.machine != machine
-            || target.session != session
-        {
-            return None;
-        }
-        let viewer = panel.files.viewer.as_ref()?;
-        Some((target.cwd.as_ref()?.join(viewer.path.as_str()), viewer.goto))
-    }
-
     /// The session the panel should show: the open one.
     fn code_session(&self) -> Option<(String, SessionId)> {
         let open = self.areas.session.open.as_ref()?;
@@ -398,7 +398,9 @@ impl Shell {
     /// conversation it stays.
     fn code_handed_to_composer(&mut self, window: &Window) {
         if vessel_app_kit::breakpoint::phone(window) {
+            self.dismiss_editor_chooser();
             self.areas.workspace.code.changes.sources.invalidate();
+            self.areas.workspace.code.changes.close_changes_menus();
             self.areas.workspace.code.open = false;
         }
     }
@@ -407,8 +409,10 @@ impl Shell {
         if self.areas.session.open.is_none() {
             return;
         }
+        self.dismiss_editor_chooser();
         let panel = &mut self.areas.workspace.code;
         panel.changes.sources.invalidate();
+        panel.changes.close_changes_menus();
         panel.open = !panel.open;
         if panel.open {
             self.search_words(window, cx);
@@ -444,18 +448,6 @@ impl Shell {
             let _asked = self.code_reread_shown();
         }
         cx.notify();
-    }
-
-    /// Track G1's read of what the Changes tab shows: the machine and the
-    /// root, only while the panel is out on Changes (G1 refreshes git's
-    /// status while it is). No reading, no change.
-    pub(crate) fn code_git_context(&self) -> Option<(&str, &WorkspaceRoot)> {
-        let panel = &self.areas.workspace.code;
-        if panel.open && panel.tab == Tab::Changes {
-            panel.root()
-        } else {
-            None
-        }
     }
 
     /// Track G1's read of the panel's width beside the conversation, for

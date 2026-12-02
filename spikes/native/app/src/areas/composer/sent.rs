@@ -200,6 +200,12 @@ impl Shell {
     pub(crate) fn composer_answered(&mut self, answer: Answer, cx: &mut Context<'_, Self>) {
         match answer {
             Answer::Submitted { prompt, result } => self.composer_submitted(prompt, result, cx),
+            #[cfg(not(target_arch = "wasm32"))]
+            Answer::Receipt { lookup, accepted } => {
+                self.attachment_receipt_answered(&lookup, accepted, cx);
+            }
+            #[cfg(target_arch = "wasm32")]
+            Answer::Receipt { .. } => {}
             Answer::Root(answer) => self.composer_mention_root(answer, cx),
             Answer::Suggestions(answer) => self.composer_mention_answer(answer, cx),
             Answer::Capabilities { ask, result } => self.composer_capabilities(&ask, result, cx),

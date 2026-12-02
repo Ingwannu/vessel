@@ -49,7 +49,7 @@ impl Shell {
     /// Shared registration forwards here; stale replies consume no payload.
     pub(crate) fn creation_answer(&mut self, answer: Answer, cx: &mut Context<'_, Self>) {
         if answer.source() != vessel_app_view::composer::drafts::DraftKey::New {
-            // Workspace drafts use their own keyed owner once that bridge lands.
+            self.workspace_creation_answer(answer, cx);
             return;
         }
         match answer {

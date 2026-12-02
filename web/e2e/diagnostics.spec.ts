@@ -8,8 +8,16 @@ test("the app diagnostic asks each machine and shows one text", async ({
   page,
 }) => {
   const origin = await openUi(page);
-  await page.goto(`${origin}/settings/diagnostics`);
-  await page.getByRole("button", { name: "Run" }).click();
+  await page.goto(`${origin}/settings/machines?machine=laptop`);
+  // Run snapshots connections when the dialog opens. Wait for the known
+  // machine and use the settings link to keep the same connected page.
+  const laptop = page.getByRole("list", { name: "About laptop", exact: true });
+  await expect(laptop.getByText("Connected", { exact: true })).toBeVisible();
+  await page
+    .getByRole("navigation", { name: "Sidebar" })
+    .getByRole("link", { name: "Diagnostics", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Run", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "App diagnostic" });
   const text = dialog.getByTestId("diagnostic-text");
   await expect(text).toContainText("Vessel page diagnostics", {

@@ -59,6 +59,16 @@ use vessel_proto::{HarnessRef, OptionChoice};
 
 use crate::shell::Shell;
 
+/// Retained destination proof. A consumer compares it with the current
+/// editor's receipt before passing an asynchronous result to the composer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct WorkspaceDraftAdmission {
+    target: vessel_app_view::composer::drafts::DraftKey,
+    connection: vessel_app_view::connection::ConnectionContext,
+    revision: vessel_proto::registry::RegistryRevision,
+    scope: vessel_app_view::composer::context::ContextScope,
+}
+
 /// What the controls show (the page's `ControlsState`; the app starts no
 /// terminals yet, so no terminal case).
 pub(crate) enum Shown {
@@ -176,10 +186,20 @@ pub(crate) fn arrive(shell: &mut Shell, window: &mut Window, cx: &mut Context<'_
 
 /// Refresh only the language-dependent placeholder; preserve the draft.
 pub(crate) fn refresh_words(shell: &mut Shell, window: &mut Window, cx: &mut Context<'_, Shell>) {
-    let t = shell.t;
+    let words = shell.words.composer_shell();
     let draft = &shell.areas.draft;
-    let placeholder = t.suggestions.get(draft.suggestion).map_or_else(
-        || t.prompt_placeholder(&super::settings::send_key_words(shell)),
+    let examples = [
+        words.draft_example_test(),
+        words.draft_example_structure(),
+        words.draft_example_plan(),
+        words.draft_example_bug(),
+    ];
+    let placeholder = examples.get(draft.suggestion).map_or_else(
+        || {
+            words
+                .draft_placeholder(&super::settings::send_key_words(shell))
+                .unwrap_or_else(|_| words.chat_input().to_owned())
+        },
         |suggestion| (*suggestion).to_owned(),
     );
     draft.composer.set_placeholder(&placeholder, window, cx);

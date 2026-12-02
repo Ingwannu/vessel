@@ -17,9 +17,6 @@
 [workspace]
 resolver = "3"
 members = ["hello", "updater", "feed", "applog"]
-# A crate copied from crates.io and patched (patches/README.md): not a
-# member, so the workspace's lints are not applied to code that is not ours.
-exclude = ["patches"]
 
 [workspace.package]
 version = "0.0.0"
@@ -98,8 +95,8 @@ wildcard_enum_match_arm = "warn"
 # The desktop track's pin (spikes/native/Cargo.toml says why it is this
 # snapshot and why exactly): a window built here proves the same GPUI the
 # app is written on.
-gpui = { package = "gpui-pre", version = "=0.3.10" }
-gpui-platform = { package = "gpui-pre-platform", version = "=0.3.10" }
+gpui = { package = "gpui-pre", version = "=0.3.10", git = "https://github.com/Ingwannu/zed", rev = "6698ebf0bcad72cca75d58c8fbf7462b22ca979d" }
+gpui-platform = { package = "gpui-pre-platform", version = "=0.3.10", git = "https://github.com/Ingwannu/zed", rev = "6698ebf0bcad72cca75d58c8fbf7462b22ca979d" }
 
 vessel-app-updater = { path = "updater" }
 
@@ -137,11 +134,10 @@ tracing-subscriber = { version = "0.3", default-features = false, features = ["s
 lto = "fat"
 codegen-units = 1
 
-# GPUI's Windows platform with its build script corrected for a build on
-# another system (patches/README.md). The same lines go into the app's
-# workspace; on Linux and macOS the crate is not compiled at all.
-# GPUI's Linux platform with one XIM input context per window
-# (patches/README.md, "gpui-pre-linux").
+# Unify the release hello crate's direct Git pins with the facade and
+# Linux/Windows backends' registry edges. See patches/README.md.
 [patch.crates-io]
-gpui-pre-windows = { path = "patches/gpui-pre-windows" }
-gpui-pre-linux = { path = "patches/gpui-pre-linux" }
+gpui-pre = { git = "https://github.com/Ingwannu/zed", rev = "6698ebf0bcad72cca75d58c8fbf7462b22ca979d" }
+gpui-pre-platform = { git = "https://github.com/Ingwannu/zed", rev = "6698ebf0bcad72cca75d58c8fbf7462b22ca979d" }
+gpui-pre-windows = { git = "https://github.com/Ingwannu/zed", rev = "6698ebf0bcad72cca75d58c8fbf7462b22ca979d" }
+gpui-pre-linux = { git = "https://github.com/Ingwannu/zed", rev = "6698ebf0bcad72cca75d58c8fbf7462b22ca979d" }

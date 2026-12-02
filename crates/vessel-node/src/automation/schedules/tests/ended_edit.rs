@@ -35,7 +35,9 @@ async fn seeded(state: ScheduleState) -> Fixture {
 }
 #[tokio::test]
 async fn ended_definition_edit_keeps_end_reason_time_authority_and_revision_fences() {
-    hang_guard("ended definition edit and persisted receipt", async {
+    // The scenario embeds scheduler setup and the edit receipts across
+    // awaits. Pin it before the timeout so the guard holds only a pointer.
+    let scenario = Box::pin(async {
         let mut fixture = seeded(ScheduleState::Ended {
             at: at("2026-01-01T09:30:00Z"),
             reason: EndReason::Expired,
@@ -108,8 +110,8 @@ async fn ended_definition_edit_keeps_end_reason_time_authority_and_revision_fenc
             fixture.jobs.try_recv(),
             Err(mpsc::error::TryRecvError::Empty)
         ));
-    })
-    .await;
+    });
+    hang_guard("ended definition edit and persisted receipt", scenario).await;
 }
 #[tokio::test]
 async fn unknown_definition_edit_is_refused_without_touching_the_record() {

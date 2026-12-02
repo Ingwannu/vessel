@@ -1,23 +1,10 @@
-// What a running session's composer sends, and how (milestone 11, Track
-// A-page): the plan for its one button (data/delivery.ts), its files
-// uploaded first (data/tray.ts), the prompt with its delivery, Stop
-// naming the turn it means, and a queued prompt edited in the box. What
-// the node refused is kept to be said under the box, the text and the
-// files kept with it. The session's context pills (TRACKER 833,
-// data/context-tray.ts) go as one text block each after the words and
-// the files, as the native app sends them; a prompt that went takes the
-// pills it carried.
+// Settle only the accepted draft for this session. Queued blocks keep an independent lifetime.
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 
 import { useFleet } from "../../context";
 import { cancelTurn, sendPrompt } from "../../data/calls";
-import {
-  type ContextTray,
-  contextOf,
-  promptContent,
-  textPrompt,
-} from "../../data/context-tray";
+import { promptContent, textPrompt } from "../../data/context-tray";
 import { changeQueue, promptSession } from "../../data/conversation-calls";
 import {
   hasConversation,
@@ -26,6 +13,7 @@ import {
   type SendPlan,
   type SendState,
 } from "../../data/delivery";
+import { draftConnection } from "../../data/draft-session";
 import { isLive } from "../../data/format";
 import { seedImage } from "../../data/images";
 import { errorCode } from "../../data/outcome";
@@ -34,12 +22,13 @@ import type { QueueRow } from "../../data/queue-view";
 import { withText } from "../../data/queue-view";
 import { useStore } from "../../data/store";
 import type { Timeline } from "../../data/timeline-model";
-import type { Tray } from "../../data/tray";
+import { fileKeysFor } from "../../data/tray-item";
 import { toast } from "../../ui/toasts";
 import type { NodeKey } from "../../wire/bridge";
 import type { Delivery, SessionInfo } from "../../wire/proto";
-import type { DraftState } from "../compose/use-draft";
 import { usePluginSlash } from "./use-plugin-slash";
+import { useQueueTake } from "./use-queue-take";
+import type { SessionDraft } from "./use-session-draft";
 
 /** A queued prompt open in the composer. */
 export interface Editing {
@@ -49,8 +38,6 @@ export interface Editing {
 
 export interface ComposerSend {
   plan: SendPlan;
-  /** The session's context pills, for the strip. */
-  context: ContextTray;
   /** What a message would do while a turn runs (`nextDelivery`). */
   next: Delivery | null;
   sending: boolean;
@@ -61,6 +48,7 @@ export interface ComposerSend {
   stop: () => void;
   /** Save the open edit (`editing`) to the node. */
   update: () => void;
+  edit: (row: QueueRow, inline: () => void) => void;
   /** Forget what was refused (the text changed). */
   clearProblem: () => void;
 }
@@ -70,8 +58,7 @@ export function useComposerSend({
   session,
   timeline,
   protocol,
-  draft,
-  tray,
+  binding,
   editing,
   setEditing,
   onSent,
@@ -80,25 +67,41 @@ export function useComposerSend({
   session: SessionInfo;
   timeline: Timeline;
   protocol: number | null;
-  draft: DraftState;
-  tray: Tray;
+  binding: SessionDraft;
   editing: Editing | null;
   setEditing: (editing: Editing | null) => void;
   onSent: () => void;
 }): ComposerSend {
   const fleet = useFleet();
+  const { draft, tray, context, owner, trayKey } = binding;
+  const admitted = () => draftConnection(fleet, node, owner);
   const slash = usePluginSlash(node, session);
   const preferred = useStore(prefs, (state) => state.values.composer.delivery);
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [steerRefused, setSteerRefused] = useState(false);
-  const context = useMemo(() => contextOf(session.id), [session.id]);
   const pills = useStore(context.pills, (value) => value);
+  const queuedBlocks = useStore(tray.queuedBlocks, (value) => value);
   const filled =
-    useStore(tray.items, (items) => items.length > 0) || pills.length > 0;
+    useStore(tray.items, (items) => items.length > 0) ||
+    pills.length > 0 ||
+    queuedBlocks.length > 0;
+  const edit = useQueueTake({
+    node,
+    session: session.id,
+    protocol,
+    queue: timeline.conversation.queue,
+    eligible:
+      draft.ready &&
+      !sending &&
+      editing === null &&
+      !filled &&
+      draft.text === "",
+    draft,
+    tray,
+    trayKey,
+  });
   const text = draft.text;
-  // A waiting permission blocks only where nothing can be delivered
-  // during a turn (before protocol 10); from 10 the rules decide (794).
   const blocked =
     (timeline.pending !== null && !hasConversation(protocol)) || sending;
   const state: SendState = {
@@ -115,12 +118,15 @@ export function useComposerSend({
   const plan = sendPlan(state);
 
   const send = (other: boolean) => {
-    if (blocked || editing !== null) {
+    if (blocked || !draft.ready || editing !== null || tray.takingQueued) {
       return;
     }
+    const connection = admitted();
+    if (connection === null) return;
+    const accepted = draft.captureSend(text);
     // A plugin's `/name args` runs its method instead (use-plugin-slash.ts).
     if (slash.run(text, filled)) {
-      draft.clear();
+      accepted();
       onSent();
       return;
     }
@@ -129,6 +135,10 @@ export function useComposerSend({
       case "stop":
         return;
       case "send": {
+        if (queuedBlocks.length > 0 || tray.items.get().length > 0) {
+          setProblem("Reconnect to a machine that can send these attachments.");
+          return;
+        }
         // A machine before the conversation calls takes text only: the
         // pills' texts follow the words.
         const carried = pills;
@@ -137,8 +147,8 @@ export function useComposerSend({
         void sendPrompt(fleet, node, session.id, prompt).then((outcome) => {
           setSending(false);
           if (outcome.ok) {
-            draft.clear();
             context.sent(carried);
+            accepted({ files: [], context: carried });
             onSent();
           } else {
             setProblem(outcome.problem.message);
@@ -162,8 +172,17 @@ export function useComposerSend({
         );
         return;
       }
+      if (admitted() !== connection) {
+        setSending(false);
+        setProblem("Reconnect to the original machine to send this draft.");
+        return;
+      }
       const carried = context.pills.get();
-      const content = promptContent(text, ready.refs, carried);
+      const files = fileKeysFor(tray.items.get(), ready.refs);
+      const content = [
+        ...promptContent(text, ready.refs, carried),
+        ...queuedBlocks,
+      ];
       const outcome = await promptSession(
         fleet,
         node,
@@ -173,11 +192,14 @@ export function useComposerSend({
       );
       setSending(false);
       if (outcome.ok) {
-        draft.clear();
         tray.sent((ref, image) => {
           seedImage(node, session.id, ref.id, image);
-        });
+        }, files);
         context.sent(carried);
+        accepted({ files, context: carried });
+        tray.queuedBlocks.update((blocks) =>
+          blocks.filter((block) => !queuedBlocks.includes(block)),
+        );
         onSent();
         return;
       }
@@ -192,7 +214,12 @@ export function useComposerSend({
   };
 
   const update = () => {
-    if (editing === null || sending) {
+    if (
+      editing === null ||
+      sending ||
+      tray.takingQueued ||
+      admitted() === null
+    ) {
       return;
     }
     const current = timeline.conversation.queue?.entries.find(
@@ -241,6 +268,7 @@ export function useComposerSend({
   };
 
   const stop = () => {
+    if (admitted() === null) return;
     const turn = hasConversation(protocol) ? timeline.turn : null;
     void cancelTurn(fleet, node, session.id, turn).then((outcome) => {
       if (!outcome.ok) {
@@ -256,7 +284,6 @@ export function useComposerSend({
   };
   return {
     plan,
-    context,
     next: nextDelivery(state),
     sending,
     problem,
@@ -264,6 +291,7 @@ export function useComposerSend({
     send,
     stop,
     update,
+    edit,
     clearProblem,
   };
 }

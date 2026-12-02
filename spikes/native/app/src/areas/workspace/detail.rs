@@ -27,6 +27,8 @@ use super::remove::{self, Removing, branch_name};
 use super::widgets::{Tone, badge, banner, divided, empty, fact, row, rows, section, title};
 use crate::shell::Shell;
 
+mod script_config;
+
 /// An open project's lists and what is being done to them.
 pub(crate) struct Detail {
     /// Which project.
@@ -427,6 +429,8 @@ pub(super) fn render(
         commands(shell, machine, project, detail, tokens, cx),
         tokens,
     ));
+    let scripts = script_config::section(words, detail.commands.as_ref(), tokens);
+    column = column.children(scripts);
     if project.git {
         column = column.child(section(
             labels.worktrees,
@@ -473,12 +477,6 @@ fn commands(
         .iter()
         .chain(listed.teardown)
         .map(ToString::to_string)
-        .chain(
-            listed
-                .scripts
-                .iter()
-                .map(|script| script.name.as_str().to_owned()),
-        )
         .take(4)
         .collect();
     let digest = listed.digest.clone();

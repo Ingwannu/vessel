@@ -147,6 +147,7 @@ impl StructuredActor {
                     match control {
                         Some(Control::Move(order)) => self.move_profile(*order).await,
                         Some(Control::Deliver(order)) => self.deliver(order).await,
+                        Some(Control::BackgroundPrompt(order)) => self.deliver_background(order).await,
                         Some(Control::SideQuestion(order)) => self.side_question(order).await,
                         Some(Control::Queue(order)) => self.change_queue(order).await,
                         Some(Control::Cancel(order)) => self.cancel(order).await,
@@ -356,46 +357,13 @@ impl StructuredActor {
                 tracing::debug!(%disconnect, "agent connection ended during a move");
                 self.move_state.disconnect = Some(disconnect);
             }
-            AgentOutput::Event(event) => {
-                if matches!(
-                    event,
-                    AgentEvent::TurnEnded { .. } | AgentEvent::TurnFailed { .. }
-                ) {
-                    self.move_state.turn_over = true;
-                }
-                let became_ready = !self.ready && matches!(event, AgentEvent::Ready { .. });
-                if let AgentEvent::Ready {
-                    harness_session, ..
-                } = &event
-                {
-                    self.parking.harness_session = Some(harness_session.clone());
-                    // A fork is made once (protocol 14): a later start of
-                    // this agent (a wake, a move's fallback) loads it.
-                    if self.launch.setup.fork.take().is_some() {
-                        self.launch.setup.resume = Some(harness_session.clone());
-                    }
-                }
-                // The agent's timeline is activity; its stderr is not (a
-                // chatty adapter would never be parked).
-                if !matches!(event, AgentEvent::HarnessLog { .. }) {
-                    self.parking.touch();
-                }
-                let title = if let AgentEvent::TurnStarted { content } = &event {
-                    self.life.title_from(content)
+            AgentOutput::Event(event) => self.publish_driver_event(event, None).await,
+            AgentOutput::InputEcho { message, content } => {
+                let event = AgentEvent::TurnStarted { content };
+                if self.move_state.replaying {
+                    self.replayed(event).await;
                 } else {
-                    None
-                };
-                self.desk.observe(&event, self.life.out.next_seq());
-                self.life
-                    .publish(&mut self.agent, SessionEvent::Agent { event })
-                    .await;
-                if let Some(title) = title {
-                    self.life
-                        .rename(&mut self.agent, title, vessel_proto::TitleOrigin::Given)
-                        .await;
-                }
-                if became_ready {
-                    self.first_ready().await;
+                    self.publish_driver_event(event, Some(&message)).await;
                 }
             }
             AgentOutput::Disconnected(disconnect) => {
@@ -408,6 +376,57 @@ impl StructuredActor {
                 self.disconnect = Some(disconnect);
                 self.life.begin_stop(&mut self.agent);
             }
+        }
+    }
+
+    async fn publish_driver_event(
+        &mut self,
+        event: AgentEvent,
+        message: Option<&vessel_proto::timeline::ClientMessageId>,
+    ) {
+        if matches!(
+            event,
+            AgentEvent::TurnEnded { .. } | AgentEvent::TurnFailed { .. }
+        ) {
+            self.move_state.turn_over = true;
+        }
+        let became_ready = !self.ready && matches!(event, AgentEvent::Ready { .. });
+        if let AgentEvent::Ready {
+            harness_session, ..
+        } = &event
+        {
+            self.parking.harness_session = Some(harness_session.clone());
+            // A fork is made once (protocol 14): a later start of
+            // this agent (a wake, a move's fallback) loads it.
+            if self.launch.setup.fork.take().is_some() {
+                self.launch.setup.resume = Some(harness_session.clone());
+            }
+        }
+        // The agent's timeline is activity; its stderr is not (a
+        // chatty adapter would never be parked).
+        if !matches!(event, AgentEvent::HarnessLog { .. }) {
+            self.parking.touch();
+        }
+        let title = if let AgentEvent::TurnStarted { content } = &event {
+            self.life.title_from(content)
+        } else {
+            None
+        };
+        let seq = self.life.out.next_seq();
+        self.desk.observe(&event, seq);
+        self.life
+            .publish(&mut self.agent, SessionEvent::Agent { event })
+            .await;
+        if let Some(message) = message {
+            self.desk.tickets.echo_receipt(message, seq);
+        }
+        if let Some(title) = title {
+            self.life
+                .rename(&mut self.agent, title, vessel_proto::TitleOrigin::Given)
+                .await;
+        }
+        if became_ready {
+            self.first_ready().await;
         }
     }
 

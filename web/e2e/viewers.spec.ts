@@ -12,7 +12,7 @@
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 
 import { loadEnv } from "./fleet";
 import { openUi } from "./open";
@@ -218,5 +218,85 @@ test("Markdown, HTML and images open in Paseo's panels, and an image follows the
       .toBe(2);
   } finally {
     rmSync(viewers, { recursive: true, force: true });
+  }
+});
+
+async function scrollTo(view: Locator, top: number) {
+  await view.evaluate((element, offset) => {
+    element.scrollTop = offset;
+  }, top);
+  await expect
+    .poll(() => view.evaluate((element) => element.scrollTop))
+    .toBe(top);
+}
+
+test("the mounted Markdown panel follows content width and keeps Source and Preview scroll separately", async ({
+  page,
+}) => {
+  const env = loadEnv();
+  const shop = realpathSync(join(env.root, "repos", "shop"));
+  const file = join(shop, "preview-width-restore.md");
+  writeFileSync(
+    file,
+    "# Reader's guide\n\n" +
+      "An independently scrolled paragraph.\n\n".repeat(180),
+  );
+  try {
+    await page.setViewportSize({ width: 2400, height: 860 });
+    await openUi(page);
+    await startInShop(page, "Local", "Read the long guide");
+    await openPanelTab(page, "Files");
+    await openInTree(page, "preview-width-restore.md");
+    const pane = page.getByRole("tabpanel", {
+      name: "preview-width-restore.md",
+    });
+    const preview = pane.getByTestId("markdown-preview");
+    await expect(
+      preview.getByRole("heading", { name: "Reader's guide" }),
+    ).toBeVisible();
+    const shell = page.locator("html");
+    // Appearance owns this dataset. Change its painted value on the same
+    // mounted workspace, without a route change that would reopen the file.
+    for (const [mode, width] of [
+      ["comfortable", "768px"],
+      ["wide", "1152px"],
+      ["full", "100%"],
+    ] as const) {
+      await shell.evaluate((root, value) => {
+        root.setAttribute("data-content-width", value);
+      }, mode);
+      await expect(preview).toHaveCSS("max-width", width);
+    }
+    const reading = pane.getByTestId("markdown-preview-scroll");
+    await scrollTo(reading, 360);
+    const side = pane.getByRole("radiogroup", { name: "File view" });
+    const source = side.getByRole("radio", { name: "Source" });
+    const read = side.getByRole("radio", { name: "Preview" });
+    await source.click();
+    const lines = pane.locator(".file-scroll");
+    await scrollTo(lines, 750);
+    await read.click();
+    await expect
+      .poll(() => reading.evaluate((element) => element.scrollTop))
+      .toBe(360);
+    await source.click();
+    await expect
+      .poll(() => lines.evaluate((element) => element.scrollTop))
+      .toBe(750);
+
+    await pane.getByRole("button", { name: "Edit" }).click();
+    const editor = pane.locator(".cm-scroller");
+    await expect(editor).toBeVisible();
+    await scrollTo(editor, 520);
+    await read.click();
+    await expect
+      .poll(() => reading.evaluate((element) => element.scrollTop))
+      .toBe(360);
+    await source.click();
+    await expect
+      .poll(() => editor.evaluate((element) => element.scrollTop))
+      .toBe(520);
+  } finally {
+    rmSync(file, { force: true });
   }
 });

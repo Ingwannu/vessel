@@ -1,6 +1,6 @@
 //! Chronological history with metadata-only search and stable local paging.
 use crate::machine_book::Name as NodeName;
-use crate::{Card, Fleet};
+use crate::{Card, Fleet, Machine};
 use chrono::NaiveDate;
 /// Paseo's directory defaults to fifty entries; fetch more explicitly.
 const PAGE_SIZE: usize = 50;
@@ -73,9 +73,15 @@ impl HistoryPage {
         total > self.0
     }
 }
-/// Search only directory metadata and keep chronology with deterministic ties.
+/// Search directory metadata and the host's resolved workspace title, keeping
+/// chronology with deterministic ties.
 #[must_use]
-pub fn history<'a>(fleet: &'a Fleet, scope: &HostScope, query: &str) -> Vec<&'a Card> {
+pub fn history<'a>(
+    fleet: &'a Fleet,
+    scope: &HostScope,
+    query: &str,
+    workspace_title: impl Fn(&Machine, &Card) -> Option<&'a str>,
+) -> Vec<&'a Card> {
     let query = crate::matcher::Query::typo_tolerant(query);
     let mut rows: Vec<&Card> = fleet
         .machines
@@ -84,8 +90,11 @@ pub fn history<'a>(fleet: &'a Fleet, scope: &HostScope, query: &str) -> Vec<&'a 
             HostScope::All => true,
             HostScope::Host(name) => machine.name == name.as_str(),
         })
-        .flat_map(|machine| &machine.sessions)
-        .filter(|card| matches(card, &query))
+        .flat_map(|machine| machine.sessions.iter().map(move |card| (machine, card)))
+        .filter_map(|(machine, card)| {
+            (query.is_empty() || matches(card, &query, workspace_title(machine, card)))
+                .then_some(card)
+        })
         .collect();
     rows.sort_by(|one, two| {
         two.detail
@@ -96,12 +105,11 @@ pub fn history<'a>(fleet: &'a Fleet, scope: &HostScope, query: &str) -> Vec<&'a 
     });
     rows
 }
-fn matches(card: &Card, query: &crate::matcher::Query) -> bool {
-    // Workspace/project display names join these fields through the canonical
-    // registry projection; neither host labels nor transcripts are history names.
+fn matches(card: &Card, query: &crate::matcher::Query, workspace_title: Option<&str>) -> bool {
     let fields = [
         card.title.as_str(),
         card.detail.branch.as_deref().unwrap_or_default(),
+        workspace_title.unwrap_or_default(),
     ];
     query.score(&fields, None).is_some()
 }

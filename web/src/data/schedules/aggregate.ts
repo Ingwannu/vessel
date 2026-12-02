@@ -1,9 +1,16 @@
 // One row carries its host all the way to an action. Ids are local to a
 // node, and a late-updating machine must leave the others available.
 import type { NodeKey } from "../../wire/bridge";
+import type { SessionInfo } from "../../wire/proto";
 import { editableHeartbeat } from "./heartbeat";
 import type { ScheduleReads } from "./machine-schedules";
-import { bucket, type ScheduleBucket, type ScheduleRow } from "./rows";
+import {
+  bucket,
+  scheduleStatus,
+  type ScheduleBucket,
+  type ScheduleRow,
+  type ScheduleStatus,
+} from "./rows";
 
 export interface ScheduleListView {
   phase: "loading" | "failed" | "ready";
@@ -31,7 +38,11 @@ export function aggregate(state: ScheduleReads): ScheduleListView {
         for (const info of machine.read.schedules) {
           const pending = machine.pending.get(info.id);
           if (pending === "delete") continue;
-          const row: ScheduleRow = { node, info };
+          const row: ScheduleRow = {
+            node,
+            info,
+            generation: machine.generation,
+          };
           if (pending !== undefined) row.pending = pending;
           if (machine.heartbeatGrant === true && editableHeartbeat(info))
             row.heartbeatRoute = machine.generation;
@@ -57,9 +68,17 @@ export function visibleRows(
   rows: readonly ScheduleRow[],
   host: NodeKey | null,
   status: ScheduleBucket,
-): readonly ScheduleRow[] {
-  return rows.filter(
-    (row) =>
-      (host === null || row.node === host) && bucket(row.info.state) === status,
-  );
+  now: number,
+  directory: (node: NodeKey) => readonly SessionInfo[] | undefined,
+): {
+  row: ScheduleRow;
+  state: ScheduleStatus;
+  sessions: readonly SessionInfo[] | undefined;
+}[] {
+  return rows.flatMap((row) => {
+    if (host !== null && row.node !== host) return [];
+    const sessions = directory(row.node);
+    const state = scheduleStatus(row.info, now, sessions, row.pending);
+    return bucket(state) === status ? [{ row, state, sessions }] : [];
+  });
 }

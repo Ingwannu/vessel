@@ -398,7 +398,10 @@ fn actions(
         .child(
             round("queue-remove", entry, Glyph::Remove, false, side, tokens).on_click(cx.listener(
                 move |shell, _event, _window, _cx| {
-                    shell.queue_change(QueueChange::Remove { entry });
+                    shell.queue_change(QueueChange::Remove {
+                        entry,
+                        expected_revision: None,
+                    });
                 },
             )),
         );

@@ -168,3 +168,15 @@ to the existing Workspaces writers, preserving invalidation on partial failure.
 No second git cache or watcher is introduced by file observation. The proposed
 C3 runtime hook is not yet an admitted dependency; this is a pending integration
 connection rather than a claim that comparison-cache invalidation is installed.
+
+### Retaining the Explorer tree
+
+Paseo v0.18.1 keeps the dotfile preference separate from Git ignore rules.
+The page Files toolbar uses the same distinction. It keeps the expansion of
+a project or worktree alongside the browser's other workspace layout state.
+The connection alias, authenticated node ID and typed root identify the tree.
+A page reload restores at most five directory levels, matching the upstream
+Explorer. Each level waits for a current parent listing before requesting
+its visible children. A removed directory or a hidden dot-directory therefore
+causes no speculative filesystem request. Refresh uses the same traversal.
+Directory contents stay on the node and are read again when returning to Files.

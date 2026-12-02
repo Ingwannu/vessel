@@ -5,7 +5,7 @@
 //! the saved prompts, and is refused what it may not do.
 
 use serde_json::{Value, json};
-use vessel_proto::automation::CreatePrompt;
+use vessel_proto::automation::{CreatePrompt, RunOutcome};
 
 use support::{Fixture, as_agent, owner, within};
 
@@ -59,6 +59,9 @@ async fn an_agent_keeps_schedules_of_its_own_and_reads_saved_prompts() {
         assert!(!failed);
         assert_eq!(listed["schedules"].as_array().map(Vec::len), Some(2));
         let id = heartbeat["id"].clone();
+        let (failed, hidden) = mcp.call("inspect_schedule", json!({ "id": id })).await;
+        refused(failed, &hidden, "not_found");
+
         let (failed, paused) = mcp.call("pause_schedule", json!({ "schedule": id })).await;
         assert!(!failed, "{paused}");
         assert_eq!(paused["state"]["state"], "paused");
@@ -101,6 +104,94 @@ async fn an_agent_keeps_schedules_of_its_own_and_reads_saved_prompts() {
         let (failed, prompts) = mcp.call("list_saved_prompts", json!({})).await;
         assert!(!failed, "{prompts}");
         assert_eq!(prompts["prompts"][0]["id"], json!(saved.id));
+
+        drop(mcp);
+        server.await.unwrap().unwrap();
+        owner.kill(own_session).await.unwrap();
+        fixture.node.stop().await.unwrap();
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn inspection_connects_schedule_state_to_the_recorded_run_session() {
+    within(async {
+        let fixture = Fixture::start().await;
+        let owner = owner(&fixture).await;
+        let (mut mcp, server, own_session) = as_agent(&owner).await;
+        let (failed, scheduled) = mcp
+            .call(
+                "create_schedule",
+                json!({
+                    "every_secs": 3600, "name": "inspect-fixture",
+                    "harness": "claude", "cwd": std::env::temp_dir(), "prompt": "plain"
+                }),
+            )
+            .await;
+        assert!(!failed, "{scheduled}");
+        let schedule = serde_json::from_value(scheduled["id"].clone()).unwrap();
+        // The fixture's owner runs only the fake harness. The agent tool
+        // itself remains a read, independent of who started this run.
+        let run = owner.run_schedule(schedule).await.unwrap();
+        let RunOutcome::Started { session } = run.outcome else {
+            panic!("expected a synthetic session: {run:?}");
+        };
+        let (failed, inspected) = mcp
+            .call("inspect_schedule", json!({ "id": schedule }))
+            .await;
+        assert!(!failed, "{inspected}");
+        assert_eq!(inspected["schedule"]["id"], json!(schedule));
+        assert_eq!(
+            inspected["schedule"]["definition"]["name"],
+            "inspect-fixture"
+        );
+        assert_eq!(inspected["schedule"]["state"]["state"], "active");
+        assert_eq!(inspected["runs"].as_array().map(Vec::len), Some(1));
+        assert_eq!(inspected["runs"][0]["number"], json!(run.number));
+        assert_eq!(inspected["runs"][0]["outcome"]["session"], json!(session));
+
+        drop(mcp);
+        server.await.unwrap().unwrap();
+        owner.kill(own_session).await.unwrap();
+        fixture.node.stop().await.unwrap();
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn schedule_profiles_discover_named_launches_without_environment_metadata() {
+    within(async {
+        let fixture = Fixture::start_with(|_, data| {
+            std::fs::write(
+                data.join("profiles.toml"),
+                r#"
+[profiles.inspection]
+harness = "claude"
+label = "Inspection fixture"
+env = { VESSEL_FIXTURE = "fixture-only" }
+
+[profiles.other]
+harness = "codex"
+"#,
+            )
+            .unwrap();
+        })
+        .await;
+        let owner = owner(&fixture).await;
+        let (mut mcp, server, own_session) = as_agent(&owner).await;
+        let (failed, reply) = mcp
+            .call("list_profiles", json!({ "harness": "claude" }))
+            .await;
+        assert!(!failed, "{reply}");
+        let profiles = reply["profiles"].as_array().unwrap();
+        let inspection = profiles
+            .iter()
+            .find(|row| row["name"] == "inspection")
+            .unwrap();
+        assert_eq!(inspection["label"], "Inspection fixture");
+        assert!(profiles.iter().all(|row| row["name"] != "other"));
+        assert!(inspection.get("sets").is_none());
+        assert!(!inspection.to_string().contains("fixture-only"));
 
         drop(mcp);
         server.await.unwrap().unwrap();

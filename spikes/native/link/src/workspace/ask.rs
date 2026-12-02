@@ -1,10 +1,11 @@
 //! What a workspace screen asks: one enum per subject, each variant
 //! holding the wire's own request.
 
-use std::path::PathBuf;
-
+use vessel_app_view::connection::ConnectionContext;
+use vessel_app_view::workspace::file_ticket::FileTicket;
 use vessel_proto::forge::SearchRepositories;
 use vessel_proto::registry::CreateProjectDirectory;
+use vessel_proto::scripts::ScriptName;
 use vessel_proto::workspace::directory_metadata::InspectDirectory;
 use vessel_proto::workspace::host_folders::SuggestFolders;
 use vessel_proto::workspace::panel_files::{DuplicateFileEntry, ObserveFile};
@@ -14,17 +15,32 @@ use vessel_proto::workspace::{
     ListWorktrees, Pull, Push, ReadFile, ReadLog, RelPath, RemoveWorktree, RenameBranch,
     RenamePath, SearchFiles, Stage, StashChanges, Switch, Unstage, WorkspaceRoot,
 };
-use vessel_proto::{ProjectId, SessionId, WorktreeId};
+use vessel_proto::{NodeId, ProjectId, SessionId, TerminalId, WorktreeId};
 
 use super::StartAsk;
 
 /// What a workspace screen asks of a machine.
 #[derive(Debug)]
 pub enum Ask {
+    /// Registry inspection, opening by directory, or revision-aware restore.
+    Directory(super::directory::Ask),
+    /// The shown chat's Background work, resolved only on its admission.
+    Background(super::background::Ask),
     /// Correlated backing-entity actions from workspace tabs.
     Layout(super::layout::Ask),
     /// About its projects.
     Project(ProjectAsk),
+    /// An Add Project query or submission fixed to the selected admission.
+    ProjectFlow {
+        /// The original online machine's admission.
+        host: ConnectionContext,
+        /// The project request.
+        ask: ProjectAsk,
+    },
+    /// The selected session's script definitions and retained runs.
+    Scripts(ScriptRead),
+    /// Act on a person-selected script in the session's checkout.
+    ChangeScript(ScriptChange),
     /// About worktrees and snapshots.
     Worktree(WorktreeAsk),
     /// About a root's git.
@@ -41,15 +57,74 @@ pub enum Ask {
     Workspaces(vessel_proto::registry::ListWorkspaces),
 }
 
+/// Correlates one panel request without giving it any layout authority.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ScriptRequestId(u64);
+
+impl ScriptRequestId {
+    /// Tickets only identify currently outstanding reads during this window.
+    #[must_use]
+    pub const fn next(self) -> Self {
+        Self(self.0.wrapping_add(1))
+    }
+}
+
+/// A read in the session's checkout, never a directory supplied by the UI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScriptRead {
+    /// Identifies the exact outstanding panel read.
+    pub id: ScriptRequestId,
+    /// The node resolves this to its project or worktree.
+    pub session: SessionId,
+    /// Bind the observation to the physical node when the fleet knows it.
+    pub node: Option<NodeId>,
+}
+
+/// A person-selected operation against a displayed row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScriptChange {
+    /// Correlates the outcome after navigation or a rejected enqueue.
+    pub id: ScriptRequestId,
+    /// The exact node that supplied the configuration.
+    pub node: NodeId,
+    /// The node resolves the selected session's checkout.
+    pub session: SessionId,
+    /// The exact definition or observed run the person picked.
+    pub action: ScriptAction,
+}
+
+/// A selection from a script's available controls.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ScriptAction {
+    /// Start the current configured definition, after node approval checks.
+    Run(ScriptName),
+    /// Restart the exact live run still covered by its approval.
+    Restart(TerminalId),
+    /// Request shutdown of this exact run and keep its output.
+    Stop(TerminalId),
+}
+
+/// Correlates one Add Project action across the app and Link, outside the wire.
+#[derive(Debug, Clone, Copy, Default, Hash, PartialEq, Eq)]
+pub struct ProjectFlowTicket(u64);
+
+impl ProjectFlowTicket {
+    /// Advance the window's Add Project request sequence.
+    #[must_use]
+    pub const fn next(self) -> Self {
+        Self(self.0.wrapping_add(1))
+    }
+}
+
 /// The project asks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProjectAsk {
     /// `project.list`; then each project being cloned is followed.
     List,
     /// `project.add`.
-    Add(AddProject),
+    Add(AddProject, ProjectFlowTicket),
     /// `project.clone`; followed until the clone ends.
-    Clone(CloneProject),
+    Clone(CloneProject, ProjectFlowTicket),
     /// `project.init`.
     Init(InitProject),
     /// `project.remove`.
@@ -59,13 +134,20 @@ pub enum ProjectAsk {
     /// `project.approve` (or withdraw).
     Approve(ApproveCommands),
     /// `folder.suggest` (ADR 0112): Add project's folders from the home.
-    SuggestFolders(SuggestFolders),
+    SuggestFolders(SuggestFolders, ProjectFlowTicket),
     /// `project.icon` (ADR 0112).
     Icon(ProjectId),
     /// `project.create_directory` (ADR 0113): Add project's New directory.
-    CreateDirectory(CreateProjectDirectory),
+    CreateDirectory {
+        /// Original selected connection, including its admission epoch.
+        context: ConnectionContext,
+        /// Exact submission in the Add project sheet.
+        ticket: FileTicket,
+        /// The typed empty-directory request.
+        ask: CreateProjectDirectory,
+    },
     /// `forge.repos` (ADR 0088): Add project's GitHub repositories.
-    SearchRepositories(SearchRepositories),
+    SearchRepositories(SearchRepositories, ProjectFlowTicket),
 }
 
 /// The worktree asks.
@@ -125,9 +207,6 @@ pub enum FileAsk {
     /// each last changed and its size, for the tree's Modified and Size
     /// orders.
     Inspect(InspectDirectory),
-    /// `file.read_bytes`, page by page (protocol 27, ADR 0105): a file kept
-    /// on this computer.
-    Download(Download),
     /// `file.read_bytes`, page by page (protocol 27): an image's bytes for
     /// the Files tab's image panel (F-F40), kept in memory.
     Image(ReadImage),
@@ -140,17 +219,6 @@ pub struct ReadImage {
     pub root: WorkspaceRoot,
     /// The file.
     pub path: RelPath,
-}
-
-/// A file of a root to keep on this computer.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Download {
-    /// The root.
-    pub root: WorkspaceRoot,
-    /// The file.
-    pub path: RelPath,
-    /// Where it goes: the path the person chose.
-    pub to: PathBuf,
 }
 
 /// A git write (`git.stage` to `git.stash`).

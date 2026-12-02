@@ -255,7 +255,40 @@ being supplied by their owners; no duplicate protocol types are created.
 
 `composer_attach_context(target,scope,item,window,cx)` checks the destination's registered root and the file pointer's own scope before changing the draft, then focuses that composer. Producer-owned registries remain external: file subsystem owns file actions and root tracking; forge subsystem owns forge identities and lookup; plugin subsystem owns plugin addresses/items/search. The context area renders the existing attachment pills and dialog, keeping focus for close. Forge/plugin safe HTTP(S) links open using the existing app mechanism; other context opens a local text preview. Browser uses the existing Monitor glyph until the shared owner publishes a browser glyph. Review-source reset callbacks and canonical producer adapters are still pending; a generic snapshot does not establish those integrations.
 
+#### Context-pill open names (#845)
+
+[Decision Log]
+
+- Purpose and constraint. Name the native composer's open controls using
+  Paseo 0.15.4's workspace attachment labels. Paseo's composer itself only
+  dispatches Review to Changes. Vessel's browser-element, pull comment,
+  pull review, pull check and history snapshots already have local previews.
+- Options and decision. Reuse `PillOpen` and the composer's localized words.
+  Its scoped callback resolves the exact retained attachment, so the label
+  describes the existing press and preserves the stale-intent guard. A
+  generic kit label would lose the distinction between these attachments.
+- Effect. English uses the pinned Paseo labels, including “Open browser
+  element attachment”. Korean localizes the context and history labels.
+  Draft and session composers share the same mapping. Workspace files
+  remain references and Review feedback keeps its Changes action.
+  Rendered GPUI fixtures exercise the names and preview actions through the
+  composer without depending on a browser or fork producer.
+
 Source status: the30420800 remote narrow app clippy run stopped at a missing must_use on the new view Menu::rows, now corrected. No runtime captures or whole native gate have run. The typed file source is tested through an in-memory fake with parent confinement, empty-vs-failure and result bounds; those new tests are not yet executed. The input key entry is exposed for composer shell area to delegate before slash; it must be consumed before claiming the @ input flow complete.
+
+#### Add a changed file to chat
+
+The native Changes header can add a whole-file reference to the selected
+editable chat, as Paseo's `git/file-header.tsx:138–177` and
+`panels/diff-panel.tsx:125–143` do. Vessel places the action directly in the
+header and offers it for live comparison files with a current source receipt.
+The callback rechecks the comparison and the exact destination before it
+appends to the existing context tray and focuses the composer. A retired
+comparison can show the same path under a different receipt, so the path
+alone cannot admit the action. The composer can reuse the Explorer's
+authenticated session root while its own mention lookup has no current
+answer. The tray keeps the existing workspace-file wire conversion and the
+draft text. The action opens no session and sends no prompt.
 
 ### Background creation preparation
 

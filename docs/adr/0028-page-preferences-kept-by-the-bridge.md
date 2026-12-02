@@ -178,3 +178,56 @@ Questions:
   characters) counts at its escaped length.
 - `vessel ui` reads the preferences once before serving its first page,
   and writes the drafts it holds before exiting.
+
+## Amendment for ordinary composer attachments
+
+The authenticated browser composer reads and checkpoints ordinary drafts through
+the local UI bridge. It cannot depend on an origin's browser storage because a
+fresh launch can use a different local port. The bridge keeps an owner-only
+checkpoint beside its original `ui-drafts.json` and stages immutable file and
+image bytes separately. A transaction lock covers metadata updates, transfer
+to an explicitly created session, and byte collection across UI launches.
+
+Session keys include the authenticated node ID and the session ID. The workspace
+editor uses the existing workspace's project, worktree, or retained session
+identity on that same node. Its one supported draft slot carries a generation
+and revision. Closing it with confirmation abandons that generation. Saving a
+replacement allocates a fresh generation. The standalone launcher retains its
+own draft, including when the person selects a new worktree there. Restoring an
+editor only hydrates unsent text, files, and context pills. First-send scheduling
+is in memory and is installed only by the explicit create-and-send path.
+An expired editor retains only its last revision watermark. That prevents a
+delayed first write from reviving a finalized draft while other keys can still
+be edited independently.
+
+The old text-only document remains available. The new keeper imports its draft
+on first read and records that migration in the same checkpoint. That marker
+prevents a finalized draft from resurfacing after its five-minute tombstone
+expires. Previous browser versions kept image bytes only in memory. Their
+documents have no image record to convert. Active drafts keep their last valid
+checkpoint when a later write exceeds a bound. The composer coalesces changes
+over 200 ms, flushes on leaving or hiding, and displays progress or refusal.
+
+The bridge publishes text and attachment ownership together after staging.
+Collection preserves bytes reachable from active records. The staging grace
+period covers a byte transfer whose metadata write is still pending. Sending
+releases only the submitted snapshot. Node-owned queue blocks and sent-image
+references retain their existing owners.
+
+### Recovery and attachment ownership
+
+A mounted browser editor keeps the admitted node ID through a connection
+loss. The attachment tray and context tray include that ID and the session
+ID. A book name can be reused, so an upload or prompt starts only while
+the captured connection remains current. Reconnecting to the original
+node permits an explicit retry from the saved input. Files rejected
+during upload stay in the editor. Retry can resume or restart an expired
+byte upload. It does not send a prompt.
+
+A checkpoint records immutable attachment bytes and separately records
+their accepted name and media type. Restoring a checkpoint reconstructs
+each ordinary attachment once. This also lets image preview use the same
+blob after reopen. An accepted send consumes its exact attachment keys
+and context entries, including after navigation. Later text and newly
+added attachments remain available to the editor. Deferred queue blocks
+keep the queue's original ownership and lifetime.

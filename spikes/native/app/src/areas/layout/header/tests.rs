@@ -8,6 +8,8 @@ use vessel_app_kit::ui::{Entity, IntoElement, px};
 use vessel_app_view::layout::{AgentRole, OpenIntent, Placement, Target};
 use vessel_proto::SessionId;
 
+mod draft_tabs;
+
 struct Probe(Entity<Shell>);
 
 fn retained_body(
@@ -186,6 +188,7 @@ fn retained_header_callback_refuses_changed_original_selection_without_split(
             op: PaneOp::Split(Position::Right),
             pane: PaneId::MAIN,
             context,
+            agent: None,
         };
         let _tab = shell
             .layout_open_target(

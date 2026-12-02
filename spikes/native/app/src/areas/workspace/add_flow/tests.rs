@@ -6,19 +6,31 @@
 //! field; Browse is offered on this computer's machine only and adds the
 //! folder its chooser picks. The GitHub page searches its machine and
 //! keeps typed rows while it searches and under an error.
+mod interaction;
+
 use super::*;
 use gpui::TestAppContext;
 use vessel_app_link::Event;
 use vessel_app_link::testing::Scenario;
 use vessel_app_link::workspace::{Answer, Form};
 use vessel_app_view::machine_book::Name;
+use vessel_app_view::workspace::host_folders::{FOLDERS, PAUSE};
+use vessel_app_view::workspace::problem::Problem;
+use vessel_proto::workspace::host_folders::FolderSuggestions;
 use vessel_proto::workspace::host_folders::{HOST_FOLDERS_PROTOCOL, SuggestedFolder};
+use vessel_proto::workspace::suggestions::SuggestionLimit;
 use vessel_proto::{Call, Outcome, Reply};
+
+mod directory;
 
 fn setup(cx: &mut TestAppContext) -> (gpui::Entity<Shell>, &mut gpui::VisualTestContext, Scenario) {
     crate::shell::language_tests::init(cx);
     let (link, scene) = Scenario::start(&Name::parse("fixture").unwrap()).unwrap();
-    let (shell, cx) = cx.add_window_view(move |window, cx| Shell::with_test_link(window, cx, link));
+    let (shell, cx) = cx.add_window_view(move |window, cx| {
+        let mut shell = Shell::with_test_link(window, cx, link);
+        assert!(shell.fixture_hide_sidebar_usage().is_some());
+        shell
+    });
     (shell, cx, scene)
 }
 
@@ -78,7 +90,7 @@ fn folders_are_asked_for_the_latest_key_kept_with_their_machine_and_added(cx: &m
     let (shell, cx, mut scene) = setup(cx);
     let name = shell.update_in(cx, |shell, window, cx| {
         let name = machine(shell, &scene, PROJECT_DIRECTORY_PROTOCOL);
-        shell.open_add_flow(None, window, cx);
+        shell.open_add_flow_methods(None, window, cx);
         // One machine: its methods first, no machine page.
         assert_eq!(page_id(shell), Some(PageId::Method));
         shell.add_flow_choose(RowAction::Method(Method::DirectorySearch), window, cx);
@@ -125,16 +137,22 @@ fn folders_are_asked_for_the_latest_key_kept_with_their_machine_and_added(cx: &m
         assert!(shell.workspace_answer(&from, answer, cx));
         let rows = render::rows_of(shell);
         assert_eq!(rows.first().map(|row| &row.action), Some(&RowAction::AddPath("/home/me/code".to_owned())));
-        // The same text answered for another machine is not this one's.
-        shell.add_flow_folders("elsewhere", "code", Ok(FolderSuggestions { folders: Vec::new(), more: false }));
-        assert!(render::rows_of(shell).is_empty());
+        // A reply for another machine or for the prior search leaves the
+        // current results available, including the row selected by Enter.
+        shell.add_flow_folders(
+            "elsewhere",
+            "code",
+            ProjectFlowTicket::default(),
+            Ok(FolderSuggestions {
+                folders: Vec::new(),
+                more: false,
+            }),
+        );
+        shell.add_flow_folders(&from, "co", ProjectFlowTicket::default(), Err(Problem::Unsent));
+        assert_eq!(render::rows_of(shell), rows);
         let open = shell.areas.workspace.add_flow.open.as_ref().unwrap();
-        assert!(search_loading(shell, open));
+        assert!(!search_loading(shell, open));
         // Enter adds the active folder.
-        shell.add_flow_folders(&from, "code", Ok(FolderSuggestions {
-            folders: vec![SuggestedFolder { path: "/home/me/code".into(), shown: "~/code".to_owned() }],
-            more: false,
-        }));
         shell.add_flow_key(CommandKey::Enter, window, cx);
         assert!(shell.areas.workspace.add_flow.open.as_ref().unwrap().flow.page().submitting);
         assert!(
@@ -162,7 +180,7 @@ fn an_older_machine_is_not_asked_and_cannot_make_a_directory(cx: &mut TestAppCon
         let older =
             HOST_FOLDERS_PROTOCOL.map(|needs| ProtocolVersion::new(needs.get().saturating_sub(1)));
         let _name = machine(shell, &scene, older);
-        shell.open_add_flow(None, window, cx);
+        shell.open_add_flow_methods(None, window, cx);
         let rows = render::rows_of(shell);
         let directory = rows
             .iter()
@@ -192,7 +210,7 @@ fn a_refusal_stays_on_its_page_and_a_success_moves_on(cx: &mut TestAppContext) {
     let (shell, cx, mut scene) = setup(cx);
     shell.update_in(cx, |shell, window, cx| {
         let name = machine(shell, &scene, PROJECT_DIRECTORY_PROTOCOL);
-        shell.open_add_flow(Some(name.clone()), window, cx);
+        shell.open_add_flow_methods(Some(name.clone()), window, cx);
         shell.add_flow_choose(RowAction::Method(Method::NewDirectory), window, cx);
         shell.add_flow_choose(RowAction::Parent("~/code".to_owned()), window, cx);
         assert_eq!(page_id(shell), Some(PageId::NewDirectoryName));
@@ -228,7 +246,7 @@ fn a_refusal_stays_on_its_page_and_a_success_moves_on(cx: &mut TestAppContext) {
                 .page()
                 .submitting
         );
-        shell.took_project(&name, Form::Directory, Err(Problem::Unsent));
+        shell.took_project(&name, None, Form::Directory, Err(Problem::Unsent), cx);
         assert!(error(shell).is_some());
         assert_eq!(page_id(shell), Some(PageId::NewDirectoryName));
         scene.close(shell.fixture_link()).unwrap();
@@ -241,7 +259,7 @@ fn a_language_change_keeps_the_field(cx: &mut TestAppContext) {
     crate::shell::language_tests::preserves(
         cx,
         |shell, window, cx| {
-            shell.open_add_flow(None, window, cx);
+            shell.open_add_flow_methods(None, window, cx);
         },
         |shell| &shell.areas.workspace.add_flow.field,
         |shell| assert!(shell.areas.workspace.add_flow.is_open()),
@@ -260,7 +278,7 @@ fn github_repositories_are_searched_kept_with_their_text_and_typed_rows_stay(
     let (shell, cx, mut scene) = setup(cx);
     let name = shell.update_in(cx, |shell, window, cx| {
         let name = machine(shell, &scene, REPOSITORY_SEARCH_PROTOCOL);
-        shell.open_add_flow(None, window, cx);
+        shell.open_add_flow_methods(None, window, cx);
         shell.add_flow_choose(RowAction::Method(Method::Github), window, cx);
         assert_eq!(page_id(shell), Some(PageId::GithubSearch));
         name
@@ -306,7 +324,13 @@ fn github_repositories_are_searched_kept_with_their_text_and_typed_rows_stay(
         );
         let open = shell.areas.workspace.add_flow.open.as_ref().unwrap();
         assert!(repositories::shown(open).loading);
-        assert_eq!(render::rows_of(shell).len(), 2, "typed rows while it searches");
+        let pending = render::rows_of(shell);
+        let ids: Vec<_> = pending.iter().map(|row| row.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            ["manual:https:acme/gadgets", "manual:ssh:acme/gadgets", "repository:acme/widgets"],
+            "typed choices precede the retained same-host result",
+        );
         let refused = RepositoryList {
             access: ForgeAccess::SignedOut {
                 host: "github.com".parse().unwrap(),
@@ -325,14 +349,11 @@ fn github_repositories_are_searched_kept_with_their_text_and_typed_rows_stay(
         // Asks answer in the order they finish: an older text's late
         // answer is dropped and the current one stays (the app reviewer's
         // R3), for this machine or another.
-        shell.add_flow_repositories(&from, "acme/gad", Err(Problem::Unsent));
-        shell.add_flow_repositories("elsewhere", "acme/gadgets", Err(Problem::Unsent));
+        shell.add_flow_repositories(&from, "acme/gad", ProjectFlowTicket::default(), Err(Problem::Unsent));
+        shell.add_flow_repositories("elsewhere", "acme/gadgets", ProjectFlowTicket::default(), Err(Problem::Unsent));
         let open = shell.areas.workspace.add_flow.open.as_ref().unwrap();
         assert_eq!(repositories::shown(open).error, Some(SearchError::GhMissing));
         assert_eq!(render::rows_of(shell).len(), 2);
-        shell.add_flow_repositories(&from, "acme/gadgets", Err(Problem::Unsent));
-        let open = shell.areas.workspace.add_flow.open.as_ref().unwrap();
-        assert_eq!(repositories::shown(open).error, Some(SearchError::Failed));
         scene.close(shell.fixture_link()).unwrap();
     });
 }
@@ -344,7 +365,7 @@ fn an_older_machine_is_not_searched(cx: &mut TestAppContext) {
         let older = vessel_proto::forge::REPOSITORY_SEARCH_PROTOCOL
             .map(|needs| ProtocolVersion::new(needs.get().saturating_sub(1)));
         let _name = machine(shell, &scene, older);
-        shell.open_add_flow(None, window, cx);
+        shell.open_add_flow_methods(None, window, cx);
         shell.add_flow_choose(RowAction::Method(Method::Github), window, cx);
         assert_eq!(page_id(shell), Some(PageId::GithubSearch));
     });
@@ -367,12 +388,6 @@ fn an_older_machine_is_not_searched(cx: &mut TestAppContext) {
     });
 }
 
-fn offers_browse(shell: &Shell) -> bool {
-    render::rows_of(shell)
-        .iter()
-        .any(|row| row.action == RowAction::Method(Method::Browse))
-}
-
 fn method_error(shell: &Shell) -> Option<String> {
     shell
         .areas
@@ -386,55 +401,47 @@ fn method_error(shell: &Shell) -> Option<String> {
 #[gpui::test]
 fn browse_is_offered_on_this_computer_and_adds_the_folder_picked(cx: &mut TestAppContext) {
     let (shell, cx, mut scene) = setup(cx);
-    let name = shell.update_in(cx, |shell, window, cx| {
-        let name = machine(shell, &scene, PROJECT_DIRECTORY_PROTOCOL);
-        shell.open_add_flow(None, window, cx);
-        assert_eq!(page_id(shell), Some(PageId::Method));
-        // Another node on this computer: not this machine's Browse.
-        shell.add_flow_this_computer(vec![vessel_proto::NodeId::random()], cx);
-        assert!(!offers_browse(shell));
-        shell.add_flow_this_computer(vec![scene.context().node()], cx);
-        assert!(offers_browse(shell));
-        shell.add_flow_choose(RowAction::Method(Method::Browse), window, cx);
-        name
+    let name = interaction::open_from_projects_settings(&shell, cx, &scene);
+    shell.update_in(cx, |shell, _window, cx| {
+        assert_eq!(page_id(shell), Some(PageId::DirectorySearch));
+        shell.add_flow_this_computer(vec![NodeId::random()], cx);
     });
-    // Cancelled: nothing asked, nothing said.
+    assert!(!interaction::shown(cx, "add-flow-browse"));
+    shell.update_in(cx, |shell, _window, cx| {
+        shell.add_flow_this_computer(vec![scene.context().node()], cx);
+    });
+    interaction::click(cx, "add-flow-browse");
     assert!(cx.did_prompt_for_paths());
     cx.simulate_path_prompt_response(|options| {
         assert!(options.directories && !options.files && !options.multiple);
         None
     });
     cx.run_until_parked();
-    shell.update_in(cx, |shell, window, cx| {
-        assert_eq!(page_id(shell), Some(PageId::Method));
-        assert_eq!(method_error(shell), None);
-        // A chooser that gives no folder says Paseo's error.
-        shell.add_flow_choose(RowAction::Method(Method::Browse), window, cx);
-    });
+    shell.read_with(cx, |shell, _| assert_eq!(method_error(shell), None));
+
+    interaction::click(cx, "add-flow-browse");
     cx.simulate_path_prompt_response(|_options| Some(Vec::new()));
     cx.run_until_parked();
-    shell.update_in(cx, |shell, window, cx| {
+    shell.read_with(cx, |shell, _| {
         assert_eq!(
             method_error(shell).as_deref(),
             Some("Unable to browse for a directory")
         );
-        shell.add_flow_choose(RowAction::Method(Method::Browse), window, cx);
-        // One chooser at a time.
-        shell.add_flow_choose(RowAction::Method(Method::Browse), window, cx);
     });
+    interaction::click(cx, "add-flow-browse");
+    interaction::click(cx, "add-flow-browse");
     cx.simulate_path_prompt_response(|_options| Some(vec!["/home/me/sketch".into()]));
     cx.run_until_parked();
     assert!(!cx.did_prompt_for_paths());
-    shell.update_in(cx, |shell, _window, _cx| {
-        let page = shell.areas.workspace.add_flow.open.as_ref().unwrap().flow.page();
-        assert!(page.submitting);
-        assert_eq!(page.error, None);
+    shell.update_in(cx, |shell, _window, cx| {
+        let open = shell.areas.workspace.add_flow.open.as_ref().unwrap();
+        assert!(open.flow.page().submitting);
+        assert_eq!(open.flow.page().error, None);
         assert!(
             matches!(scene.request(shell.fixture_link()).unwrap(), Call::AddProject(add) if add.path == std::path::Path::new("/home/me/sketch"))
         );
-        // The node's refusal is said on the method page.
-        shell.took_project(&name, Form::Folder, Err(Problem::Unsent));
-        assert_eq!(page_id(shell), Some(PageId::Method));
+        shell.took_project(&name, open.submission, Form::Folder, Err(Problem::Unsent), cx);
+        assert_eq!(page_id(shell), Some(PageId::DirectorySearch));
         assert_eq!(method_error(shell).as_deref(), Some("Unable to add project"));
         let added = scene
             .transcript(shell.fixture_link())

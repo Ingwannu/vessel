@@ -391,6 +391,7 @@ fn a_provisioned_local_fences_project_removal_until_its_pending_start_is_settled
         placement,
         fresh: legacy_id,
         at: DateTime::UNIX_EPOCH,
+        registration: Registration::Legacy,
     };
     assert_eq!(register(&db, &legacy).unwrap().unwrap().0, legacy_id);
 

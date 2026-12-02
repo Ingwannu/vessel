@@ -32,7 +32,13 @@ import type {
   Nonce,
   StreamId,
 } from "../wire/bridge";
-import type { SearchKey, SessionId, TerminalId } from "../wire/proto";
+import type {
+  NodeId,
+  SearchKey,
+  SessionId,
+  TerminalId,
+  WorkspaceId,
+} from "../wire/proto";
 
 /** This machine's own node on the wire (`NodeKey::HERE`). */
 const HERE_TEXT = "_here";
@@ -64,6 +70,24 @@ export function isSessionId(text: string): text is SessionId {
 
 /** Whether the terminal registry minted this handle. */
 export function isTerminalId(text: string): text is TerminalId {
+  return UUID.test(text);
+}
+
+/** Parse the original physical node in a workspace address. */
+export function nodeIdOf(text: string): NodeId | null {
+  return isNodeId(text) ? text : null;
+}
+
+function isNodeId(text: string): text is NodeId {
+  return UUID.test(text);
+}
+
+/** Parse the independent workspace in a workspace address. */
+export function workspaceIdOf(text: string): WorkspaceId | null {
+  return isWorkspaceId(text) ? text : null;
+}
+
+function isWorkspaceId(text: string): text is WorkspaceId {
   return UUID.test(text);
 }
 

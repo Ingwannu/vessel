@@ -40,8 +40,8 @@ pub use frame::{CommandAnimation, CommandHandlers, command_frame, command_frame_
 pub use state::{CommandMotion, CommandState};
 
 pub use row::{
-    CommandMatches, CommandRow, CommandRowParts, command_row, command_row_matched,
-    command_row_parts, key_badges,
+    CommandMatches, CommandRow, CommandRowParts, command_row, command_row_in_direction,
+    command_row_matched, command_row_parts, key_badges,
 };
 pub use text::{CommandSubtitle, CommandText};
 

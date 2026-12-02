@@ -153,8 +153,19 @@ where
 /// node has.
 fn node(error: &RequestFailure, begun: Option<Begun>) -> Failure {
     let projected = super::selected::problem(error);
-    let RequestFailure::Call(error) = error else {
-        return (Problem::Node(projected.to_string()), Again::Never);
+    let error = match error {
+        RequestFailure::Call(error) => error,
+        RequestFailure::Refused(vessel_app_view::connection::Refusal::Closed) => {
+            // A closed transport can preserve an unfinished upload. The
+            // composer must admit the original session again before retrying.
+            return (
+                Problem::Node(projected.to_string()),
+                begun.map_or(Again::Restart, Again::Resume),
+            );
+        }
+        RequestFailure::Refused(vessel_app_view::connection::Refusal::Changed) => {
+            return (Problem::Node(projected.to_string()), Again::Never);
+        }
     };
     let again = match error {
         CallError::Remote(wire) => match wire.code {

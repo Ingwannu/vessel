@@ -1,5 +1,4 @@
-// Both launchers use the same composer so placement and editable agent
-// options are validated consistently. A workspace already knows its place.
+// Both launchers validate placement and editable agent options in one composer.
 import "./new-session.css";
 
 import { useNavigate } from "@tanstack/react-router";
@@ -16,6 +15,7 @@ import {
 import {
   type Draft,
   draftControls,
+  EMPTY_DRAFT,
   sendable,
   specOf,
   startsTerminal,
@@ -28,7 +28,6 @@ import { prefs } from "../../data/prefs";
 import { useStore } from "../../data/store";
 import { focusPage } from "../../ui/page-focus";
 import type { OptionChoice } from "../../wire/proto";
-import { trayOf } from "../../data/trays";
 import { NewSessionControls } from "./new-session-controls";
 import { NewSessionNotes } from "./new-session-notes";
 import { AttachmentStrip } from "./attachment-strip";
@@ -46,17 +45,6 @@ import { rememberStarted, sendFirst } from "./started";
 import { useStarter } from "./use-starter";
 import { WhereTray } from "./where-tray";
 
-const EMPTY_DRAFT: Draft = {
-  machine: null,
-  agent: null,
-  profile: "",
-  terminal: false,
-  args: "",
-  folder: "",
-  prompt: "",
-  picks: {},
-  chosen: false,
-};
 const NO_CRUMBS: readonly never[] = [];
 
 export function NewSession({
@@ -70,15 +58,13 @@ export function NewSession({
   const navigate = useNavigate();
   const state = useFleetState((value) => value);
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
-  const saved = useNewSessionDraft(workspace?.onDirtyChange);
   useShortcut("focus-composer", () => focusPage(text.current));
   const [busy, setBusy] = useState(false);
-  // The starter hands these files over after the destination exists.
-  const tray = trayOf(workspace?.tray ?? "new");
+  const { saved, source, tray, trayKey } = useNewSessionDraft(workspace);
   const [error, setError] = useState<string | null>(null);
   const text = useRef<HTMLTextAreaElement>(null);
   useCrumbs(NO_CRUMBS);
-  const here = useDraftPresence(text);
+  const here = useDraftPresence(text, saved.ready);
 
   const book = state.book ?? [];
   const machine =
@@ -150,33 +136,45 @@ export function NewSession({
   };
 
   const start = () => {
-    if (harness === null || machine === null) {
+    if (
+      harness === null ||
+      machine === null ||
+      nodeId === null ||
+      source === null ||
+      trayKey === null ||
+      (workspace?.key?.kind === "workspace" && workspace.key.node !== nodeId)
+    ) {
       setBusy(false);
       return;
     }
     const spec = specOf(effective, harness, options);
-    void starter.create(spec).then((created) => {
+    const held = { ...source.view.get(), revision: source.textRevision() };
+    void starter.create(spec, nodeId).then(async (created) => {
       if (created?.ok !== true) {
         setBusy(false);
         setError(created?.problem.message ?? null);
         return;
       }
       const id = created.value.id;
-      saved.clear();
-      sendFirst(
-        fleet,
-        machine,
-        id,
+      const transferred = await sendFirst(fleet, {
+        node: machine,
+        owner: nodeId,
+        session: id,
         spec,
-        effective.prompt.trim(),
-        workspace?.tray,
-      );
+        source,
+        held,
+        tray: trayKey,
+      });
+      if (!transferred)
+        setError(
+          "The draft stays in the original editor. The new session did not send it.",
+        );
       rememberStarted(fleet, nodeId, known, effective, options);
       fleet.select(machine);
       fleet.putSession(machine, created.value);
       void fleet.refreshSessions(machine);
       if (workspace !== undefined) {
-        workspace.done(id);
+        workspace.done(id, transferred);
       } else if (here.current) {
         void navigate({
           to: "/sessions/$node/$id",
@@ -186,10 +184,15 @@ export function NewSession({
       }
     });
   };
-  // Sending early waits for the current agent options, just as /new does.
   const optionsWait = useOptionsWait(options.kind === "loading", start);
   const send = () => {
-    if (!ready.ok || harness === null || machine === null || busy) {
+    if (
+      !ready.ok ||
+      !saved.ready ||
+      harness === null ||
+      machine === null ||
+      busy
+    ) {
       return;
     }
     setBusy(true);
@@ -212,11 +215,8 @@ export function NewSession({
             setError(null);
             saved.setText(prompt);
           }}
-          note={
-            workspace === undefined && saved.note === "too-long"
-              ? "This draft is too long to keep; it stays in this tab until it is sent."
-              : undefined
-          }
+          note={saved.note ?? undefined}
+          disabled={!saved.ready}
           placeholder={
             terminal
               ? "A title for the terminal (optional)"
@@ -255,7 +255,7 @@ export function NewSession({
               action={{
                 kind: "send",
                 label: terminal ? "Open the terminal" : "Send",
-                disabled: !ready.ok,
+                disabled: !ready.ok || !saved.ready,
                 busy,
               }}
             />

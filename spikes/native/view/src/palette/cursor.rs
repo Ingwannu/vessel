@@ -31,6 +31,12 @@ impl PaletteCursor {
         kept(self.active.as_deref(), ids)
     }
 
+    /// Restore the saved parent result if still visible, settling its fallback once.
+    pub fn restore(&mut self, active: Option<String>, ids: &[&str]) {
+        self.active = active;
+        let _settled = self.settle(ids);
+    }
+
     /// Accept a passive result refresh without requesting a scroll. The
     /// fallback becomes the new identity, so a removed row reappearing
     /// later cannot silently take selection back.

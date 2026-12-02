@@ -65,6 +65,15 @@ test("lists schedules across machines, filters, runs and removes a schedule", as
     ).toBeVisible();
 
     await menu();
+    await expect(
+      page.getByRole("menuitem", { name: "Pause schedule" }),
+    ).toBeDisabled();
+    await expect(
+      page.getByRole("menuitem", { name: "Run now" }),
+    ).toBeDisabled();
+    await expect(
+      page.getByRole("menuitem", { name: "Edit schedule" }),
+    ).toBeEnabled();
     await page.getByRole("menuitem", { name: "Delete schedule" }).click();
     const confirm = page.getByRole("dialog", { name: "Delete schedule" });
     await expect(confirm).toContainText(laptop);

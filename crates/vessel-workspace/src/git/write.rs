@@ -453,9 +453,9 @@ impl Git {
         Ok(RenameOutcome::Renamed { branch: to.clone() })
     }
 
-    /// Save, apply, pop or drop a stash entry. An entry is named by its
-    /// index and its commit: the stash is shared by every worktree of a
-    /// repository, so an index another run moved is refused, not applied.
+    /// Save, apply, pop or drop a stash entry. See ADR 0023 for untracked saves.
+    /// Every worktree shares the stash. The index and commit identify
+    /// an entry even if another run moves the index.
     ///
     /// # Errors
     /// As the runs'; refusals are outcomes.
@@ -470,7 +470,7 @@ impl Git {
                     .map(|entry| entry.commit.clone());
                 let mut command = self.command(dir).args(["stash", "push", "--quiet"]);
                 if *untracked {
-                    command = command.arg("--include-untracked");
+                    command = command.env("GIT_LITERAL_PATHSPECS", "0").arg("-u");
                 }
                 if let Some(message) = message {
                     command = command.arg("--message").arg(message.as_str());

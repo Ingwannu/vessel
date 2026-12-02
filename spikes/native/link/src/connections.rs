@@ -160,6 +160,17 @@ impl State {
             self.emit(Event::DeviceRetired(tag)).await;
         }
     }
+
+    /// Recheck one saved binding without changing other admitted machines.
+    pub(crate) async fn reconcile_connection(&mut self, name: &str, entry: &BookEntry) {
+        let retired = self
+            .clients
+            .get_mut(name)
+            .and_then(|connected| (!connected.retains(entry)).then(|| connected.context.tag()));
+        if let Some(tag) = retired {
+            self.closed_connection(&tag).await;
+        }
+    }
 }
 
 #[cfg(test)]

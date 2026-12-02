@@ -5,7 +5,7 @@
 
 import "./files.css";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import {
   filePanelOf,
@@ -16,7 +16,6 @@ import {
 import { nodeError } from "../../data/workspace/root";
 import type { Saved } from "../../data/workspace/save";
 import { sizeWord } from "../../data/workspace/size";
-import { languageOf } from "../../data/workspace/syntax-languages";
 import { Banner, EmptyState, Skeleton } from "../../ui/kit";
 import type { NodeKey } from "../../wire/bridge";
 import type {
@@ -32,11 +31,9 @@ import {
 } from "./file-change-alert";
 import { FileConflict } from "./file-conflict";
 import type { FileCursor } from "./file-editor";
-import { LazyFileEditor } from "./file-editor-entry";
 import { FileHead, useSide } from "./file-head";
 import { FileImage } from "./file-image";
-import { FileLines } from "./file-lines";
-import { FilePreview } from "./file-preview";
+import { FileTextViews } from "./file-text-views";
 import { useFile, versionKey, WRITE_LIMIT } from "./use-file";
 
 export function FileView({
@@ -77,8 +74,11 @@ export function FileView({
   const [vimMode, setVimMode] = useState<string | null>(null);
   const [saved, setSaved] = useState<Saved | null>(null);
   const [confirmReload, setConfirmReload] = useState(false);
-  const language = languageOf(path);
   const text = file.text;
+  const diskText = useMemo(
+    () => (text.kind === "text" ? text.lines.join("\n") : ""),
+    [text],
+  );
   const panel = filePanelOf(path);
   const preview = hasPreview(panel) ? panel : null;
   const image = panel === "image" && filePanels ? imageType(path) : null;
@@ -89,8 +89,7 @@ export function FileView({
   const tooLargeToPreview =
     text.kind === "text" && !previewFits(text.version.size);
   const editing = draft !== null;
-  const dirty =
-    editing && (text.kind !== "text" || draft !== text.lines.join("\n"));
+  const dirty = editing && (text.kind !== "text" || draft !== diskText);
   useEffect(() => {
     onDirtyChange(dirty || saving);
   }, [dirty, saving, onDirtyChange]);
@@ -221,42 +220,40 @@ export function FileView({
         <EmptyState title="Binary file preview is not available." icon="file">
           {sizeWord(text.version.size)}
         </EmptyState>
-      ) : previewing && tooLargeToPreview ? (
-        <EmptyState title="This file is too large to display" icon="file">
-          {sizeWord(text.version.size)}
-        </EmptyState>
-      ) : previewing ? (
-        <FilePreview
-          panel={preview}
-          node={node}
-          root={root}
-          folder={folder}
-          path={path}
-          text={draft ?? text.lines.join("\n")}
-          version={versionKey(text.version)}
-          onOpenFile={onOpenFile}
-        />
-      ) : draft !== null ? (
-        <LazyFileEditor
-          path={path}
-          draft={draft}
-          saving={saving}
-          onChange={setDraft}
-          onCursor={setCursor}
-          onMode={setVimMode}
-          onSave={() => {
-            save(false);
-          }}
-        />
       ) : (
-        <FileLines
-          session={session}
+        <FileTextViews
           path={path}
-          lines={text.lines}
-          language={language}
-          hasMore={text.next !== null}
-          onMore={file.more}
-          goTo={goTo}
+          text={text}
+          active={active}
+          previewing={previewing}
+          tooLargeToPreview={tooLargeToPreview}
+          source={{ node, session, goTo, onMore: file.more }}
+          editor={
+            draft === null
+              ? null
+              : {
+                  draft,
+                  saving,
+                  onChange: setDraft,
+                  onCursor: setCursor,
+                  onMode: setVimMode,
+                  onSave: () => {
+                    save(false);
+                  },
+                }
+          }
+          preview={
+            preview === null
+              ? null
+              : {
+                  panel: preview,
+                  node,
+                  root,
+                  folder,
+                  text: draft ?? diskText,
+                  onOpenFile,
+                }
+          }
         />
       )}
       {saved?.kind === "conflict" && draft !== null && base !== null ? (

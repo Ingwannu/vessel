@@ -270,8 +270,13 @@ impl Shell {
         let Some(drag) = self.areas.sidebar.projects.dragging.take() else {
             return;
         };
-        let order = &mut self.prefs.settings.project_order;
-        if order.dropped(&drag.before, drag.order.keys()) {
+        if !self.saving_app_settings()
+            && self
+                .prefs
+                .settings
+                .project_order
+                .dropped(&drag.before, drag.order.keys())
+        {
             self.command(Command::SavePrefs(Box::new(self.prefs.clone())));
         }
         cx.notify();

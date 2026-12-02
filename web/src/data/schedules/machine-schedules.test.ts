@@ -9,11 +9,19 @@ import {
   type ScheduleList,
 } from "../../wire/proto";
 import { Fleet } from "../fleet";
+import { sessionDirectory } from "../fleet-sessions";
 import { bookNode, connectedAs } from "../fixtures/machines";
 import { aggregate } from "./aggregate";
 import { HeartbeatSaveUnconfirmed, heartbeatRequest } from "./heartbeat";
 import { MachineSchedules } from "./machine-schedules";
-import { isHeartbeat, rowActions, scheduleMeta } from "./rows";
+import {
+  isHeartbeat,
+  rowActions,
+  scheduleMeta,
+  scheduleStatus,
+  scheduleTarget,
+  scheduleTitle,
+} from "./rows";
 
 const laptop = bookNode("laptop");
 const studio = bookNode("studio");
@@ -81,7 +89,7 @@ function setup() {
     book: [laptop],
     statuses: { [laptop.key]: connected("laptop") },
   };
-  return { controller, state, call: vi.spyOn(bridge, "call") };
+  return { controller, fleet, state, call: vi.spyOn(bridge, "call") };
 }
 
 const target = fixtureId("SessionId", "heartbeat");
@@ -200,13 +208,13 @@ describe("machine schedules", () => {
       .mockResolvedValueOnce({ schedules: [schedule] });
     controller.sync(state);
     await Promise.resolve();
-    const action = controller.act(laptop.key, schedule.id, "delete");
+    const row = aggregate(controller.store.get()).rows[0];
+    if (row === undefined) throw new Error("expected a schedule row");
+    const action = controller.act(row, "delete");
     expect(aggregate(controller.store.get()).rows).toEqual([]);
     refusal.reject(new Error("Not allowed"));
     await expect(action).rejects.toThrow("Not allowed");
-    expect(aggregate(controller.store.get()).rows).toEqual([
-      { node: laptop.key, info: schedule },
-    ]);
+    expect(aggregate(controller.store.get()).rows).toEqual([row]);
     expect(call).toHaveBeenNthCalledWith(2, laptop.key, "schedule.delete", {
       schedule: schedule.id,
     });
@@ -220,6 +228,143 @@ describe("machine schedules", () => {
       "laptop",
       ...singleHost,
     ]);
+  });
+
+  it("requires a successful directory on the exact connected host and rejects late reads", async () => {
+    const { fleet, state, call } = setup();
+    const old = deferred<[]>();
+    call.mockReturnValueOnce(old.promise);
+    fleet.store.set(state);
+    const reading = fleet.refreshSessions(laptop.key);
+    expect(sessionDirectory(fleet.store.get(), laptop.key)).toBeUndefined();
+    fleet.store.set({
+      ...state,
+      book: [laptop, studio],
+      statuses: {
+        [laptop.key]: connected("replacement"),
+        [studio.key]: connected("studio"),
+      },
+    });
+    old.resolve([]);
+    await reading;
+    expect(sessionDirectory(fleet.store.get(), laptop.key)).toBeUndefined();
+    call.mockResolvedValueOnce([]);
+    await fleet.refreshSessions(studio.key);
+    expect(sessionDirectory(fleet.store.get(), studio.key)).toEqual([]);
+    expect(sessionDirectory(fleet.store.get(), laptop.key)).toBeUndefined();
+    call.mockResolvedValueOnce([]);
+    await fleet.refreshSessions(laptop.key);
+    expect(sessionDirectory(fleet.store.get(), laptop.key)).toEqual([]);
+    call.mockRejectedValueOnce(new Error("directory unavailable"));
+    await fleet.refreshSessions(laptop.key);
+    expect(sessionDirectory(fleet.store.get(), laptop.key)).toBeUndefined();
+    expect(sessionDirectory(fleet.store.get(), studio.key)).toEqual([]);
+    fleet.store.update((current) => ({
+      ...current,
+      link: { kind: "connecting", attempt: 0 },
+    }));
+    expect(sessionDirectory(fleet.store.get(), studio.key)).toBeUndefined();
+  });
+
+  it("puts expiry before an absent target and absence before the node's finished state", () => {
+    const now = Date.parse(when);
+    const finished: ScheduleInfo = {
+      ...heartbeat,
+      state: {
+        state: "ended",
+        reason: "max_runs",
+        at: when,
+      },
+    };
+    expect(scheduleStatus(finished, now, undefined)).toBe("Finished");
+    expect(scheduleStatus(finished, now, [])).toBe("Target gone");
+    const expired = {
+      ...finished,
+      definition: { ...finished.definition, ends_at: when },
+    };
+    expect(scheduleStatus(expired, now, [])).toBe("Expired");
+    expect(scheduleStatus(expired, now, undefined, "resume")).toBe("Expired");
+    expect(
+      rowActions(
+        schedule,
+        scheduleStatus(
+          {
+            ...schedule,
+            definition: { ...schedule.definition, ends_at: when },
+          },
+          now,
+          undefined,
+        ),
+      ),
+    ).toEqual(["delete"]);
+  });
+
+  it("uses the row title precedence and the project or shortened target path", () => {
+    const definition: ScheduleInfo["definition"] = {
+      ...schedule.definition,
+      name: "Named schedule",
+      prompt: "\nFirst prompt line\nSecond line",
+      target: {
+        kind: "new_session",
+        after: "keep",
+        spec: {
+          harness: "claude-code",
+          mode: "structured",
+          title: "Saved title",
+          cwd: "/home/agent/projects/shop",
+        },
+      },
+    };
+    expect(scheduleTitle({ ...schedule, definition })).toBe("Named schedule");
+    expect(
+      scheduleTitle({ ...schedule, definition: { ...definition, name: "" } }),
+    ).toBe("Saved title");
+    const unnamed = {
+      ...heartbeat,
+      definition: {
+        ...heartbeat.definition,
+        name: "",
+        prompt: definition.prompt,
+      },
+    };
+    expect(scheduleTitle(unnamed)).toBe("First prompt line");
+    const target = { ...schedule, definition };
+    expect(scheduleTarget(target, [], "Shared shop")).toEqual({
+      label: "Shared shop",
+      harness: "claude-code",
+    });
+    expect(scheduleTarget(target, [], null)).toEqual({
+      label: "~/projects/shop",
+      harness: "claude-code",
+    });
+  });
+
+  it("refuses a stale row confirmation after an alias or revision changes", async () => {
+    const { controller, state, call } = setup();
+    call.mockResolvedValueOnce({ schedules: [schedule] });
+    controller.sync(state);
+    await Promise.resolve();
+    const first = aggregate(controller.store.get()).rows[0];
+    if (first === undefined) throw new Error("expected a schedule row");
+
+    call.mockResolvedValueOnce({ schedules: [{ ...schedule, revision: 1 }] });
+    controller.refresh(laptop.key);
+    await Promise.resolve();
+    await controller.act(first, "delete");
+    const changed = aggregate(controller.store.get()).rows[0];
+    if (changed === undefined) throw new Error("expected the updated schedule");
+
+    call.mockResolvedValueOnce({ schedules: [changed.info] });
+    controller.sync({
+      ...state,
+      statuses: { [laptop.key]: connected("replacement") },
+    });
+    await Promise.resolve();
+    await controller.act(changed, "delete");
+    expect(call).toHaveBeenCalledTimes(3);
+    expect(aggregate(controller.store.get()).rows[0]?.info).toEqual(
+      changed.info,
+    );
   });
 
   it("labels existing-session targets as heartbeats and offers only delete for either owner", () => {
@@ -278,7 +423,7 @@ describe("machine schedules", () => {
     const receipt = deferred<ScheduleInfo>();
     call.mockReturnValueOnce(receipt.promise);
     const saving = controller.saveHeartbeat(row, cron, forecast);
-    await controller.act(laptop.key, heartbeat.id, "delete");
+    await controller.act(row, "delete");
     expect(call).toHaveBeenCalledTimes(3);
     expect(call).toHaveBeenLastCalledWith(
       laptop.key,

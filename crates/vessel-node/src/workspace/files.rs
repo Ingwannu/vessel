@@ -16,7 +16,7 @@ use std::sync::{Arc, PoisonError};
 use tokio_util::sync::CancellationToken;
 use vessel_proto::workspace::{
     DirListing, FileRead, FileVersion, FindQuery, FoundFiles, GrepCase, GrepMode, GrepQuery,
-    GrepResult, RelPath, SearchKey, WorkspaceRoot, WriteExpect,
+    GrepResult, ReadFile, RelPath, SearchKey, WorkspaceRoot, WriteExpect,
 };
 use vessel_workspace::files;
 
@@ -48,13 +48,18 @@ impl Workspaces {
     /// As [`list_dir`](Self::list_dir).
     pub(crate) async fn read_file(
         &self,
-        root: WorkspaceRoot,
-        path: &RelPath,
-        offset: u64,
-        limit: Option<u32>,
+        request: ReadFile,
+        cancel: &CancellationToken,
     ) -> Result<FileRead, WorkspaceError> {
-        let resolved = self.resolve(root).await?;
-        Ok(files::read(&resolved.root, path, offset, limit).await?)
+        let resolved = self.resolve(request.root).await?;
+        Ok(files::read_cancellable(
+            &resolved.root,
+            &request.path,
+            request.offset,
+            request.limit,
+            cancel,
+        )
+        .await?)
     }
 
     /// `file.write`.
@@ -69,7 +74,12 @@ impl Workspaces {
         expect: WriteExpect,
     ) -> Result<FileVersion, WorkspaceError> {
         let resolved = self.resolve(root).await?;
-        Ok(files::write(&resolved.root, path, text, expect).await?)
+        let creates_file = matches!(&expect, WriteExpect::Absent);
+        let version = files::write(&resolved.root, path, text, expect).await?;
+        if creates_file {
+            self.indexes.invalidate(&resolved.root);
+        }
+        Ok(version)
     }
 
     /// `file.create_dir`.
@@ -96,7 +106,17 @@ impl Workspaces {
         to: &RelPath,
     ) -> Result<(), WorkspaceError> {
         let resolved = self.resolve(root).await?;
-        Ok(files::rename(&resolved.root, from, to).await?)
+        let git = match (&self.git, resolved.git) {
+            (Some(git), true) => files::RenameGit::Registered(git),
+            (Some(git), false) => files::RenameGit::Detect(git),
+            (None, false) => files::RenameGit::Plain,
+            (None, true) => return Err(WorkspaceError::NoGit),
+        };
+        files::rename(git, &resolved.root, from, to).await?;
+        if from != to {
+            self.indexes.invalidate(&resolved.root);
+        }
+        Ok(())
     }
 
     /// `file.delete`.

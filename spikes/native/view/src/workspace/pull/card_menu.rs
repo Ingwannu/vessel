@@ -83,6 +83,7 @@ pub fn thread_acts(first: Option<&TimelineItem>) -> Vec<CardAct> {
 pub fn brand(repo: &RepoRef) -> String {
     match repo.kind {
         ForgeKind::Github => "GitHub".to_owned(),
+        ForgeKind::Gitlab => "GitLab".to_owned(),
         ForgeKind::Unknown => repo.host.as_str().to_owned(),
     }
 }

@@ -28,14 +28,20 @@
 //! Layout: this module carries out deliveries and cancels; `moves` the
 //! queue's changes and its moving after a turn.
 
+mod background;
 mod moves;
+
+pub(crate) use background::BackgroundPrompt;
 mod tickets;
 
 pub(crate) use tickets::TurnTicket;
 
+use std::path::Path;
+
 use tokio::sync::oneshot;
 use vessel_agent::{Attachments, InputError, SteerOutcome};
 use vessel_proto::conversation::QueueChanged;
+use vessel_proto::timeline::ClientMessageId;
 use vessel_proto::{
     AgentAbilities, AgentEvent, ContentBlock, Creator, Delivered, Delivery, EventSeq, PromptQueue,
     QueueChange, QueueHold, StopReason,
@@ -44,6 +50,22 @@ use vessel_proto::{
 use crate::error::{DeliveryError, SessionError};
 use crate::queue::Queue;
 use crate::structured::StructuredActor;
+
+/// A provider that is already running can outlive the checkout. Check
+/// its actual directory at delivery so opening the log stays passive.
+pub(crate) async fn require_prompt_directory(cwd: &Path) -> Result<(), SessionError> {
+    if tokio::fs::metadata(cwd)
+        .await
+        .is_ok_and(|entry| entry.is_dir())
+    {
+        Ok(())
+    } else {
+        Err(vessel_harness::HarnessError::NoSuchDirectory {
+            cwd: cwd.to_owned(),
+        }
+        .into())
+    }
+}
 
 /// `session.prompt` (and `session.send`'s prompt, which is `start`).
 #[derive(Debug)]
@@ -54,6 +76,9 @@ pub(crate) struct Deliver {
     pub(crate) by: Creator,
     /// Told which turn it started or joined (protocol 11, `tickets`).
     pub(crate) turn: Option<TurnTicket>,
+    /// A direct start needs the driver's exact accepted echo, not the
+    /// relative ticket used by ordinary queued/steered notifications.
+    pub(crate) receipt: Option<ClientMessageId>,
     pub(crate) reply: oneshot::Sender<Result<Delivered, SessionError>>,
 }
 
@@ -208,9 +233,15 @@ impl StructuredActor {
             delivery,
             by,
             turn,
+            receipt,
             reply,
         } = order;
         self.desk.admission = generation;
+        if let Some(message) = receipt {
+            let result = self.start_for_receipt(content, message, turn).await;
+            let _gone = reply.send(result);
+            return;
+        }
         let result = self.send_as(content, delivery, by).await;
         if let (Ok(delivered), Some(ticket)) = (&result, turn) {
             let started = self.desk.started();
@@ -279,14 +310,36 @@ impl StructuredActor {
     /// Start a turn with `content`, its attachments loaded first.
     async fn start(&mut self, content: Vec<ContentBlock>) -> Result<(), SessionError> {
         let attachments = self.load_attachments(&content).await?;
-        self.start_loaded(content, attachments).await
+        self.start_loaded(content, attachments, None)
+            .await
+            .map(|_| ())
+    }
+
+    async fn start_for_receipt(
+        &mut self,
+        content: Vec<ContentBlock>,
+        message: ClientMessageId,
+        turn: Option<TurnTicket>,
+    ) -> Result<Delivered, SessionError> {
+        let attachments = self.load_attachments(&content).await?;
+        let Some(seq) = self
+            .start_loaded(content, attachments, Some(message))
+            .await?
+        else {
+            return Err(SessionError::Ended);
+        };
+        if let Some(turn) = turn {
+            let _observer_gone = turn.send(seq);
+        }
+        Ok(Delivered::Started)
     }
 
     async fn start_loaded(
         &mut self,
         content: Vec<ContentBlock>,
         attachments: Attachments,
-    ) -> Result<(), SessionError> {
+        receipt: Option<ClientMessageId>,
+    ) -> Result<Option<EventSeq>, SessionError> {
         if self.life.out.input_closed() {
             return Err(SessionError::ShuttingDown);
         }
@@ -296,31 +349,62 @@ impl StructuredActor {
         if self.life.out.input_closed() {
             return Err(SessionError::ShuttingDown);
         }
+        require_prompt_directory(&self.launch.setup.cwd).await?;
         let input = self.input.clone();
-        self.pump(async move { input.prompt_with(content, attachments).await })
-            .await
-            .map_err(|_stopped| SessionError::Ended)??;
+        let echo = receipt
+            .as_ref()
+            .map(|message| self.desk.tickets.expect_receipt(message.clone()));
+        let sent = self
+            .pump(async move {
+                match receipt {
+                    Some(message) => input.prompt_identified(content, attachments, message).await,
+                    None => input.prompt_with(content, attachments).await,
+                }
+            })
+            .await;
+        if !matches!(&sent, Ok(Ok(()))) {
+            self.desk.tickets.clear_receipt();
+        }
+        sent.map_err(|_stopped| SessionError::Ended)??;
         self.desk.started_one();
-        self.arm_restart().await?;
-        Ok(())
+        let exact = if let Some(echo) = echo {
+            let started = self
+                .pump(tokio::time::timeout(
+                    std::time::Duration::from_secs(30),
+                    echo,
+                ))
+                .await;
+            self.desk.tickets.clear_receipt();
+            let Ok(Ok(Ok(started))) = started else {
+                return Err(SessionError::Ended);
+            };
+            Some(started)
+        } else {
+            None
+        };
+        self.arm_restart(exact).await?;
+        Ok(exact)
     }
 
     /// A driver accepts a prompt only after emitting its start. Pump that
     /// already-emitted record before committing the generation, including
     /// when a very short turn ended before the driver's reply arrived.
-    async fn arm_restart(&mut self) -> Result<(), SessionError> {
+    async fn arm_restart(&mut self, exact: Option<EventSeq>) -> Result<(), SessionError> {
         if !self.life.out.restart_enabled() {
             return Ok(());
         }
-        let (ticket, turn) = oneshot::channel();
-        self.desk
-            .tickets
-            .give(ticket, Delivered::Started, self.desk.started());
-        let turn = self
-            .pump(turn)
-            .await
-            .map_err(|_stopped| SessionError::Ended)?
-            .map_err(|_ended| SessionError::Ended)?;
+        let turn = if let Some(exact) = exact {
+            exact
+        } else {
+            let (ticket, turn) = oneshot::channel();
+            self.desk
+                .tickets
+                .give(ticket, Delivered::Started, self.desk.started());
+            self.pump(turn)
+                .await
+                .map_err(|_stopped| SessionError::Ended)?
+                .map_err(|_ended| SessionError::Ended)?
+        };
         let change = vessel_proto::restart::RestartCheckpoint::Arm {
             generation: self.desk.admission,
             turn,
@@ -344,6 +428,7 @@ impl StructuredActor {
             return Err(InputError::CannotSteer.into());
         }
         let attachments = self.load_attachments(&content).await?;
+        require_prompt_directory(&self.launch.setup.cwd).await?;
         let input = self.input.clone();
         let sent = content.clone();
         let outcome = self
@@ -372,6 +457,7 @@ impl StructuredActor {
     async fn interrupt(&mut self, content: Vec<ContentBlock>) -> Result<Delivered, SessionError> {
         let attachments = self.load_attachments(&content).await?;
         if self.desk.running() {
+            require_prompt_directory(&self.launch.setup.cwd).await?;
             self.desk.interrupting = true;
             let over = self.cancel_and_wait().await;
             self.desk.interrupting = false;
@@ -379,9 +465,9 @@ impl StructuredActor {
                 return Err(DeliveryError::TurnDidNotEnd.into());
             }
         }
-        self.start_loaded(content, attachments)
+        self.start_loaded(content, attachments, None)
             .await
-            .map(|()| Delivered::Started)
+            .map(|_| Delivered::Started)
     }
 
     /// Whether the running turn ended after a cancel.

@@ -37,7 +37,13 @@ pub(crate) fn leaving(
         drop(task);
     }
     shell.areas.schedules.editor.close(window, cx);
+    shell.stop_history_navigation();
     let ui = &mut shell.areas.schedules.ui;
+    if let Some(visit) = ui.history.take() {
+        let _closed = shell.areas.schedules.data.history.close(visit);
+        ui.history_dialog.dismissed(window, cx);
+    }
+    ui.history_open_failure = None;
     ui.menu.close_and_restore(window, cx);
     ui.picker.close_and_restore(window, cx);
     ui.selected = None;
@@ -88,8 +94,10 @@ impl Shell {
         cx: &mut Context<'_, Self>,
     ) {
         let retired = self.areas.schedules.editor.retired(context);
-        let page_changed =
-            self.areas.schedules.data.page.retired(context) && self.schedules_changed(cx);
+        let data = &mut self.areas.schedules.data;
+        let history_retired = data.history.retire(context);
+        let page_retired = data.page.retired(context);
+        let page_changed = (page_retired || history_retired) && self.schedules_changed(cx);
         if retired || page_changed {
             cx.notify();
         }
@@ -114,6 +122,13 @@ impl Shell {
     pub(crate) fn schedules_changed(&mut self, cx: &mut Context<'_, Self>) -> bool {
         if self.route != Route::Schedules {
             return false;
+        }
+        let history = &mut self.areas.schedules.data.history;
+        let _retired = history.reconcile(&self.fleet);
+        if history.failure() == Some(&vessel_app_view::schedules::load::Failure::ConnectionChanged)
+        {
+            self.stop_history_navigation();
+            self.areas.schedules.ui.history_open_failure = None;
         }
         let changed = self.areas.schedules.rebuild(&self.fleet, self.words);
         self.schedules_clock(cx);

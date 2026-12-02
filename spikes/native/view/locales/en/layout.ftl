@@ -151,3 +151,14 @@ layout-terminal-profiles = Terminal profiles
 # New tab panel: the terminal profiles group's pencil, its accessible name
 # (Paseo's workspace.tabs.actions.editTerminalProfiles).
 layout-edit-profiles = Edit profiles
+
+# Workspace actions menu item and title of the workspace display-name dialog.
+layout-rename-workspace = Rename workspace
+# Button in the rename dialog that clears the custom name and restores the default.
+layout-reset-workspace-name = Reset to default
+# Placeholder for the workspace display-name input in the rename dialog.
+layout-workspace-name-field = Workspace name
+# Success toast after the host confirms a workspace rename or reset.
+layout-workspace-name-saved = Workspace name saved
+# Inline error when the host has not confirmed the rename or reset. The input stays editable.
+layout-workspace-name-unconfirmed = The host did not confirm the workspace name change.

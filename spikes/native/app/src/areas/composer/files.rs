@@ -84,6 +84,7 @@ pub(crate) fn session_card(
     .children(menu)
     .children(attach)
     .children(files)
+    .children(super::queue_take::pills(shell, tokens, touch, cx))
     .children(
         shell
             .session_tray_key()
@@ -100,21 +101,44 @@ pub(crate) fn session_card(
             .and_then(|target| super::context::tray(shell, target, tokens, touch, cx)),
     )
     .child(super::text(shell, tokens, touch, window, cx));
-    // Above the card, not in it (Paseo's track bar, and the page's dock).
-    let rail = super::diff_pill::pill(shell, tokens, cx).map(|pill| {
+    SessionCard {
+        rail: session_rail(shell, tokens, touch, cx),
+        card,
+    }
+}
+
+/// The existing track bar owns both the diff shortcut and the agent's plugin
+/// pills, so an otherwise empty bar leaves the composer at its usual height.
+fn session_rail(
+    shell: &Shell,
+    tokens: &Tokens,
+    touch: bool,
+    cx: &mut Context<'_, Shell>,
+) -> Option<AnyElement> {
+    let diff = super::diff_pill::pill(shell, tokens, cx);
+    let pills = crate::areas::plugin_items::buttons::composer(
+        shell,
+        tokens,
+        vessel_app_kit::ControlSizing::from_compact(touch),
+        cx,
+    );
+    (diff.is_some() || !pills.is_empty()).then(|| {
         div()
             .w_full()
             .flex()
             .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap(px(spacing::S2))
             .pb(px(if touch {
                 spacing::S2
             } else {
                 super::diff_pill::CLEARANCE_WIDE
             }))
-            .child(pill)
+            .children(diff)
+            .children(pills)
             .into_any_element()
-    });
-    SessionCard { rail, card }
+    })
 }
 
 /// The new chat's card: its `/` menu, its files, its text.

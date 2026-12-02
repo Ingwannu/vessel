@@ -22,6 +22,7 @@ pub(crate) mod import;
 pub(crate) mod labels;
 pub(crate) mod layout;
 pub(crate) mod notify;
+pub(crate) mod onboarding;
 pub(crate) mod pair;
 pub(crate) mod palette;
 pub(crate) mod plugin_items;
@@ -58,6 +59,7 @@ pub(crate) struct Areas {
     pub(crate) session: session::SessionView,
     pub(crate) sessions: sessions::SessionsArea,
     pub(crate) pair: pair::Pairing,
+    pub(crate) onboarding: onboarding::State,
     pub(crate) conversation: conversation::ConversationArea,
     pub(crate) settings: settings::SettingsState,
     pub(crate) workspace: workspace::Workspace,
@@ -130,6 +132,7 @@ impl Areas {
             session: session::SessionView::new(window, cx),
             sessions: sessions::SessionsArea::new(window, cx),
             pair: pair::Pairing::new(window, cx),
+            onboarding: onboarding::State::new(cx),
             conversation: conversation::ConversationArea::new(cx),
             settings: settings::SettingsState::new(general, window, cx),
             workspace: workspace::Workspace::new(window, cx),

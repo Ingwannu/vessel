@@ -11,7 +11,7 @@ use vessel_proto::{
 use vessel_pty::WindowSize;
 
 use super::{Input, SessionHandle, current};
-use crate::delivery::{Change, Deliver};
+use crate::delivery::{BackgroundPrompt, Change, Deliver};
 use crate::error::{DeliveryError, InputKind, ParkRefusal, SessionError};
 use crate::moving::Control;
 use crate::parking::Route;
@@ -73,6 +73,7 @@ impl SessionHandle {
                             delivery: Delivery::Start,
                             by: Creator::Owner,
                             turn: None,
+                            receipt: None,
                             reply,
                         })
                     })
@@ -132,6 +133,30 @@ impl SessionHandle {
                 delivery,
                 by,
                 turn: None,
+                receipt: None,
+                reply,
+            })
+        })
+        .await
+    }
+
+    /// Offer a daemon digest directly to a turn boundary. False leaves the
+    /// content with the caller, so it can be withdrawn before another offer.
+    ///
+    /// # Errors
+    /// The session ended, cannot accept structured input, or refused it.
+    pub async fn offer_background_prompt(
+        &self,
+        content: Vec<ContentBlock>,
+    ) -> Result<bool, SessionError> {
+        if content.is_empty() {
+            return Err(DeliveryError::Empty.into());
+        }
+        let route = self.structured("a background digest")?;
+        self.order(route, |reply| {
+            Control::BackgroundPrompt(BackgroundPrompt {
+                generation: self.restart_generation(),
+                content,
                 reply,
             })
         })
@@ -153,6 +178,31 @@ impl SessionHandle {
         delivery: Delivery,
         by: Creator,
     ) -> Result<(Delivered, oneshot::Receiver<EventSeq>), SessionError> {
+        self.prompt_tracked_as(content, delivery, by, None).await
+    }
+
+    /// Dispatch an admitted direct start and return its exact durable-log target.
+    /// The receipt owner must wait for that target's persistence watermark.
+    ///
+    /// # Errors
+    /// As [prompt](Self::prompt). A missing driver echo leaves delivery uncertain.
+    pub async fn prompt_identified(
+        &self,
+        content: Vec<ContentBlock>,
+        by: Creator,
+        message: vessel_proto::timeline::ClientMessageId,
+    ) -> Result<(Delivered, oneshot::Receiver<EventSeq>), SessionError> {
+        self.prompt_tracked_as(content, Delivery::Start, by, Some(message))
+            .await
+    }
+
+    async fn prompt_tracked_as(
+        &self,
+        content: Vec<ContentBlock>,
+        delivery: Delivery,
+        by: Creator,
+        receipt: Option<vessel_proto::timeline::ClientMessageId>,
+    ) -> Result<(Delivered, oneshot::Receiver<EventSeq>), SessionError> {
         if content.is_empty() {
             return Err(DeliveryError::Empty.into());
         }
@@ -166,6 +216,7 @@ impl SessionHandle {
                     delivery,
                     by,
                     turn: Some(ticket),
+                    receipt,
                     reply,
                 })
             })
@@ -305,6 +356,7 @@ impl PromptPermit {
             delivery: Delivery::Start,
             by,
             turn: None,
+            receipt: None,
             reply,
         })));
         Ok(answer)

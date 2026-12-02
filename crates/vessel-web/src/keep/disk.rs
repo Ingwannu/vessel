@@ -108,7 +108,7 @@ fn fill(mut file: File, bytes: &[u8]) -> io::Result<()> {
 
 /// `directory`, created owner-only when it does not exist; its parents as
 /// the system makes them.
-fn ensure_directory(directory: &Path) -> io::Result<()> {
+pub(crate) fn ensure_directory(directory: &Path) -> io::Result<()> {
     if directory.is_dir() {
         return Ok(());
     }

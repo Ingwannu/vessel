@@ -6,15 +6,10 @@
 //! [Decision Log]
 //! - Purpose: a session's row and its project's badge say the same status
 //!   in Paseo's words and marks.
-//! - Existing: `attention::Bucket` is Paseo's five in its urgency order,
-//!   with its fold (`attention::workspace`); the sidebar's status groups
-//!   keep the page's four marks (`SessionMark`), unchanged here.
-//! - Choice: a session's bucket from what its card knows: it waits on its
-//!   owner (the board's needs-you, which also counts failing checks and
-//!   requested changes: Vessel's own reasons beyond Paseo's pending
-//!   permission), its process failed, its agent works or starts, it has
-//!   unread work, else done; a project's is the fold over its listed
-//!   sessions on that machine (archived never, ended ones when shown).
+//! - Choice: use the node's activity and durable Inbox state when present.
+//!   Peers without a bucket retain their card-based indicator. A project's
+//!   aggregate uses urgency, with Working ahead of Review so work remains
+//!   visible even when some child rows wait to be reviewed.
 //! - Cost: a project's sessions are those whose node names the project
 //!   (`runs_in`, protocol 10); a session started outside any project
 //!   counts for none.
@@ -25,6 +20,30 @@ use super::listed;
 use crate::attention::{AgentContribution, Bucket, workspace};
 use crate::board::{Card, Fleet, Phrase, RunsIn};
 use crate::prefs::SidebarView;
+
+impl<'a> crate::localization::Sidebar<'a> {
+    /// Used for the status heading, badge and accessible row names.
+    #[must_use]
+    pub fn bucket(self, bucket: Bucket) -> &'a str {
+        match bucket {
+            Bucket::NeedsInput => self.status_needs_input(),
+            Bucket::Failed => self.status_failed(),
+            Bucket::Working => self.status_running(),
+            Bucket::Review => self.status_review(),
+            Bucket::Done => self.status_done(),
+        }
+    }
+}
+
+/// The staged Inbox's group order, shared by the Status list and its keys.
+/// Review stays ahead of work because the person can act on it now.
+pub(super) const GROUP_ORDER: [Bucket; 5] = [
+    Bucket::NeedsInput,
+    Bucket::Failed,
+    Bucket::Review,
+    Bucket::Working,
+    Bucket::Done,
+];
 
 /// What a session runs in, for the glyph a failed row shows (Paseo's
 /// `workspaceKind`).
@@ -42,7 +61,9 @@ impl Card {
     /// Its row's bucket.
     #[must_use]
     pub fn bucket(&self) -> Bucket {
-        if self.needs_you() {
+        if let Some(bucket) = self.detail.state_bucket {
+            bucket.into()
+        } else if self.needs_you() {
             Bucket::NeedsInput
         } else if self.detail.failure.is_some() {
             Bucket::Failed

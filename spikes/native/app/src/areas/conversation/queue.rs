@@ -51,6 +51,7 @@ pub(super) use rows::queue;
 pub(crate) struct QueueEdit {
     entry: QueueEntryId,
     revision: u32,
+    blocks: Vec<ContentBlock>,
     field: TextField,
 }
 
@@ -150,13 +151,24 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        if self.areas.conversation.queue_edit.is_some() {
+            return;
+        }
+        if let Some(shown) = super::seat::Seat::SESSION.legacy_target(self) {
+            let (machine, session) = (shown.machine.clone(), shown.session);
+            if self.start_queue_take(machine, session, prompt, window, cx) {
+                return;
+            }
+        }
+        let (text, blocks) = super::super::composer::queue_take::split(&prompt.content);
         let words = self.t.lang.conversation();
         let field = TextField::new(words.queue_edit(), Self::queue_edit_entered, window, cx);
-        field.set_text(&text_of(prompt), window, cx);
+        field.set_text(&text, window, cx);
         field.focus(window, cx);
         self.areas.conversation.queue_edit = Some(QueueEdit {
             entry: prompt.id,
             revision: prompt.revision,
+            blocks,
             field,
         });
         cx.notify();
@@ -171,11 +183,15 @@ impl Shell {
         let Some(edit) = self.areas.conversation.queue_edit.take() else {
             return;
         };
+        let mut content = edit.blocks;
         if !text.trim().is_empty() {
+            content.insert(0, ContentBlock::Text { text });
+        }
+        if !content.is_empty() {
             self.queue_change(QueueChange::Edit {
                 entry: edit.entry,
                 revision: edit.revision,
-                content: vec![ContentBlock::Text { text }],
+                content,
             });
         }
         cx.notify();

@@ -3,7 +3,7 @@
 //! is idle and none while a change is out, and a click that opens the menu
 //! once rather than toggling it shut.
 
-use gpui::{AppContext as _, Entity, IntoElement, Render, TestAppContext, point};
+use gpui::{AppContext as _, Entity, IntoElement, Modifiers, Render, TestAppContext, point};
 use vessel_app_kit::ui::px;
 use vessel_app_kit::{Scheme, Tokens};
 use vessel_app_link::Link;
@@ -14,18 +14,26 @@ use vessel_proto::plugins::{PluginId, PluginListItem, PluginSourceKind, PluginSt
 use super::super::Open;
 use super::*;
 
+mod document;
+
 struct Probe {
     shell: Entity<Shell>,
 }
 
 impl Render for Probe {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         self.shell.update(cx, |shell, cx| {
-            let drawn =
-                shell.areas.settings.plugins.page().map(|page| {
-                    trigger(shell, page, &night(), &Tokens::of(Scheme::Dark), false, cx)
-                });
-            div().size_full().children(drawn)
+            let tokens = Tokens::of(Scheme::Dark);
+            if shell.route == crate::routes::Route::Plugin {
+                return crate::areas::plugin_screen::render(shell, &tokens, window, cx);
+            }
+            let page = shell.areas.settings.plugins.page();
+            let drawn = page.map(|page| trigger(shell, page, &night(), &tokens, false, cx));
+            div()
+                .size_full()
+                .children(drawn)
+                .children(menu(shell, page, &tokens, false, cx))
+                .into_any_element()
         })
     }
 }
@@ -152,4 +160,138 @@ fn a_click_alone_opens_the_rows_menu_once(cx: &mut TestAppContext) {
     });
     let open = trigger_node(cx);
     assert!(open.contains(r#""expanded": true"#), "{open}");
+}
+
+fn fixture_settings_catalog(
+    node: vessel_proto::NodeId,
+    generation: vessel_proto::plugins::RuntimeGeneration,
+) -> Result<vessel_proto::plugins::PluginCatalog, Box<dyn std::error::Error>> {
+    use vessel_proto::plugins::{
+        Action, Availability, Button, ButtonBehavior, ClientCatalog, ClientDocument,
+        ClientInstallation, Contribution, ContributionContent, Control, ControlContent,
+        PluginAddress, PluginCatalog, PluginGeneration, RpcName, Surface,
+    };
+
+    let method: RpcName = "night.apply".parse()?;
+    let id: vessel_proto::plugins::ContributionId = "main".parse()?;
+    let settings = Contribution {
+        id: id.clone(),
+        title: "Night settings".parse()?,
+        content: ContributionContent::SettingsScreen {
+            surface: Surface {
+                controls: vec![Control {
+                    id: "apply".parse()?,
+                    content: ControlContent::Button {
+                        button: Button {
+                            title: "Apply".parse()?,
+                            availability: Availability::Enabled,
+                            behavior: ButtonBehavior::Action {
+                                action: Action::Invoke {
+                                    method: method.clone(),
+                                    input: vessel_proto::RawJson::empty_object(),
+                                },
+                            },
+                        },
+                    },
+                }],
+            },
+        },
+    };
+    let ordinary = Contribution {
+        id,
+        title: "Regular screen".parse()?,
+        content: ContributionContent::Screen {
+            surface: Surface {
+                controls: Vec::new(),
+            },
+        },
+    };
+    let document = ClientDocument::new(vec![method], vec![ordinary, settings], Vec::new())?;
+    let installation = ClientInstallation::new(
+        PluginAddress {
+            node,
+            plugin: night(),
+            generation,
+        },
+        document.required_client(),
+        document,
+    )?;
+    Ok(PluginCatalog {
+        generation: PluginGeneration::new(1),
+        catalog: ClientCatalog::new(node, vec![installation])?,
+        may_invoke: true,
+    })
+}
+
+#[gpui::test]
+fn plugin_row_opens_its_settings_namespace_and_invokes_its_declared_action(
+    cx: &mut TestAppContext,
+) {
+    use crate::routes::Route;
+    use vessel_app_link::Command;
+    use vessel_app_view::{Fleet, Machine, Reach};
+    use vessel_proto::plugins::{InvokeContext, RuntimeGeneration};
+
+    crate::shell::language_tests::init(cx);
+    let (link, mut commands) = Link::detached(16).unwrap();
+    let (probe, cx) = cx.add_window_view(move |window, cx| Probe {
+        shell: cx.new(|cx| Shell::with_test_link(window, cx, link)),
+    });
+    let shell = probe.update(cx, |probe, _cx| probe.shell.clone());
+    let handle = cx.update(|window, _| window.window_handle());
+    assert!(cx.simulate_accessibility_activation(handle));
+    let node = vessel_proto::NodeId::random();
+    let generation = RuntimeGeneration::random();
+    let catalog = fixture_settings_catalog(node, generation)
+        .unwrap_or_else(|error| panic!("settings catalog fixture: {error}"));
+    cx.update(|window, cx| {
+        shell.update(cx, |shell, cx| {
+            opened(shell);
+            shell.route = Route::Settings;
+            shell.fleet = Fleet {
+                machines: vec![Machine {
+                    connection_epoch: None,
+                    node: Some(node),
+                    name: "laptop".into(),
+                    reach: Reach::Online,
+                    sessions: Vec::new(),
+                    agents: Vec::new(),
+                    protocol: Some(vessel_proto::PROTOCOL_VERSION),
+                    version: None,
+                }],
+                read_at: None,
+            };
+            for (machine, read) in shell.areas.plugin_catalogs.sync(&shell.fleet) {
+                let _watch = shell.areas.plugin_catalogs.answered(
+                    &machine,
+                    read.ticket,
+                    Ok(Reply::Catalog(catalog.clone())),
+                );
+            }
+            shell.plugins_menu_activate(night(), point(px(200.0), px(120.0)), window, cx);
+        });
+    });
+    cx.run_until_parked();
+    let row = cx.debug_bounds("menu-row-3").unwrap();
+    cx.simulate_click(row.center(), Modifiers::none());
+    cx.run_until_parked();
+    shell.read_with(cx, |shell, _| assert_eq!(shell.route, Route::Plugin));
+    let action = cx.debug_bounds("plugin-control-button-apply").unwrap();
+    cx.simulate_click(action.center(), Modifiers::none());
+    let (machine, call) = std::iter::from_fn(|| commands.try_recv().ok())
+        .find_map(|command| {
+            if let Command::PluginCatalog(ask) = command
+                && let Request::Invoke(call) = ask.request
+            {
+                Some((ask.machine, call))
+            } else {
+                None
+            }
+        })
+        .unwrap();
+    assert_eq!(machine, MachineKey::from_book("laptop"));
+    assert_eq!(call.plugin, night());
+    assert_eq!(call.generation, generation);
+    assert_eq!(call.method.as_str(), "night.apply");
+    assert_eq!(call.context, InvokeContext::Global);
 }

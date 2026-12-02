@@ -27,6 +27,8 @@
 //!   deadline inside it).
 
 use vessel_app_view::devices::{MachineKey, Ticket};
+#[cfg(not(target_arch = "wasm32"))]
+use vessel_app_view::plugins::{DocumentReply, DocumentRequest};
 use vessel_app_view::plugins::{Problem, Reply, Request};
 
 /// One plugin call to one machine.
@@ -71,9 +73,11 @@ fn bound(request: &Request) -> std::time::Duration {
         Request::List | Request::ReadSwitch | Request::Logs(_) | Request::Catalog => {
             Duration::from_secs(15)
         }
-        Request::Switch(_) | Request::Install(_) | Request::Act(..) | Request::Invoke(_) => {
-            Duration::from_secs(60)
-        }
+        Request::Switch(_)
+        | Request::Install(_)
+        | Request::Act(..)
+        | Request::Invoke(_)
+        | Request::Document(..) => Duration::from_secs(60),
         Request::Watch(_) => Duration::from_secs(40),
     }
 }
@@ -83,13 +87,49 @@ impl crate::State {
     /// Ask the machine on a task of its own; the answer comes back as the
     /// event `answered` makes.
     pub(crate) async fn plugins(&self, ask: Ask, answered: fn(Answer) -> crate::Event) {
+        let deadline = bound(&ask.request);
+        if let Ask {
+            machine,
+            ticket,
+            request: Request::Document(context, request),
+        } = ask
+        {
+            let selected = if context.machine() == &machine {
+                self.selected_connection(&context).ok()
+            } else {
+                None
+            };
+            let Some(client) = selected else {
+                self.emit(answered(Answer {
+                    machine,
+                    ticket,
+                    result: Err(Problem::Offline),
+                }))
+                .await;
+                return;
+            };
+            let events = self.events.clone();
+            drop(tokio::spawn(async move {
+                let result = tokio::time::timeout(deadline, document_call(&client, request))
+                    .await
+                    .unwrap_or(Err(Problem::TimedOut));
+                let _closed = events
+                    .send(answered(Answer {
+                        machine,
+                        ticket,
+                        result,
+                    }))
+                    .await;
+            }));
+            return;
+        }
         let Ok(client) = self.client(ask.machine.as_str()).cloned() else {
             self.emit(answered(ask.refused(Problem::Offline))).await;
             return;
         };
         let events = self.events.clone();
         drop(tokio::spawn(async move {
-            let result = tokio::time::timeout(bound(&ask.request), call(&client, ask.request))
+            let result = tokio::time::timeout(deadline, call(&client, ask.request))
                 .await
                 .unwrap_or(Err(Problem::TimedOut));
             let answer = Answer {
@@ -158,8 +198,29 @@ async fn call(client: &vessel_client::NodeClient, request: Request) -> Result<Re
             .call(invoke)
             .await
             .map(|answer| Reply::Output(answer.output)),
+        Request::Document(..) => return Err(Problem::Unsupported),
     }
     .map_err(problem)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn document_call(
+    client: &crate::connections::SelectedConnection,
+    request: DocumentRequest,
+) -> Result<Reply, Problem> {
+    use crate::connections::RequestFailure;
+    use vessel_app_view::connection::Refusal;
+
+    match request {
+        DocumentRequest::Read(request) => client.call(request).await.map(DocumentReply::Read),
+        DocumentRequest::Write(request) => client.call(request).await.map(DocumentReply::Written),
+    }
+    .map(Reply::Document)
+    .map_err(|failure| match failure {
+        RequestFailure::Refused(Refusal::Changed) => Problem::Offline,
+        RequestFailure::Refused(Refusal::Closed) => Problem::Dropped,
+        RequestFailure::Call(error) => problem(error),
+    })
 }
 
 /// A call's failure, with the node's words when it gave some.

@@ -34,6 +34,34 @@ A fleet is nodes of this shape: one is the home, the others are members
 that follow it, and calls between nodes go through the home (ADRs 0012
 and 0013).
 
+## Vessel 1.0 GPUI desktop
+
+The Vessel 1.0 GPUI desktop uses its `app → link → Paseo daemon` path.
+The native link owns WebSocket sessions and host multiplexing. Domain adapters
+translate session messages into the native views' data. This workspace and
+its lockfile are under `spikes/native`. See
+[ADR 0128](adr/0128-native-paseo-session-transport.md) for transport ownership,
+authentication and failure semantics.
+
+### Composer
+
+The GPUI Paseo desktop's timeline retains the composer per authenticated
+daemon and original agent ID. The Kit provides the editor and its platform
+input behavior. The native App owns the draft, queue and visible receipt.
+The native Link owns Paseo request/response types, attachment framing and
+dispatch on a validated connection generation. The daemon owns durable
+receipts and timeline entries. See [ADR 0140](adr/0140-paseo-composer-delivery.md)
+for the retry and attachment boundaries.
+
+### Notifications and Usage
+
+The Notices adapter decodes the selected daemon's
+owned notification events and correlated provider Usage updates. The GPUI
+views own their host-scoped lifetime and reuse the kit for presentation.
+The [native workspace guide](../spikes/native/README.md) records the crate
+layout and [ADR 0134](adr/0134-paseo-native-notices-usage.md) records the
+protocol and lifecycle decisions.
+
 ## Crates
 
 `vessel-relay::resolution` owns the shared standard-native resolution lifetime
@@ -53,7 +81,7 @@ the presence of this primitive does not claim their DNS shutdown is wired.
 | `vessel-lsp` | Saved-file language context (M6, ADR 0016): bounded Content-Length transport, typed LSP edge, process actors keyed by workspace/language and shared fairly between allowed roots, conservative launch policy with a once-resolved Rust toolchain and checked Cargo projects, native watches and saved snapshots, progress/diagnostics, query conversion and pagination. No authentication or arbitrary LSP method passthrough. | proto, proc |
 | `vessel-workspace` | Projects' work (milestone 11, ADRs 0023, 0027 and 0030): the `git` program run hardened (argument vectors, prompts, hooks and configured programs off, literal pathspecs, time and output limits, three bounded pools (local, network, clones), the version checked once; before every run in a repository its own configuration listed, the filters and merge drivers it defines turned off on the command line, and a run refused that would start a program or send a credential the repository's configuration names, `git/run/own_config.rs`); status, diffs with typed hunks, log, branches, stashes, commit, fetch, push, pull, switch, rename; worktrees, the "nothing would be lost" inspection, snapshots under `refs/vessel/snapshots`; clones into a temporary folder; every path resolved and checked against its root; file list, read, write, create, rename, delete; the name index and `git grep`; `vessel.toml` and its digest, with bounded metadata styles decoded independently of commands; setup and teardown commands with a bounded log (run without Vessel's credentials and the forge's sign-in, protocol 11); what a pull request needs of a folder (the checkout in one run, a branch's remote and its address, kept out of `Debug`, and its remote-tracking commit; protocol 11). No principal, store or session. | proto, proc |
 | `vessel-pty` | Runs a command in a PTY; byte I/O and resize; on Windows, answers the pseudo console's startup cursor query. Honors the process spec's opt-in diagnostic privacy without changing execution. | proc |
-| `vessel-agent` | ACP client: drives a harness or adapter over stdio and maps ACP updates to `AgentEvent`s; gives MCP servers in `session/new` and `session/load` (milestone 4); the agent's config options (`options`: reported once before ready and on every change, choices applied in the handshake, changes on a running session, ACP's older modes as a mode option) and `probe`, what an agent offers without a session (protocol 9); `history`, a page of the agent's own conversations over `session/list` without a session, behind a cursor of Vessel's (protocol 17, ADR 0053), or a ranked listing (`history/ranked`, ADR 0109): the newest not on the node, each loaded on the listing connection within Paseo's budgets for its first and last prompt, the query matched there, previews kept per account while a conversation's time is unchanged. Since protocol 18 (ADR 0057) `Driver` picks the protocol a session, a probe or a listing speaks (`spawn_with`, `probe_with`, `history_with`): ACP (`driver`) or a direct driver of its own module (`codex`, `claude`, `opencode`), behind the same seam; a driver not built yet is refused before its agent starts. `codex` (ADR 0057, slices 1 and 2): Codex's app-server over JSON-RPC lines (`wire`), the protocol subset as types checked against Codex 0.166.0's schema (`protocol`, `contract`, `schema/app-server.json`), its messages as events (`mapper`), the session's mode option with codex-acp's values (`mode`), its approvals and questions held for a person under node-minted ids (`asks`), and the session loop (`session`). A launch a direct driver cannot honour (a choice it does not offer, a fork it cannot make, its private file) is refused before anything is spawned (`LaunchRefusal`). The private launch file goes through `vessel-harness` (`claude_mcp_file`, `McpFile`), the one owner of that format and of the file's checks, hence the dependency. | proto, harness, proc |
+| `vessel-agent` | ACP client: drives a harness or adapter over stdio and maps ACP updates to `AgentEvent`s; gives MCP servers in `session/new` and `session/load` (milestone 4); the agent's config options (`options`: reported once before ready and on every change, choices applied in the handshake, changes on a running session, ACP's older modes as a mode option) and `probe`, what an agent offers without a session (protocol 9); `history`, a page of the agent's own conversations over `session/list` without a session, behind a cursor of Vessel's (protocol 17, ADR 0053), or a ranked listing (`history/ranked`, ADR 0109): the newest not on the node, each loaded on the listing connection within Paseo's budgets for its first and last prompt, the query matched there, previews kept per account while a conversation's time is unchanged. Since protocol 18 (ADR 0057) `Driver` picks the protocol a session, a probe or a listing speaks (`spawn_with`, `probe_with`, `history_with`): ACP (`driver`) or a direct driver of its own module (`codex`, `claude`, `opencode`), behind the same seam; a driver not built yet is refused before its agent starts. `codex` (ADR 0057, slices 1 and 2): Codex's app-server over JSON-RPC lines (`wire`), the protocol subset as types checked against Codex 0.169.0's schema (`protocol`, `contract`, `schema/app-server.json`), its messages as events (`mapper`), the session's mode option with codex-acp's values (`mode`), its approvals and questions held for a person under node-minted ids (`asks`), and the session loop (`session`). A launch a direct driver cannot honour (a choice it does not offer, a fork it cannot make, its private file) is refused before anything is spawned (`LaunchRefusal`). The private launch file goes through `vessel-harness` (`claude_mcp_file`, `McpFile`), the one owner of that format and of the file's checks, hence the dependency. | proto, harness, proc |
 | `vessel-session` | Session actors: owns the process, assigns `EventSeq`, keeps a ring cache, broadcasts, hands every record to the node for persistence; each session's place on the board (`board`, the reducer ported from agent-orchestrator, fed by `activity`, protocol 8, and by the pull request the node gives a live session through a watch, protocol 11); the agent's options logged as `options_changed`, titles (`renamed`, from the first prompt or a rename), the choices a session carries on, and probing an agent (protocol 9); terminals beside sessions (`terminals`, protocol 11, ADR 0031): a shell in a PTY or a script's run piped in its own process group, each an actor with a ring bounded by records and bytes, and a service's restarts with backoff; which turn a prompt started or joined, for whoever asked (`delivery/tickets`, protocol 11); parking an idle agent and waking it (`parking`, protocol 14, ADR 0038): the route a handle sends through (`Live`, `Moving`, `Parked`), each actor's own idle timer, and a park or a wake reusing a move's stop and start with the session's current choices and harness session id; reloading (`reload`, TRACKER 803, ADR 0110): a move's stop and start on the same conversation with a fresh launch, the replay gathered and only what the agent's history has beyond the log's exact user prompts appended (`reload::prompts`, `reload::rehydrate`); rewinding (`forking`, protocol 14, ADR 0052): a move's stop and start with a fork of the conversation at a turn's end, the old conversation started again on any failure, and a fork's start (`ForkStart`: `session/fork`, its `forked` record, its check's replay dropped); one agent per conversation (`runtime/claims`, protocol 17, ADR 0053): a start that resumes a conversation or a move claims it under every profile its files are linked into, refused while another live session holds it there; which protocol drives a session (`runtime/drivers`, protocol 18, ADR 0057): the node's setting, the drivers this build offers and the installed agent's version, chosen at its first launch and kept for its life. | proto, harness, pty, agent, proc |
 | `vessel-store` | Data directory (`node.id`, `token`, `node.key`, `vessel.db`, `profiles.toml`, `settings.json`: the node settings a person changed, protocol 12, `mcp/`, `uploads/`) and its locks, SQLite event log (schema 2: paired devices; schema 3: sessions' current profile and creator; schema 4: where a session came from, `origin` and `via`, protocol 6; schema 5: a session's model route; schema 6: a session's current title and the choices of its last options report, protocol 9; schema 7: the conversation's projections, the marks and attachments; schema 8: retention's order; schema 9: projects, worktrees and approved command sets, protocol 10; schema 10: pull request feedback, protocol 11; schema 11: the set an approval covered; schema 12: schedules and their runs, saved prompts, hooks with their deliveries and keys, protocol 11, a run about to be made written in the commit that takes its due time; schema 13: the search index of every session's messages, protocol 12), the `workspace/` folder of worktrees, setup logs and git's empty hooks folder, the `probe/` directory agents are probed in, `attachments/` (kept and read back without following a link, protocol 10), retention, restart recovery. | proto, proc |
 | `vessel-node` | `vesseld`: config, auth, HTTP/websocket server (`direct`: its own accept loop, sockets bounded in all and per address from `accept`, a deadline on a request's headers), `Handler` implementation, persistence and subscription plumbing; devices, scopes and the secure gateway, and `vesseld relay` (milestone 3); harness profiles (`profiles`: `profiles.toml`, `profile.list`/`reload`, what `session.create` launches with, what `session.move_profile` moves to), agent principals (`agents`: a credential per session, grants, limits, ownership) and fleet sync (`fleet`: the home publishing `fleet.toml`'s sources and serving `fleet.*`, members joining, pulling, applying into every profile's home and reporting; this node's secrets) (milestone 4); transfers (`transfers`: `session.export`/`memory.export` snapshots held for whoever opened them, `transfer.read`/`close`, expiry, and `session.import`/`memory.import` pulling through a `Source`: this node, or another through the envelope as the caller) (protocol 6, F4); `envelope` and `fleet/links` (protocol 6, Track X): `fleet.forward`/`relay`/`deliver` with the delegated principal (the delivering device's scopes ∩ the origin's, ownership and agent limits applied to the origin), the mutual grant (`fleet.grant`, `fleet/granted.json` on a member, `fleet/grants/` and the binding record `fleet/bindings.json` on the home, `fleet.forget`, which withdraws the home's outstanding invitations, and `fleet.callback`, the home's relays and a relay ticket for a member with no route of its own, which `relays` links to: `fleet/links/callback.rs`), `fleet.peers`/`nodes`, and `session.read` waiting with its shares (`waits`). Model routing (`models`: `models.toml`, the loopback proxy, model tokens, limits, `ModelCall` records, `model.list`) (milestone 5, ADR 0015). Protocol 9 (ADR 0022): `service/options` (`harness.options`, `session.options`, `session.set_option`, `session.rename`) and `probes` (what each agent offers, probed once for concurrent callers and kept ten minutes). Protocol 10 (ADRs 0023, 0027): `workspace` (who may call: agents refused all but orchestration in `guard`; roots refused; the registry of projects, worktrees and approvals; clones and setups as tasks; tidying a session's worktree; a session's `place` resolved into `cwd` and notices) and `service/{projects,worktrees,git,files}`. Protocol 11 (ADR 0029): `forge` (one watcher task: sessions placed in a project or worktree read for their branch and remote, watches keyed by repository and branch, at most 64, a person's first; conditional looks with backoff; each live session's view handed to its actor; feedback through the queue; `pr.open` and `pr.merge` run in the caller's call) and `service/forge`; Protocol 11 (ADR 0031): `terminals` (where one may be opened and by whom, the limits, the environment without Vessel's credentials, the registry, a script's plan under its approval, the port scanner) and `service/{terminals,scripts}`. Protocol 11 (ADR 0033): `automation` (the scheduler: one task owning every schedule, an index of due times it sleeps on, the room it hands out in due order (four runs at once, eight scheduled sessions in their first turn), what a run came to; `time`: a cron's next wall-clock minute in a zone from `jiff`'s bundled database, daylight-saving gaps and folds, missed due times; who may change what; how a session's records read to a follower; `prompts`: saved prompts' names, bound and revisions under one lock; `notices`: the starter told, its bounds and its words) and `service/{schedules,scheduled,followed,prompts,notices}` (the calls, a run made as its definer through the service's own checks and its session followed and put away, a saved prompt's spec checked as `session.create` would check it, and a told turn followed until its starter has heard). Protocol 12: `service/search` (ADR 0037: a named session must exist, two searches at once) and `service/parking` (ADR 0038: `session.park`/`wake` through the session's handle; a drain for an update not waiting for parked sessions); `settings` and `service/settings` (`node.settings`/`set_settings`: `--park-after` with what a person saved in `settings.json` laid over it, written then applied to the runtime's watch under one lock; protocol 18's drivers, `direct` refused while this build does not offer it); `service/forking` (ADR 0052: a turn's point read from its `turn_ended` record, a fork created through `session.create`'s own path, a rewind handed to the session's actor with the count of file changes it leaves); `service/history` (ADR 0053: `agent.history` through the probe's launch, `in_vessel` from the sessions; ADR 0109: a ranked listing given the account's known conversations, sorted newest first, four at once and sixteen waiting in `places`, which keeps the previews).  What a probe's handshake said of an agent reaches the node as `vessel-agent`'s typed outcomes (`readiness`, `probes`: `ProbeError`, `Disconnect`, `Refusal`; protocol 11's `agent.status`, ADR 0032), and the calls that start an agent's work through the session runtime name its inputs (`service/history`: `HistoryFrom`, `Ranked`; `service/forking`: `ForkFrom`; the side questions: `PromptContext`); the node decides nothing about ACP itself. ADR 0111: an agent's diagnostic (`service/agent_diagnostic`: `agent.status`'s facts, search-path matches and a forced probe through `Probes::refresh`), the report's added sections (`diagnostics/more`) and the node's own log (`service/node_log`, the file its standard error is). ADR 0115: `plugins` (the plugin host: `plugins/installations.json` written by it alone, owner-only; `vessel-plugin.json` manifests and their refusals, Paseo's included; directory sources with `~`; one run per installation, a client document or a helper started with a cleared environment under `vessel-plugin`'s supervisor; Paseo's running/disabled/failed; one change at a time; the switch from `settings.json` applied in the background; a generation for `plugin.watch`; `plugins/catalog`: the running installations' declarations for `plugin.catalog`, each entry left out for a caller older than the kinds it uses, and a running helper's declared methods for `plugin.invoke`, failures as safe classes; `plugins/settings`: the settings documents the node keeps for its helpers in `plugin-settings/<id>/`, parsed and migrated by the helper, revisioned, one lock per installation, `plugin.settings.*`) and `service/plugins` (`plugin.*`, paths and errors for administrators only, caller text bounded). ADR 0089: `agent_hooks` (Paseo's agent hook event maps for Claude Code, Codex and `OpenCode`, and the installer the "Terminal agent hooks" setting runs: each agent's home as the node starts it, Vessel's exact command form as its marker, quoted so Paseo's marker never matches it, unchanged values written back byte for byte beside Paseo's entries, a one-time `.vessel-backup` made with `create_new`, a linked file written through to its target, one worker applying the latest state wanted, `VESSEL_HOOK_CLI` set in a terminal to the `vessel` beside `vesseld`, an invalid file left untouched). | proto, rpc, harness, session, store, secure, relay, fleet, client, lsp, llm, workspace, forge, proc, agent, plugin |
@@ -64,7 +92,7 @@ the presence of this primitive does not claim their DNS shutdown is wired.
 | `vessel-fleet` | Fleet bundles (milestone 4, ADR 0012): the home's sources into a manifest and a content-addressed blob store; plan and apply into harness homes with recorded hashes (`managed.json`), local edits kept with the incoming version beside them, symlinks never followed, targets linked to the sources left alone; skills named by `SKILL.md`; MCP secret references resolved at launch; transfers as file sets (`snapshot` into a staging store within protocol 6's limits, `place` into a home never overwriting: a session whole or not at all, memory beside what differs). | proto, harness |
 | `vessel-mcp` | `vessel mcp` (milestone 4, ADR 0013): the MCP server (stdio, on `rmcp`) a node attaches to every session as `vessel`; each tool is one call through the session's agent principal; `list_projects`, `list_worktrees`, `create_worktree` (following setup) and `create_session`'s `project`/`worktree` (protocol 10); `get_pull_request` and `open_pull_request` (protocol 11: an agent's open never pushes; merging and feedback are not offered); `create_terminal`, `list_terminals`, `read_terminal`, `write_terminal` (marked destructive and open-world), `close_terminal` and `list_ports` (protocol 11, ADR 0031: only where both profiles set `agent_terminals`, only its own, opened in the session's workspace from protocol 40, TRACKER 832; scripts are not offered); the schedule tools, `list_saved_prompts` and `notify` on a prompt, on the agent's own node (protocol 11, ADR 0033). | proto, client |
 | `vessel-llm` | Model APIs for the node's routing proxy (milestone 5, ADR 0015): Server-Sent Events decoded from any chunking and encoded (`sse`); the Anthropic Messages, `OpenAI` Responses and Chat Completions wire types, open to kinds Vessel does not know yet (`wire`); a neutral request and stream, the translators between them, a same-API passthrough and the upstream client (`client`: rustls with the platform's roots, no redirects or proxies, timeouts to connect, to the first byte and between bytes, bounded bodies, retries only before the first byte, errors classified with the key stripped). Bounded tool-free complete replies retain explicit finality and safe diagnostics. Nothing about sessions, nodes or harnesses. | proto |
-| `vessel-forge` | Pull requests on a forge (milestone 11, track B2, ADR 0029): one object-safe trait (`Forge`), GitHub behind it (REST for conditional reads and writes, one GraphQL read, a merge pinned to its head), a remote's URL read into its repository, signing in with a token the binary found or the machine's `gh` (a token only in a sensitive header, never logged, kept five minutes), one bounded HTTP client (four slots, one kept for a person; same-origin redirects; 4 MiB bodies; per-host token bucket, quota floor and cooldowns), and an in-memory forge for tests (feature `fake`). ADR 0060 adds `fake/seed`: bounded, versioned files seed that same provider, with per-repository failures and refused merges. The separate `vessel-forge-fixture` node executable requires `vessel-node/forge-fixture`, explicit scratch paths and loopback listeners; product `vesseld` has no fake-provider selector. No new crate dependency edge. Nothing about sessions, the store or principals. | proto, proc |
+| `vessel-forge` | Pull requests on a forge (milestone 11, track B2, ADR 0029): one object-safe trait (`Forge`), GitHub behind it (REST for conditional reads and writes, one GraphQL read, a merge pinned to its head), a remote's URL read into its repository, signing in with a token the binary found or the machine's `gh` (a token only in a sensitive header, never logged, kept five minutes), one bounded HTTP client (four slots, one kept for a person; same-origin redirects; 4 MiB bodies; per-host token bucket, quota floor and cooldowns), and an in-memory forge for tests (feature `fake`). ADR 0060 adds `fake/seed`: bounded, versioned files seed that same provider, with per-repository failures and refused merges. The explicit change-request watch uses the authenticated GitLab reader and GitHub timeline reads for typed digest observations (ADR 0029). The separate `vessel-forge-fixture` node executable requires `vessel-node/forge-fixture`, explicit scratch paths and loopback listeners; product `vesseld` has no fake-provider selector. No new crate dependency edge. Nothing about sessions, the store or principals. | proto, proc |
 | `vessel-web` | `vessel ui`'s server (milestone 7, ADR 0017): loopback only, one-use bootstrap and mutual session proofs, bounded pre-auth transport, `Host`/`Origin` checks and security headers, the single-page app embedded at build time (`web/dist`, or a placeholder page; each text file with the brotli and gzip forms the web build made, one chosen per request by `Accept-Encoding`, milestone 11), the browser's websocket, and the bridge to the book's nodes: one shared connection per node with its state pushed to every tab, calls forwarded as typed `Call`s, session streams (and terminals', `follow_terminal`, protocol 11) that resume, and the bridge's own ops (the book's nodes, pairing, QR codes, and the book's edits: forget, rename, default, milestone 10; the page's preferences and drafts, kept in files and pushed to every tab, and the index's first paint, milestone 11, ADR 0028). The CLI gives it the nodes, and makes the book's edits with `BookFile`, through `NodeSource`. | proto, client |
 | `vessel-cli` | `vessel` binary: commands, interactive attach, `vessel mcp`, `vessel init` (first-run setup, milestone 4); `vessel models`, each profile's route in `vessel profiles` and model calls in `vessel log` (milestone 5); `vessel ui` (milestone 7); `vessel project`, `vessel worktree` and `vessel run --project/--worktree/--new-worktree` (milestone 11); `vessel pr` (list, show, open, merge, feedback, status), `vessel shell`, `vessel script`, `vessel ports`, `vessel schedule` and `vessel prompt` (protocol 11); `vessel search`, `vessel session park/wake/fork/rewind`, `vessel node settings` (`--driver`, protocol 18) and `vessel history` (protocol 12); `vessel session compare` (ADR 0046), a bounded manifest and one common input with complete partial-result reporting; `vessel plugin ls|install|enable|disable|reload|remove|logs|init` and `vessel node settings --plugins on|off` (ADR 0115); `vessel hooks <agent> <event>`, which an agent's hook runs to report its terminal's activity over the terminal's capability, silently (ADR 0089). | proto, client, node, remote, mcp, harness, web |
 | `vessel-testkit` | Fake harnesses (`fake-tui`, `fake-acp`, which also make one model call through a routed session's proxy on `model <text>`, milestone 5), `fake-ssh` for tests and `fake-provider` for the model routing smoke; with the `relay` feature, a relay that misbehaves on command; with the `upstream` feature, a model provider on loopback answering with scripted streams, errors, drops, silences and hangs (milestone 5). The fakes report the environment, arguments, MCP servers, loaded session id and working directory they got (milestone 4). With the `authority-fixtures` feature, typed caller-authority fixtures built from `vessel-proto`'s types (protocol 20); the fake binaries keep no wire dependency. | proto |
@@ -211,6 +239,17 @@ owner while the source adapter retains vendor/schema/credential-use ownership.
     which keeps it. At start a run left `making` is marked `interrupted`;
     an agent's schedules go when its session ends.
 
+The stdio MCP tool `inspect_schedule` reads the same node through
+`schedule.get` and `schedule.runs`. It returns the definition and state
+beside the bounded run records and their session links. Its new-session
+target filter follows Paseo's inspect entry point. The existing run-only
+tool still reads heartbeat records.
+
+For launch-profile discovery, MCP `list_profiles` projects the existing
+`profile.list` summary into names, labels, harnesses and model route names.
+This gives `create_schedule` callers a profile selector from the same
+node without sending profile environment metadata.
+
 The browser's `/schedules` route uses the existing React shell, fleet
 store and typed Bridge to read each connected machine. The controller
 in `web/src/data/schedules` matches list replies to their connection and
@@ -222,6 +261,23 @@ the heartbeat sheet uses `schedule.update_cadence` and verifies the
 owner-preserving receipt. ADR 0033 governs ownership and execution.
 The [web schedules plan](plans/web-schedules.md) records the
 consumer choices and verification.
+
+The CLI's `schedule cadence` command uses the same revisioned
+`schedule.update_cadence` call as the native heartbeat editor. The node
+validates the stored target and preserves the definer.
+
+The native **View runs** action reads `schedule.runs` using the existing
+Schedules actor and read budget. The history visit keeps its originating
+admission and ticket, so losing a connection removes the associated
+results. Its view prepares display labels and session IDs from the
+recorded outcomes. See [the native schedules plan](plans/app-schedules.md).
+
+The Vessel 1.0 GPUI desktop's Paseo route uses a separate typed Link
+adapter for list, inspect, logs and patch writes. The selected host's
+connection generation scopes all requests and replies. The app owns the
+screen and retained form, while the TypeScript daemon owns execution and
+stored history. [ADR 0072](adr/0072-schedules-screen.md#vessel-10-gpui-using-the-paseo-daemon)
+explains the wire and mutation choices.
 
 ## Speed
 
@@ -1198,6 +1254,14 @@ indexed read returns the totals, per-agent/profile groups and one session
 page. `service::usage` applies principal restrictions and strips every
 cost projection without operate scope. `vessel-client::usage` and
 `vessel usage machine|agent|session` share that destination-side contract.
+
+`vessel usage ls` and `usage inspect` use the separate account-report calls
+`usage.reports` and `usage.inspect`. The CLI keeps the report ID opaque and
+uses cached discovery before exact lookup because a restarted node may have
+no saved binding index yet. Only an explicit refresh reaches the node's
+refresh path. The response keeps current failure and retained success
+separate. The same typed account-report service feeds the app views and
+supplies the scope-filtered value for CLI JSON output.
 `usage::money` validates exact Decimal inputs (`rust_decimal`, MIT),
 accumulates bounded integer multiples of 1e-28 (`num-bigint`, MIT OR
 Apache-2.0), and checks the final finite-number decimal spelling. A unit
@@ -1273,6 +1337,17 @@ inspect, install, enable, disable, reload, remove and watch, served by the
 node's plugin host. Later native registry and catalog layers consume this
 one contract rather than defining their own plugin identities.
 
+Native workspace headers and the session composer resolve direct actions
+through the current plugin catalog and the existing workspace membership
+projection. Pills also bind to the selected composer agent. Selection
+re-resolves the captured declaration before it opens a plugin screen or
+sends `plugin.invoke` through the existing link (ADR 0115).
+
+Native Settings › Plugins resolves a running installation’s settings
+screens in their own catalog namespace. The screen holds the selected
+host and helper generation while using the existing native surface
+renderer and typed global invocation path.
+
 The separate `spikes/native` workspace keeps UI and I/O out of
 `vessel-app-view`. Its localization build script reads the Fluent source
 catalog, validates translations and generates typed accessors; only embedded
@@ -1323,6 +1398,11 @@ wire method or store is introduced. Startup, tick, reload, retry and edit reads
 share a fixed book path and the same typed boundary. Syntax failures reuse the
 shared safe `FileFault` projection; other file failures use closed reasons.
 A failed edit does not refresh or mutate the existing clients or session follow.
+
+Settings › Terminals uses the selected host's authenticated settings link to
+read and patch its terminal agent hook policy (ADR 0089). The node owns the
+settings writer and hook application. The control displays the confirmed
+policy, while the terminal profiles editor keeps its independent snapshot.
 ## Side questions (milestone 12, protocol 19)
 
 ADR 0045 keeps side questions in a separate native session. The optional
@@ -1405,6 +1485,12 @@ versioned, bounded as the web bridge bounds the page's; a file that does
 not read is set aside, never overwritten). Up and Down in an empty session
 composer walk the messages sent in it (`view::composer::recall`, Paseo's
 `ComposerRecall`); a recalled message is not a draft until it is edited.
+
+The context tray binds its localized open names through the kit's `PillOpen`
+to the callbacks that carry the presented draft and attachment incarnation.
+Browser-element, pull-request context and chat-history pills use the local
+snapshot preview. Review feedback opens the workspace's Changes panel.
+Workspace-file pills are file references and have no open action.
 
 ## Protocol 13: schedule preview (N3)
 
@@ -1597,6 +1683,13 @@ returning the existing non-serializable `ResolvedValue` for internal header
 consumers. The `secret_value` wire-copy wrapper delegates to it; no new RPC
 can read a secret and storage/refusal behaviour is unchanged.
 
+## Waiting on structured session activity
+
+The CLI takes the node's existing session activity and log cursor together,
+then follows the log if it still has to wait. Transition events prompt an
+activity read, so a just-completed turn does not look idle if a queued turn
+has already started. See [ADR 0024](adr/0024-prompt-delivery-and-the-queue.md#waiting-from-the-cli).
+
 ## Session creation labels (ADR 0063)
 
 `vessel-proto::labels` validates the bounded label map before creation.
@@ -1608,6 +1701,20 @@ including nested transfer replies and saved/scheduled session specs. One
 optional version constant is assigned at integration; no dependency edge changes.
 Filtering and patch/event ingress follow in the next slices.
 
+## Initial prompt on CLI launch
+
+`vessel run --prompt` uses the ID returned by session creation for one plain
+structured input call. A delivery failure retains the confirmed ID and the
+typed call error. See [ADR 0024](adr/0024-prompt-delivery-and-the-queue.md#initial-prompt-on-cli-launch).
+
+## One-shot terminal input
+
+`vessel shell send-keys` resolves a terminal ID or unique prefix through
+the node's terminal list, then submits literal text and named keys in one
+bounded `terminal.send`. `vessel-client::NamedTerminalKey` keeps the
+one-shot encoding shared with the existing MCP terminal tool. Interactive
+clients derive input from their live terminal state independently.
+
 ## Staged project-file terminal contract (ADR 0066)
 
 `vessel-workspace::project_file::terminals` owns TOML terminal decoding and
@@ -1617,7 +1724,23 @@ The node describes that snapshot through the existing project-command path;
 reply adaptation refuses it to peers without the assigned field version.
 The CLI's `file_terminals` formatter makes those commands visible. Runtime
 terminal creation, service-port assignment and health are later changes.
+
+### Checkout service lifecycle
+
+`vessel script list --services` uses `script.list` to read the checkout
+resolved by the node from the selected project or session. The response
+contains configured definitions and the registry's terminal observations.
+The CLI's `terminals::service_status` projects one row per name. A live
+supervisor takes priority over retained history and keeps its ID across
+child restarts. The terminal actor's typed phase exposes the attempt.
 No dependency edge, external dependency or store schema changes.
+
+## Pull request check details
+
+The pull request pane calls the session-scoped `pr.check` RPC (ADR 0088).
+The node admits check IDs from the watched pull request. The GitHub
+adapter reads the check and annotations, resolves any missing workflow
+ID using the check suite, then fetches bounded failed-job log tails.
 
 ## Project pull-request values (ADR 0061, transport pending)
 
@@ -1640,6 +1763,12 @@ Both settings replies use the recursive peer projection to omit the field
 below its assigned version. The explicit settings read also requires that
 version. Page and CLI clients treat a missing field as default Off only
 after that read succeeds.
+
+## Reloading an agent from the CLI
+
+The CLI's `session reload` sends the node's existing authenticated reload
+operation and reports the returned log position. Reload and provider replay
+belong to the session runtime. See [ADR 0110](adr/0110-reloading-an-agent.md#cli-entry-point).
 
 ## Ended conversations in the page (ADR 0036 amendment)
 
@@ -1834,6 +1963,33 @@ refused before lookup; a forwarded person-origin call holds the intersected
 scopes and reads without the long poll. Protocol 25 covers the six metadata
 methods. Public workspace creation and lifecycle routes remain separate.
 
+The CLI's `workspace list` and `workspace show` use the selected connection's
+node identity and the typed registry list and get calls. The node owns
+visibility and lifecycle filtering. The CLI prints the node ID alongside
+workspace IDs because distinct nodes can have the same display name and
+distinct workspaces can share a directory. The exact lookup accepts archived
+records for inspection. The CLI's `workspace list --archived` requests the
+archived lifecycle from that same host and keeps the foreground default.
+It exposes exact recovery targets even when the recorded backing has been
+removed. Physical recovery eligibility still belongs to the node's checkout
+and lifecycle checks. Older nodes report the existing protocol error.
+`workspace rename` also uses that connection and the exact workspace ID.
+The node accepts writes only for active records and commits the title through
+the registry revision check. The CLI parses a title into the shared one-line
+type and prints the acknowledged descriptor. An explicit `--reset` clears the
+override so a client can use its automatic name again.
+
+The native workspace header's **Workspace actions → Rename workspace** uses
+the same registry write. The followed registry supplies the active workspace's
+name and exact session membership. The form captures that workspace and the
+original authenticated connection. The link rechecks membership and active
+state on that connection before sending the write. It accepts only the exact
+workspace and title in the acknowledgement, and the form checks its request
+ticket and live admission before closing. **Reset to default** sends an
+explicit empty override. The followed registry updates the header and history
+on its next snapshot. Reusing that follow avoids a second cache and currently
+requires a node supporting workspace labels (protocol 28).
+
 Runtime registration (ADR 0106) registers a project root when `session.create`,
 `terminal.create` or `script.run` starts work there, and at node start for stored
 placed sessions. Failure is logged and allows the start. The Store derives legacy
@@ -1850,7 +2006,9 @@ archive against late actor registration. Managed backing is removed under a
 private exact archive claim with the existing Git, trust and occupancy checks.
 Automatic archive uses the session actor's idle-stop command and defers for
 live foreign membership. The startup coordinator reconciles run receipts and
-starts watching deferred members before scheduler dispatch. Archived backing
+starts watching deferred members before scheduler dispatch. Managed provision
+recovery requires the exact retained checkout's registered Git backing before
+publishing an interrupted reservation. Archived backing
 debt retains live capacity. The Store prunes settled history and retired
 receipts together once no caller pins them. Boot recovery checks explicit
 workspace ownership when it projects and claims pending turns. It uses the
@@ -2071,6 +2229,16 @@ injects `vessel-node::http_resolution`'s reqwest adapter into the one persistent
 both source owners end, before node stop completes. Without injection Harness
 builds no client (Unsupported), never reqwest's default resolver.
 
+## Native Source recovery
+
+The native Files viewer owns the editor and its workspace-relative file.
+Retry is bound to that opening and reuses the bounded Source read. The
+editor model gates the transition from Failed to Loading and installs the
+successful disk content through its normal read path.
+A confirmed missing `file.read` anchors that same viewer's finite
+`file.observe` at Missing. Reappearance goes through the usual
+reconciliation, preserving any already loaded draft.
+
 ## Page workspace preferences
 
 The UI bridge keeps terminal scrollback and per-action workspace destinations
@@ -2221,6 +2389,19 @@ resolution runs through its existing profile and secret owners. The session
 task owner keeps replacement credentials through the actor's settlement.
 See [Host Vessel tools](plans/host-vessel-tools.md).
 
+The native Settings › Agents page reads that switch and the supported prompt
+transports with its ordinary settings request. Link binds those operations to
+the selected connection. The system prompt editor separately reads the exact
+saved text over the Admin RPC and applies only its own patch. See
+[ADR 0125](adr/0125-native-host-agent-settings.md) for the receipt and draft
+boundaries.
+
+Restart recovery uses an explicit capability-bearing read on the same
+selected connection. Its Link adapter reads back after a failed write
+because the node can save Off before cleanup fails. View keeps the
+original failure independently of the latest confirmed policy. See
+[ADR 0127](adr/0127-native-restart-recovery-settings.md).
+
 ## Shared runtime preparation view
 
 Runtime executable preparation (`vessel-session::runtime::preparation`) shares
@@ -2273,6 +2454,34 @@ formatter; run-out forecasts have no exact reset hint. Fitting reserves a
 useful track width, never a minimum fill. None of these policies observes
 the DOM, reads device preferences or starts an account lookup.
 
+## Paseo workspace Changes
+
+The native Paseo shell's Changes page reads the selected daemon directory
+from the shared workspace selection. Its Link adapter uses the authenticated
+transport generation for checkout status, structured diff, branch suggestions,
+branch switch and refresh. GPUI uses the existing native change rows, virtual
+list and branch combobox. [ADR 0135](adr/0135-paseo-desktop-changes.md) records
+the ownership boundary and the daemon's finite snapshot constraints.
+
+## Native workspace scripts
+
+Workspace actions opens the existing `Target::Scripts` pane for the
+selected session. The native Link sends `script.list` with that session
+identity. The node resolves the project or worktree and returns the
+project-file projection and retained terminal runs under the existing
+read permission. The panel owns one correlated result and projects rows
+by script name. The pane host keeps layout identity and placement. A
+visible panel uses the shared terminal-list revision as its invalidation
+signal. The revision can change for another checkout, so each refresh
+still reads the exact selected checkout through `script.list`.
+Run uses the displayed row and physical node identity to submit
+`script.run`. The node resolves the session and checks current approval
+and duplicate runs before handing work to the terminal runtime.
+Stop submits `terminal.kill` for the exact run shown in the list. A
+separate terminal-list observation drives the eventual stopped status.
+Restart hands the selected run to `script.restart`, which retains the
+node's approval and predecessor process checks.
+
 ## Native search lifetime
 
 The existing cross-session Searching value belongs once to PaletteArea, outside
@@ -2280,6 +2489,24 @@ the session-owned ConversationArea. Existing Shell search calls, the link and
 the renderer keep their interfaces. Replacing a conversation resident therefore
 preserves debounce, query tickets and merged cross-machine replies. The isolated
 prerequisite and test boundary are in docs/plans/wp-a3-search-residency.md.
+
+Native terminal-tab Find pins the live top row before handing output to
+the background parser. The View viewport uses the same history-row
+identity as manual scrollback, so an append can turn the live pin into
+an ordinary history position. Find can release a pending pin before
+the next grid is published.
+
+## Vessel 1.0 GPUI terminal transport
+
+The Paseo terminal page takes the selected daemon and workspace from the
+GPUI shell. `vessel-app-link::paseo::terminals` observes the collection,
+binds terminal slots to the authenticated connection generation, and
+routes JSON receipts and binary replay. The app's terminal runtime owns
+the existing `vessel-app-view` parser. GPUI draws its snapshots with the
+existing `vessel-app-kit` terminal grid. Input and focus-owned resize
+frames travel back through the same attachment. See
+[ADR 0145](adr/0145-paseo-terminal-streams.md) for the ordering contract and
+recovery rules.
 
 ## Native keyboard ownership
 
@@ -2289,6 +2516,11 @@ view registry/engine projects effective bindings, and one app interceptor
 resolves them to generation-specific feature callbacks. Kit popup focus and
 composition are admission facts; action metadata grants no resource authority.
 
+An open native terminal pane keeps one pending copy of its selected range
+while the parser owns the grid. The pane settles it on its matching parser
+return and clears it when focus leaves, so a late return cannot update
+the clipboard from another tab.
+
 ## Native invitation confirmation
 
 Invitation confirmation uses view::pairing::OfferRoutes to project the existing
@@ -2297,6 +2529,36 @@ browser decoders share this pure projection; only the native Link retains the
 private decoded effect input. Public presentation/Debug cannot carry raw route
 userinfo, paths, query or fragments. This adds no crate edge or pairing effect;
 it is not the ADR0097 authenticated receipt or book upsert producer.
+
+## Native project script declarations
+
+The native project detail reads its script and service declarations from
+the same `project.commands` response used for review. The Settings
+section shares the script description renderer with approval, and gives
+the existing Commands section responsibility for loading and refusals.
+
+## Native Settings machine picker
+
+Settings renders saved book aliases and captures the target for each
+combobox row from the same fleet snapshot. When the person chooses a row,
+the callback checks that saved key against the current fleet. See
+[the machine picker decision](plans/base99-platform-machine-picker.md).
+
+## Workspace titles in native session history
+
+The Sessions page matches workspace titles from the same registry revision
+as the session-to-workspace membership. It reads the existing native
+registry follow for that card's admitted host, keeps chronological order
+and pages the filtered list locally. See
+[the Sessions decision log](plans/wp-sessions.md#workspace-title-search).
+
+## Native per-machine diagnostic export
+
+The application diagnostic asks Link for each machine's typed report on the
+connection captured at the start of the run. Link uses the selected SDK
+request and returns a weak receipt. The sheet checks it before accepting
+the answer and again when copying that machine's report. See
+[the per-machine export decision](plans/base99-platform-host-diagnostic-copy.md).
 
 ## Native Devices regression transport boundary
 
@@ -2312,5 +2574,48 @@ Unary envelope consumes the same weak DeliveryGuard after queue delivery;
 subsequent callbacks/frames check the retained weak proof without lookup or I/O.
 A sealed actor result cannot expose successful data before this check. Pending
 writes become unconfirmed on retirement and never replay; full old contexts
-cannot retire successors. Resident follow remains test-staged. These are source
+cannot retire successors. Exact recorded-session navigation runs the selected
+follow guard for its original connection. General resident follow remains staged.
+These are source
 changes, not default-feature, wasm, runtime or UI evidence.
+
+## Opening a recorded session outside the visible list
+
+The native Schedules history callback passes its recorded session ID and
+original `ConnectionContext` to Sessions navigation. Link checks that exact
+admission, reads `session.get`, and attaches a weak delivery guard to the receipt.
+The app validates the receipt before it changes route. Link checks the same
+context when it dispatches passive reads and follows the existing log. The
+history dialog owns the lookup lifetime and keeps the last confirmed list
+readable when its admission retires. Generic deep links resolve a node
+address across saved aliases. See
+[ADR 0097](adr/0097-multi-route-client-book.md#opening-a-session-on-its-original-admission).
+
+## Native sidebar checkout clipboard
+
+Workspace row actions offer Copy branch name when the session card identifies
+a project checkout or managed worktree on an admitted host. The row binds the
+typed checkout and original connection when its menu opens. Copy uses the
+existing protocol 10 `git.status` read through the selected-connection link
+worker and writes to the GPUI clipboard after validating the returned lease and
+latest request. This lets the node report a branch switch since session start
+and handles detached HEAD without guessing from a folder or saved branch name.
+The on-demand status read has the same concurrency bound and deadline as
+Explorer reads, with no polling and no extra package dependency.
+
+The framed native fixture covers distinct checkouts with the same displayed
+path, detached HEAD, a newer copy request and reusing an alias on a different
+node. Run it with `cargo test --locked --manifest-path spikes/native/Cargo.toml
+-p vessel-app --bin vessel-app sidebar_copy_branch`.
+
+
+## Vessel 1 GPUI desktop
+
+The alternate native app root is selected by the `paseo-desktop` feature.
+The root initializes GPUI and the existing kit, then supplies the selected
+host's Link client and selection entity to each domain mount. The managing
+host supplies the host directory and routes to registered destinations.
+Link manages authenticated connection generations and reconnect. GPUI
+updates the visible status and retains the selected host's pages across a
+reconnect. Each host change allocates a new selection entity and new pages.
+See [ADR 0146](adr/0146-vessel-1-gpui-desktop.md).

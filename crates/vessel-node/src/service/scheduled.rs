@@ -27,7 +27,7 @@ use vessel_proto::{
 };
 
 use super::{NodeService, wire};
-use crate::automation::schedules::{Job, Made};
+use crate::automation::schedules::{Job, Made, RunTurn};
 use crate::error::ServiceError;
 use crate::principal::Principal;
 
@@ -46,8 +46,8 @@ fn skipped(reason: SkipReason) -> Made {
 /// The schedule ends with this run.
 fn ends(error: &WireError, reason: EndReason) -> Made {
     Made {
-        outcome: failed(error, None),
         end: Some(reason),
+        ..Made::outcome(failed(error, None))
     }
 }
 
@@ -151,16 +151,9 @@ impl NodeService {
             Ok(info) => info,
             Err(error) => return Made::outcome(failed(&error, None)),
         };
-        let content = vec![ContentBlock::Text {
-            text: job.definition.prompt.as_str().to_owned(),
-        }];
         let by = crate::profiles::launch::creator(principal);
-        match self
-            .sessions
-            .prompt(info.id, content, Delivery::Queue, by)
-            .await
-        {
-            Ok(_delivered) => Made::outcome(RunOutcome::Started { session: info.id }),
+        match self.prompt_scheduled_session(info.id, job, by).await {
+            Ok(turn) => Made::started(info.id, turn),
             Err(error) => {
                 // Started but never prompted: nothing follows it, so it is
                 // put away now, or each such run would leave one more live
@@ -171,6 +164,25 @@ impl NodeService {
                 Made::outcome(failed(&wire(&error), Some(info.id)))
             }
         }
+    }
+
+    /// Only a prompt that started its own turn can attribute a reply. An
+    /// already occupied new session can still accept a queued prompt, with
+    /// its existing run behavior, but there is no reply reference for it.
+    pub(super) async fn prompt_scheduled_session(
+        &self,
+        session: SessionId,
+        job: &Job,
+        by: Creator,
+    ) -> Result<Option<RunTurn>, ServiceError> {
+        let content = vec![ContentBlock::Text {
+            text: job.definition.prompt.as_str().to_owned(),
+        }];
+        let (delivered, turn) = self
+            .sessions
+            .prompt_tracked(session, content, Delivery::Queue, by)
+            .await?;
+        Ok(matches!(delivered, Delivered::Started).then_some(turn))
     }
 
     /// The previous run's session, when it still keeps this one from
@@ -270,10 +282,15 @@ impl NodeService {
         let by = crate::profiles::launch::creator(principal);
         match self
             .sessions
-            .prompt(session, content, Delivery::Queue, by)
+            .prompt_tracked(session, content, Delivery::Queue, by)
             .await
         {
-            Ok(delivered) => Made::outcome(RunOutcome::Prompted { session, delivered }),
+            Ok((delivered, turn)) => Made {
+                outcome: RunOutcome::Prompted { session, delivered },
+                end: None,
+                turn: matches!(delivered, Delivered::Started | Delivered::Queued { .. })
+                    .then_some(turn),
+            },
             Err(error) => Made::outcome(failed(&wire(&error), None)),
         }
     }

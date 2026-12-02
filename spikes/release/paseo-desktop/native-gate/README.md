@@ -1,0 +1,41 @@
+# Hosted Vessel GPUI desktop check
+
+Push to a `gpui/**` branch to run **GPUI hosted desktop** on GitHub's
+`windows-latest` and `macos-latest` images. The triggering commit is the
+desktop source. The second checkout uses the exact Vessel 1 daemon source
+specified in the workflow. Each job builds its daemon and its packaged
+desktop for that OS. Packages stay on the runner.
+
+The Windows recipe uses the runner's MSVC and Windows SDK, compiles the
+icon rasterizer from source, and verifies the vendor SHA-256 before running
+the pinned portable NSIS compiler. The macOS recipe packages the Apple
+Silicon app and verifies its bundle signature before installing it in
+the current user's Applications folder. The package recipes keep the
+existing Vessel Electron product and handler separate from Vessel GPUI.
+
+The fixture starts a loopback-only daemon in a fresh application home. It
+generates a disposable password, proves that an unauthenticated client is
+refused, and seeds a project with the pinned SDK. The installed desktop
+must show that project from the pinned daemon. Native pointer input clicks
+the on-screen project and the same window must display the fixture
+workspace. Windows also opens the portable ZIP's application. Removal
+must clear the fixture package and its installer-owned registrations.
+
+Windows requires the native x64 desktop and an unelevated fixture token.
+On an elevated hosted login, the launcher attempts Windows' Basic User
+restriction in the same login. The fixture independently checks the
+launcher's privilege and the installed application's token. The test
+accepts the hosted Windows Server desktop as evidence for that image.
+Windows OCR must be available in English. The macOS fixture requires
+a logged-in GUI session with screen capture and native pointer input
+available. The workflow reports an unmet requirement as a failure.
+
+The ordinary suite is the gate for the first packaged GPUI preview.
+Cold and warm URI activation need a later package with the desktop URI
+runtime. The driver has a full mode for that later intake. The current
+workflow uses ordinary mode and reports the URI witnesses as unverified.
+
+The job summary contains fixed witness names and checked source and
+package hashes. Screenshots, synthetic credentials, packages and raw
+daemon logs stay in ephemeral runner storage. The workflow has read-only
+repository permissions.

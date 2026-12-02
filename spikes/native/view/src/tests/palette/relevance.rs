@@ -134,7 +134,6 @@ fn a_better_tier_outranks_a_more_recent_subsequence() {
 #[test]
 fn archived_sessions_are_not_navigation_results() {
     use super::super::fixture::{at, fleet, in_folder, machine, session};
-    use crate::Lang;
     use crate::palette::palette_entries;
     use vessel_proto::SessionStatus;
 
@@ -148,7 +147,8 @@ fn archived_sessions_are_not_navigation_results() {
         "/w/visible",
     );
     let book = fleet(vec![machine("laptop", true, &[archived, visible])]);
-    let all: Vec<Entry> = palette_entries(&book, None, &[], super::named_themes(), Lang::En);
+    let all: Vec<Entry> =
+        palette_entries(&book, None, &[], &super::named_themes(), super::english());
     let sessions: Vec<_> = all
         .iter()
         .filter(|entry| entry.group == PaletteGroup::Sessions)

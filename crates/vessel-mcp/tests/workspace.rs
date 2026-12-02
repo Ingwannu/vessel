@@ -85,6 +85,7 @@ mod fixtures {
             .call(AddProject {
                 path: root,
                 name: None,
+                exact_node: None,
             })
             .await
             .unwrap();

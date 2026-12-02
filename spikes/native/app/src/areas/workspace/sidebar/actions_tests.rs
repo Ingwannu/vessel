@@ -62,6 +62,7 @@ fn projects() -> ProjectsView {
                 id: project_id(index),
                 name: name.parse().unwrap(),
                 root: format!("/fixture/{name}").into(),
+                directory_identity: None,
                 git: true,
                 default_branch: None,
                 state: ProjectState::Ready,

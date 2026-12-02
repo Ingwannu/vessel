@@ -130,7 +130,8 @@ fn a_session_placed_in_a_project_belongs_to_its_oldest_live_local_workspace() {
     let local = WorkspaceBacking::Local;
     let active = WorkspaceLifecycle::Active;
     let front = WorkspaceVisibility::Foreground;
-    let owner = descriptor(project, at(3), local, active.clone(), front);
+    let mut owner = descriptor(project, at(3), local, active.clone(), front);
+    owner.title = Some("Active workspace".parse().unwrap());
     let owner_id = owner.id;
     let mut registry = snapshot(1, Vec::new(), Vec::new());
     registry.workspaces = vec![
@@ -164,6 +165,10 @@ fn a_session_placed_in_a_project_belongs_to_its_oldest_live_local_workspace() {
     let session = SessionId::random();
     let read = Assignments::read(&registry);
     assert_eq!(read.workspace(session, Some(project)), Some(owner_id));
+    assert_eq!(
+        read.workspace_title(session, Some(project)),
+        Some("Active workspace")
+    );
     // No project (a plain folder, a worktree or archived): no workspace.
     assert_eq!(read.workspace(session, None), None);
     assert_eq!(read.workspace(session, Some(ProjectId::random())), None);
@@ -175,4 +180,5 @@ fn a_session_placed_in_a_project_belongs_to_its_oldest_live_local_workspace() {
     }];
     let read = Assignments::read(&registry);
     assert_eq!(read.workspace(session, Some(project)), Some(explicit));
+    assert_eq!(read.workspace_title(session, Some(project)), None);
 }

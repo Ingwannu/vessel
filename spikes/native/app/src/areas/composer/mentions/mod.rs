@@ -101,14 +101,16 @@ impl Shell {
                 let machine = Name::parse(&open.machine).ok()?;
                 let connection = self.attachment_context(&machine)?;
                 let root = match &*self.areas.composer.mention_root.borrow() {
-                    Root::Ready(ask, Ok(Some(root)))
+                    Root::Ready(ask, result)
                         if ask.machine == machine
                             && ask.session == session
                             && ask.connection == connection =>
                     {
-                        Some(*root)
+                        result.as_ref().ok().copied().flatten()
                     }
-                    Root::Missing | Root::Exhausted | Root::Reading(_) | Root::Ready(_, _) => None,
+                    Root::Missing | Root::Exhausted | Root::Reading(_) | Root::Ready(_, _) => {
+                        self.code_composer_root(session, &connection)
+                    }
                 }?;
                 Some(ContextScope { machine, root })
             }

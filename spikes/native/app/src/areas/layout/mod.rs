@@ -3,11 +3,13 @@ mod action_context;
 mod actions;
 mod book;
 mod compact;
+mod draft_tab;
 mod draw;
 // The existing Explorer host must adopt this projection with its real renderer.
 #[cfg(test)]
 mod explorer;
 mod file_guard;
+mod focus;
 mod header;
 mod keyboard_menu;
 mod launch;
@@ -39,6 +41,7 @@ use vessel_app_view::layout::{
 pub(crate) use draw::frame;
 pub(crate) use keyboard_menu::is_context_menu_key;
 pub(crate) use rename::LayoutRoute;
+pub(crate) use workspace_menu::title::display_name as workspace_display_name;
 pub(crate) use workspace_menu::{Header as WorkspaceMenuHeader, trigger as workspace_menu_trigger};
 
 /// Presentation retained across navigation; buffers stay with feature owners.
@@ -46,6 +49,7 @@ pub(crate) struct LayoutArea {
     #[cfg(test)]
     retirements: registry::retirement::Owners,
     book: RefCell<Option<BTreeMap<LayoutKey, Layout>>>,
+    remembered_draft: Option<draft_tab::RememberedDraft>,
     menu: MenuState,
     tips: vessel_app_kit::Tooltips,
     tip_places: RefCell<BTreeMap<(PaneId, header::Control), vessel_app_kit::tooltip::Place>>,
@@ -86,6 +90,7 @@ impl LayoutArea {
             #[cfg(test)]
             retirements: registry::retirement::Owners::new(),
             book: RefCell::new(None),
+            remembered_draft: None,
             menu: MenuState::new(cx),
             tips: vessel_app_kit::Tooltips::new(),
             tip_places: RefCell::new(BTreeMap::new()),
@@ -105,6 +110,8 @@ impl LayoutArea {
         }
     }
 }
+pub(crate) use workspace_menu::workspace_path;
+
 /// The shown workspace's layout key (a session's today), for the areas
 /// that own a panel's resource (the terminal tabs).
 pub(crate) fn current_key(shell: &Shell) -> Result<LayoutKey, LayoutError> {

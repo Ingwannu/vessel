@@ -32,16 +32,16 @@ pub(crate) use control::{Confirmation, Stop, StopPolicy, StopTimeout};
 pub(crate) use conversation::{Compare, ConversationCommand, QueueCommand, Send};
 pub(crate) use fleet::{FleetCommand, MemoryCommand, SecretCommand};
 pub(crate) use forge::{Method, PrCommand, Switch};
-pub(crate) use history::History;
+pub(crate) use history::{DEFAULT_SEARCH_LIMIT, History};
 pub(crate) use inbox::InboxCommand;
 pub(crate) use log::{Log, LogMode};
 pub(crate) use node::{DevicesCommand, Install, NodeCommand, Source, Update};
 pub(crate) use nodes::{FromStdin, NodesCommand};
-pub(crate) use plugins::PluginCommand;
+pub(crate) use plugins::{PluginCommand, PluginSettingsCommand};
 pub(crate) use search::Search;
 pub(crate) use terminals::{OpenShell, Ports, ScriptCommand, ScriptPlaceArgs, Shell, ShellCommand};
-pub(crate) use usage::{LookupChoice, Period, UsageCommand};
-pub(crate) use workspace::{ProjectCommand, WorktreeCommand};
+pub(crate) use usage::{LookupChoice, Period, UsageCommand, UsageReportCommand};
+pub(crate) use workspace::{ProjectCommand, WorkspaceCommand, WorktreeCommand};
 
 /// Vessel: drive agent harnesses on this and other machines.
 #[derive(Debug, Parser)]
@@ -128,7 +128,11 @@ pub(crate) enum Command {
     /// milestone 5): their providers, APIs and models, never a URL or key.
     Models,
     /// List sessions, newest first.
-    Sessions,
+    Sessions {
+        /// Order the selected node's sessions by current agent status priority.
+        #[arg(long)]
+        status_priority: bool,
+    },
     /// Start a session and attach to it.
     Run(Run),
     /// Attach to a session: its terminal, or its conversation.
@@ -187,6 +191,11 @@ pub(crate) enum Command {
     Project {
         #[command(subcommand)]
         command: ProjectCommand,
+    },
+    /// Read and name the node's registered workspaces.
+    Workspace {
+        #[command(subcommand)]
+        command: WorkspaceCommand,
     },
     /// Worktrees: a folder and a branch of a project's own, per session.
     Worktree {
@@ -284,6 +293,29 @@ pub(crate) struct InitArgs {
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum SessionCommand {
+    /// List a live session's provider-advertised modes.
+    Modes {
+        /// Session id, or a unique prefix of one.
+        session: SessionSelector,
+    },
+    /// Set a live session's provider-advertised mode.
+    Mode {
+        /// Session id, or a unique prefix of one.
+        session: SessionSelector,
+        /// Exact mode value ID from `vessel session modes`.
+        #[arg(value_parser = clap::builder::NonEmptyStringValueParser::new())]
+        mode: String,
+        /// Exact option ID when more than one setting offers the value.
+        #[arg(long, value_name = "OPTION_ID", value_parser = clap::builder::NonEmptyStringValueParser::new())]
+        option: Option<String>,
+    },
+    /// Give a live session a new title.
+    Rename {
+        /// Session id, or a unique prefix of one.
+        session: SessionSelector,
+        /// The new title.
+        title: SessionTitle,
+    },
     /// Continue a structured session's conversation under another profile
     /// (another account of the same harness), for example at a usage
     /// limit. The target profile must be logged in.
@@ -313,6 +345,11 @@ pub(crate) enum SessionCommand {
     Move {
         #[command(flatten)]
         to: CopyTo,
+    },
+    /// Read one session's metadata from the selected node.
+    Inspect {
+        /// Session id, or a unique prefix of one.
+        session: SessionSelector,
     },
     #[command(flatten)]
     Conversation(ConversationCommand),
@@ -383,6 +420,9 @@ pub(crate) struct Run {
     /// history`'s, imported.
     #[arg(long, requires = "structured")]
     pub(crate) resume: Option<String>,
+    /// Send this prompt after opening the structured conversation.
+    #[arg(long, value_name = "TEXT")]
+    pub(crate) prompt: Option<vessel_proto::automation::PromptText>,
     /// What to call the session.
     #[arg(long)]
     pub(crate) title: Option<SessionTitle>,

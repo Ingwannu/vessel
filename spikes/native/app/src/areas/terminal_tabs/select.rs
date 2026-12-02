@@ -18,14 +18,14 @@
 //!   its Electron shell's, whose items are not in its source.
 
 use gpui::{ClipboardItem, MouseDownEvent, Pixels, Point};
-use vessel_app_view::terminal::grid::{Scroll, Shown, TextAt};
+use vessel_app_view::terminal::grid::{Grid, Scroll, Shown, TextAt};
 use vessel_app_view::terminal::{SelectBy, Selection, TerminalModel};
 
-use super::PaneKey;
+use super::{Pane, PaneKey};
 use crate::shell::Shell;
 
 /// A selection and what it was made on.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Selected {
     pub(crate) selection: Selection,
     shown: Shown,
@@ -34,15 +34,18 @@ pub(crate) struct Selected {
 
 impl Selected {
     /// `selection` as made on what `grid` shows now.
-    pub(crate) const fn on(
-        selection: Selection,
-        grid: &vessel_app_view::terminal::grid::Grid,
-    ) -> Self {
+    pub(crate) const fn on(selection: Selection, grid: &Grid) -> Self {
         Self {
             selection,
             shown: grid.shown(),
             cols: grid.size().cols(),
         }
+    }
+
+    fn matches_grid(&self, grid: &Grid) -> bool {
+        self.shown == grid.shown()
+            && self.cols == grid.size().cols()
+            && self.selection.is_retained(grid)
     }
 }
 
@@ -161,27 +164,24 @@ impl Shell {
         }
     }
 
-    /// Copy the selection to the clipboard. Whether there was one to copy
-    /// (Ctrl+C without one is the shell's ^C).
+    /// Whether the selection consumed the copy key, immediately or after parsing.
     pub(super) fn terminal_tab_copy(
         &mut self,
         key: &PaneKey,
         cx: &mut gpui::Context<'_, Self>,
     ) -> bool {
-        let Some(pane) = self.areas.terminal_tabs.panes.get(key) else {
+        let Some(pane) = self.areas.terminal_tabs.panes.get_mut(key) else {
             return false;
         };
-        let Some(grid) = pane.model.as_ref().map(TerminalModel::grid) else {
+        let Some(kept) = pane.selected.filter(|kept| !kept.selection.is_empty()) else {
             return false;
         };
-        let Some(kept) = live_selection(pane.selected, grid) else {
-            return false;
-        };
-        let text = kept.selection.text(grid);
-        if text.is_empty() {
-            return false;
+        if let Some(model) = pane.model.as_ref() {
+            return write_selection(kept, model.grid(), cx);
         }
-        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        // The visible selection still owns this chord while the model is
+        // away. Sending it to the shell would interrupt a running command.
+        pane.pending_copy = Some(kept);
         true
     }
 
@@ -227,14 +227,42 @@ impl Shell {
     }
 }
 
+/// Settle the copy owned by the selection on this pane's parser return.
+pub(super) fn copy_after_parse(
+    pane: &mut Pane,
+    model: &TerminalModel,
+    cx: &mut gpui::Context<'_, Shell>,
+) {
+    if let Some(kept) = pane.pending_copy.take()
+        && pane.selected == Some(kept)
+    {
+        let _copied = write_selection(kept, model.grid(), cx);
+    }
+}
+
+/// Discard a selection that can no longer own the copy chord while parsing.
+pub(super) fn discard_stale_selection(pane: &mut Pane, grid: &Grid) {
+    if pane.selected.is_some_and(|kept| !kept.matches_grid(grid)) {
+        pane.selected = None;
+        pane.marked();
+    }
+}
+
+fn write_selection(kept: Selected, grid: &Grid, cx: &mut gpui::Context<'_, Shell>) -> bool {
+    let Some(kept) = live_selection(Some(kept), grid) else {
+        return false;
+    };
+    let text = kept.selection.text(grid);
+    if text.is_empty() {
+        return false;
+    }
+    cx.write_to_clipboard(ClipboardItem::new_string(text));
+    true
+}
+
 /// The selection, if it still belongs to what `grid` shows.
-pub(super) fn live_selection(
-    selected: Option<Selected>,
-    grid: &vessel_app_view::terminal::grid::Grid,
-) -> Option<Selected> {
-    selected.filter(|kept| {
-        kept.shown == grid.shown() && kept.cols == grid.size().cols() && !kept.selection.is_empty()
-    })
+pub(super) fn live_selection(selected: Option<Selected>, grid: &Grid) -> Option<Selected> {
+    selected.filter(|kept| kept.matches_grid(grid) && !kept.selection.is_empty())
 }
 
 /// The cell `offset` falls in, of `count` cells `size` long, clamped.

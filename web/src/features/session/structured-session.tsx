@@ -22,6 +22,7 @@ import { useStore } from "../../data/store";
 import type { SessionInfo } from "../../wire/proto";
 import { Banner, Sheet } from "../../ui/kit";
 import { useShortcut } from "../shortcuts/handlers";
+import { BackgroundWork } from "./background-work";
 import { Composer } from "./composer";
 import { DiffStatPill } from "./diff-stat-pill";
 import { FindBar } from "./find-bar";
@@ -168,6 +169,7 @@ export function StructuredSession({
         <div className="session-dock">
           <div className="session-dock-column">
             <DiffStatPill node={node} session={session} />
+            <BackgroundWork node={node} session={session} />
             <Composer
               node={node}
               label={label}

@@ -48,7 +48,7 @@ pub struct PreparedRow {
     pub target_label: Arc<str>,
     /// Exact known agent identity, absent when the target cannot be resolved.
     pub agent: Option<HarnessRef>,
-    /// Node-only state, for its shared badge variant and accepted words.
+    /// Displayed state, for its shared badge variant and accepted words.
     pub status: Status,
     /// Cadence → creation → last result → next run, one complete phrase.
     pub metadata: Arc<str>,
@@ -60,10 +60,10 @@ pub struct PreparedRow {
     pub menu: Vec<MenuEntry>,
 }
 impl PreparedRow {
-    /// A row with action controls on its current admission.
+    /// An admitted row has read-only run history even without write controls.
     #[must_use]
     pub fn has_menu(&self) -> bool {
-        !self.menu.is_empty()
+        self.intent.is_some()
     }
 }
 /// Prepare all visible rows using cached target facts and the viewer calendar.
@@ -149,7 +149,11 @@ fn target_for<'a>(row: &'a Row<'_>, fleet: &'a Fleet) -> target::Target<'a> {
     let chat = fleet
         .machines
         .iter()
-        .find(|machine| machine.name == row.key.machine.as_str())
+        .find(|machine| {
+            matches!(machine.reach, crate::Reach::Online)
+                && row.connection.is_some()
+                && machine.connection_context().as_ref() == row.connection
+        })
         .and_then(|machine| chat_on(target, machine));
     target::resolve(
         target,
@@ -260,6 +264,10 @@ pub fn refresh_tier(page: &Page, now: DateTime<Utc>) -> Option<super::time::Refr
                     .as_ref()
                     .and_then(|run| Age::of(run.at, now).refresh_tier()),
                 super::next_due(info).map(|_| RefreshTier::Minute),
+                info.definition
+                    .ends_at
+                    .filter(|expiry| *expiry > now)
+                    .map(|_| RefreshTier::Minute),
             ]
             .into_iter()
             .flatten()

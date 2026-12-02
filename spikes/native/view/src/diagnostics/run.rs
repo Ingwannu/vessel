@@ -27,6 +27,7 @@ use vessel_proto::diagnostics::{DIAGNOSTICS_PROTOCOL, DiagnosticReport};
 
 use super::{AppFacts, Problem};
 use crate::board::{Machine, Reach};
+use crate::connection::ConnectionContext;
 use crate::devices::{MachineKey, Ticket, Tickets};
 
 /// What a run knows of one machine's own report.
@@ -39,7 +40,12 @@ pub enum NodePart {
     /// Asked, with this ticket.
     Asking(Ticket),
     /// Its report.
-    Answered(Box<DiagnosticReport>),
+    Answered {
+        /// Ticket that distinguishes this capture from a subsequent refresh.
+        ticket: Ticket,
+        /// What the node returned.
+        report: Box<DiagnosticReport>,
+    },
     /// Why it has none.
     Failed(Problem),
 }
@@ -83,12 +89,12 @@ pub struct Run {
 
 impl Run {
     /// A new run over `machines` as they are now, and the calls to make:
-    /// each asked machine by its book name, with the run's ticket for it.
+    /// each original connection with the run's ticket for it.
     pub fn start(
         app: AppFacts,
         machines: &[Machine],
         tickets: &mut Tickets,
-    ) -> (Self, Vec<(MachineKey, Ticket)>) {
+    ) -> (Self, Vec<(ConnectionContext, Ticket)>) {
         let mut asks = Vec::new();
         let parts = machines
             .iter()
@@ -103,10 +109,13 @@ impl Run {
                 if !speaks {
                     return NodePart::Unsupported;
                 }
+                let Some(context) = machine.connection_context() else {
+                    return NodePart::NotConnected;
+                };
                 tickets.next_ticket().map_or(
                     NodePart::Failed(Problem::Refused(ErrorCode::Unavailable)),
                     |ticket| {
-                        asks.push((MachineKey::from_book(&machine.name), ticket));
+                        asks.push((context, ticket));
                         NodePart::Asking(ticket)
                     },
                 )
@@ -139,10 +148,40 @@ impl Run {
             return false;
         };
         *part = match result {
-            Ok(report) => NodePart::Answered(Box::new(report)),
+            Ok(report) => NodePart::Answered {
+                ticket,
+                report: Box::new(report),
+            },
             Err(problem) => NodePart::Failed(problem),
         };
         true
+    }
+
+    /// The allowlisted node-only report for this exact capture. The caller
+    /// checks that the original authenticated connection is still valid.
+    #[must_use]
+    pub fn node_report(
+        &self,
+        context: &ConnectionContext,
+        ticket: Ticket,
+    ) -> Option<&DiagnosticReport> {
+        self.machines
+            .iter()
+            .zip(&self.parts)
+            .find_map(|(machine, part)| {
+                if let NodePart::Answered {
+                    ticket: answered,
+                    report,
+                } = part
+                    && *answered == ticket
+                    && machine.connection_context().as_ref() == Some(context)
+                    && report.fields().node.id == context.node()
+                {
+                    Some(report.as_ref())
+                } else {
+                    None
+                }
+            })
     }
 
     /// Whether a machine is still being asked.
@@ -168,9 +207,9 @@ impl Run {
                     let state = match part {
                         NodePart::Asking(_) => StepState::Running,
                         NodePart::Failed(_) => StepState::Failed,
-                        NodePart::NotConnected | NodePart::Unsupported | NodePart::Answered(_) => {
-                            StepState::Done
-                        }
+                        NodePart::NotConnected
+                        | NodePart::Unsupported
+                        | NodePart::Answered { .. } => StepState::Done,
                     };
                     Step {
                         of: StepOf::Machine(machine.name.clone()),
@@ -210,7 +249,7 @@ fn node_section(name: &str, part: &NodePart) -> Option<String> {
             "Machine diagnostics: {name}\n  Error: {}",
             problem.report_text()
         )),
-        NodePart::Answered(report) => Some(
+        NodePart::Answered { report, .. } => Some(
             vessel_proto::diagnostics::text::report(report)
                 .trim_end()
                 .to_owned(),

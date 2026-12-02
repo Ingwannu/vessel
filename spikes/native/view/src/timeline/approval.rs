@@ -41,6 +41,8 @@
 
 use vessel_proto::{PermissionOption, PermissionOptionKind, PermissionOutcome};
 
+use crate::localization::ChatPermission;
+
 /// The answers of one request, as the approval row shows them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Answers<'a> {
@@ -95,6 +97,32 @@ pub enum AnswerWords<'a> {
     /// reject) offered three times or more, or every option of a request
     /// whose buttons would otherwise say the same.
     Agent(&'a str),
+}
+
+impl<'a> ChatPermission<'a> {
+    /// The localized action wording for an ordinary permission kind.
+    /// Scoped or otherwise ambiguous options keep the provider's name.
+    #[must_use]
+    pub fn option_label(self, kind: PermissionOptionKind) -> &'a str {
+        match kind {
+            PermissionOptionKind::AllowOnce => self.accept(),
+            PermissionOptionKind::AllowAlways => self.always_accept(),
+            PermissionOptionKind::RejectOnce => self.deny(),
+            PermissionOptionKind::RejectAlways => self.always_deny(),
+        }
+    }
+
+    /// Render an option label without rephrasing a provider's scoped grant.
+    #[must_use]
+    pub fn answer_label<'label>(self, words: AnswerWords<'label>) -> &'label str
+    where
+        'a: 'label,
+    {
+        match words {
+            AnswerWords::Kind(kind) => self.option_label(kind),
+            AnswerWords::Agent(name) => name,
+        }
+    }
 }
 
 /// What each of `options`' buttons says, in the agent's order. `say`

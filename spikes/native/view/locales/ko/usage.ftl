@@ -364,3 +364,5 @@ usage-amount = { NUMBER($amount, maximumFractionDigits: 2) }
 usage-amount-usd = US${ NUMBER($amount, minimumFractionDigits: 2, maximumFractionDigits: 2) }
 # 토큰 수로 된 잔액입니다. 정수로 자릿수를 묶어 표시합니다(Paseo의 축약 표기는 ADR 0101 이후).
 usage-amount-tokens = { NUMBER($amount, maximumFractionDigits: 0) }
+
+usage-move-card-first = 맨 위로 이동

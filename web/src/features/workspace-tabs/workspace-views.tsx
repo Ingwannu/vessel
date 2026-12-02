@@ -25,7 +25,6 @@ interface WorkspaceViewsProps {
   anchor: SessionInfo;
   root: WorkspaceRoot | null;
   projects: ProjectsView;
-  scope: string;
   state: ReturnType<typeof useWorkspace>;
   words: TabWords;
   items: readonly TabItem[];
@@ -38,7 +37,6 @@ export function WorkspaceViews({
   anchor,
   root,
   projects,
-  scope,
   state,
   words,
   items,
@@ -91,7 +89,7 @@ export function WorkspaceViews({
             workspace={{
               place,
               folder: anchor.spec.cwd ?? null,
-              tray: scope,
+              key: state.draftKey,
               done: state.completeDraft,
               onDirtyChange: (dirty) => {
                 markDirty(key, dirty);

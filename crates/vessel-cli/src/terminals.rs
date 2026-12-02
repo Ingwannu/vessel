@@ -2,25 +2,28 @@
 //! 0031). A terminal is named by its id or a unique prefix of one; a
 //! session as everywhere else; a project by id, prefix or name.
 
+mod service_status;
+
 use std::fmt::Write as _;
 
-use vessel_client::NodeClient;
-use vessel_proto::EventSeq;
+use vessel_client::{NamedTerminalKey, NodeClient};
 use vessel_proto::ports::{ListPorts, PortList, PortOwner, PortScan};
 use vessel_proto::scripts::{
     ListScripts, RestartScript, RunScript, ScriptPlace, ScriptRefusal, ScriptRunOutcome,
 };
 use vessel_proto::terminal_profiles::ProfileLaunch;
 use vessel_proto::terminals::{
-    CloseTerminal, CreateTerminal, KillTerminal, ListTerminals, RenameTerminal, TerminalInfo,
-    TerminalKind, TerminalPlace,
+    CloseTerminal, CreateTerminal, KillTerminal, ListTerminals, RenameTerminal, SendTerminal,
+    TerminalInfo, TerminalKind, TerminalPlace,
 };
+use vessel_proto::{EventSeq, TerminalBytes, TerminalInput};
 
 use crate::args::{OpenShell, Ports, ScriptCommand, ScriptPlaceArgs, Shell, ShellCommand, Target};
 use crate::attach;
 use crate::connect::{Connected, connect};
 use crate::error::CliError;
 use crate::render;
+use crate::selector::SessionSelector;
 use crate::workspace::{commands_text, find_project, one, out, parse};
 
 /// `vessel shell …`.
@@ -32,32 +35,17 @@ pub(crate) async fn shell(target: &Target, shell: Shell) -> Result<(), CliError>
     };
     match command {
         ShellCommand::List { session, project } => {
-            let place = match (session, project) {
-                (Some(session), _) => Some(TerminalPlace::Session {
-                    session: session.resolve(client).await?.id,
-                }),
-                (None, Some(project)) => Some(TerminalPlace::Project {
-                    project: find_project(client, &project).await?.id,
-                    dir: None,
-                }),
-                (None, None) => None,
-            };
-            let list = client
-                .call(ListTerminals {
-                    place,
-                    changed_from: None,
-                })
-                .await?;
-            let mut text = String::new();
-            for terminal in &list.terminals {
-                text.push_str(&terminal_line(terminal));
-            }
-            out(&text).await
+            list_shells(client, session, project.as_deref()).await
         }
         ShellCommand::Attach { terminal, from } => {
             let terminal = find_terminal(client, &terminal).await?;
             attach::attach_terminal(&connected, &terminal, from).await
         }
+        ShellCommand::SendKeys {
+            terminal,
+            literal,
+            keys,
+        } => send_keys(client, &terminal, literal, &keys).await,
         ShellCommand::Rename { terminal, title } => {
             let terminal = find_terminal(client, &terminal).await?;
             let renamed = client
@@ -87,6 +75,75 @@ pub(crate) async fn shell(target: &Target, shell: Shell) -> Result<(), CliError>
             out(&format!("closed {}\n", terminal.id)).await
         }
     }
+}
+
+async fn list_shells(
+    client: &NodeClient,
+    session: Option<SessionSelector>,
+    project: Option<&str>,
+) -> Result<(), CliError> {
+    let place = match (session, project) {
+        (Some(session), _) => Some(TerminalPlace::Session {
+            session: session.resolve(client).await?.id,
+        }),
+        (None, Some(project)) => Some(TerminalPlace::Project {
+            project: find_project(client, project).await?.id,
+            dir: None,
+        }),
+        (None, None) => None,
+    };
+    let list = client
+        .call(ListTerminals {
+            place,
+            changed_from: None,
+        })
+        .await?;
+    let mut text = String::new();
+    for terminal in &list.terminals {
+        text.push_str(&terminal_line(terminal));
+    }
+    out(&text).await
+}
+
+/// Send one batch, so two CLI arguments never become competing node tasks.
+async fn send_keys(
+    client: &NodeClient,
+    terminal: &str,
+    literal: Option<String>,
+    keys: &[NamedTerminalKey],
+) -> Result<(), CliError> {
+    let mut data = literal.unwrap_or_default().into_bytes();
+    if data.len() > SendTerminal::MAX_BYTES {
+        return Err(keys_too_long());
+    }
+    for key in keys {
+        if data.len().saturating_add(key.bytes().len()) > SendTerminal::MAX_BYTES {
+            return Err(keys_too_long());
+        }
+        data.extend_from_slice(key.bytes());
+    }
+    if data.is_empty() {
+        return Err(CliError::Workspace(
+            "give literal text or at least one key".to_owned(),
+        ));
+    }
+    let terminal = find_terminal(client, terminal).await?;
+    let _ack = client
+        .call(SendTerminal {
+            terminal: terminal.id,
+            input: TerminalInput::Data {
+                data: TerminalBytes::new(data.into()),
+            },
+        })
+        .await?;
+    out(&format!("sent keys to {}\n", terminal.id)).await
+}
+
+fn keys_too_long() -> CliError {
+    CliError::Workspace(format!(
+        "send-keys accepts at most {} bytes",
+        SendTerminal::MAX_BYTES,
+    ))
 }
 
 /// `vessel shell [--session | --project [--dir]]`: open one, and attach
@@ -132,9 +189,12 @@ pub(crate) async fn script(target: &Target, command: ScriptCommand) -> Result<()
     let connected = connect(target).await?;
     let client = &connected.client;
     match command {
-        ScriptCommand::List { place } => {
+        ScriptCommand::List { place, services } => {
             let place = script_place(client, place).await?;
             let list = client.call(ListScripts { place }).await?;
+            if services {
+                return out(&service_status::text(&list)).await;
+            }
             let mut text = format!("{}\n", list.root.display());
             text.push_str(&commands_text(&list.commands));
             for run in &list.runs {

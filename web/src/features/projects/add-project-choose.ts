@@ -16,7 +16,6 @@ import {
   type AddProjectPage,
   chooseAddProjectMachine,
   openDirectorySearchPage,
-  openGithubLocationPage,
   openGithubSearchPage,
   openNewDirectoryNamePage,
   openNewDirectoryParentPage,
@@ -24,6 +23,7 @@ import {
 import { cloneRemote } from "../../data/workspace/add-project/options";
 import type { FlowRow } from "../../data/workspace/add-project/rows";
 import type { NodeKey } from "../../wire/bridge";
+import type { NodeId } from "../../wire/proto";
 import type { Submit } from "./use-add-project-submit";
 
 /** What a choice acts on: the sheet's page and its machine. */
@@ -37,7 +37,8 @@ export interface ChoiceContext {
   submit: Submit;
   onClose: () => void;
   /** Where the last clone on each machine went. */
-  lastCloneParent: Map<NodeKey, string>;
+  lastCloneParent: Map<NodeId, string>;
+  hostId: NodeId | null;
 }
 
 export function chooseRow(row: FlowRow, context: ChoiceContext): void {
@@ -67,17 +68,30 @@ export function chooseRow(row: FlowRow, context: ChoiceContext): void {
     case "add-path":
       submit("directory-search", () => addFolder(fleet, node, action.path));
       return;
-    case "repository":
-      setState((current) =>
-        openGithubLocationPage(current, node, action.repository),
-      );
+    case "repository": {
+      const parent =
+        page.kind === "github-search" ? page.parentPath?.trim() : undefined;
+      if (parent === undefined || parent === "") return;
+      submit("github-search", async () => {
+        const cloned = await cloneInto(
+          fleet,
+          node,
+          cloneRemote(action.repository),
+          parent,
+        );
+        if (cloned.ok && context.hostId !== null)
+          context.lastCloneParent.set(context.hostId, parent);
+        return cloned;
+      });
       return;
+    }
     case "clone":
       if (page.kind !== "github-location") return;
       submit("github-location", async () => {
         const remote = cloneRemote(page.repository);
         const cloned = await cloneInto(fleet, node, remote, action.parent);
-        if (cloned.ok) context.lastCloneParent.set(node, action.parent);
+        if (cloned.ok && context.hostId !== null)
+          context.lastCloneParent.set(context.hostId, action.parent);
         return cloned;
       });
       return;

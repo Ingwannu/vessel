@@ -364,3 +364,6 @@ usage-amount = { NUMBER($amount, maximumFractionDigits: 2) }
 usage-amount-usd = ${ NUMBER($amount, minimumFractionDigits: 2, maximumFractionDigits: 2) }
 # A balance amount in tokens, whole and grouped (Paseo writes it compact; that waits for ADR 0101).
 usage-amount-tokens = { NUMBER($amount, maximumFractionDigits: 0) }
+
+# Moves one account report to the top of both the Usage cards and sidebar summary.
+usage-move-card-first = Move to first

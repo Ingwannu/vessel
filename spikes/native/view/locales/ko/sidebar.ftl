@@ -52,3 +52,21 @@ sidebar-pinned = 고정됨
 sidebar-show-more = 더 보기
 # Refold the current workspace group in place; keep short.
 sidebar-show-less = 간단히 보기
+
+# Waiting for a user choice or input. Keep short.
+sidebar-status-needs-input = 입력 필요
+
+# Session ended with a failure. Keep short.
+sidebar-status-failed = 실패
+
+# Agent is still working. Keep short.
+sidebar-status-running = 실행 중
+
+# Work is ready for review. Keep short.
+sidebar-status-review = 검토 대기
+
+# Completed sessions. Keep short.
+sidebar-status-done = 완료
+
+# No sessions to display in the status groups. Keep short.
+sidebar-status-empty = 세션 없음

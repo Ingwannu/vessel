@@ -5,7 +5,7 @@
 //! a time, and one refused is asked again with the next listing.
 use super::source_tests::{prepare, ready, root, setup};
 use super::*;
-use gpui::{AppContext as _, ParentElement as _, TestAppContext};
+use gpui::{AppContext as _, ParentElement as _, Point, TestAppContext};
 use vessel_app_link::Event;
 use vessel_app_link::testing::Scenario;
 use vessel_app_link::workspace::Answer;
@@ -285,6 +285,64 @@ fn read(shell: &mut Shell, root: WorkspaceRoot, dir: &str, entries: Vec<DirEntry
             more: false,
         }),
     );
+}
+
+#[gpui::test]
+fn files_collapse_folder_menu_closes_its_subtree(cx: &mut TestAppContext) {
+    let (shell, cx, mut scene) = setup(cx);
+    shell.update_in(cx, |shell, window, cx| {
+        let (session, project) = prepare(shell, &scene.context());
+        root(&mut scene, shell, session, project);
+        ready(&mut scene, shell);
+        let root = WorkspaceRoot::Project { project };
+        let dir = |name| entry(name, EntryKind::Dir);
+        read(shell, root, "", vec![dir("src"), dir("src-other")]);
+        read(shell, root, "src", vec![dir("nested")]);
+        read(
+            shell,
+            root,
+            "src/nested",
+            vec![entry("a.rs", EntryKind::File)],
+        );
+        read(
+            shell,
+            root,
+            "src-other",
+            vec![entry("b.rs", EntryKind::File)],
+        );
+
+        let src: RelPath = "src".parse().unwrap();
+        let nested: RelPath = "src/nested".parse().unwrap();
+        let sibling: RelPath = "src-other".parse().unwrap();
+        shell.toggle_folder(&src, cx);
+        shell.toggle_folder(&nested, cx);
+        shell.toggle_folder(&sibling, cx);
+        let expanded = [
+            "src",
+            "src/nested",
+            "src/nested/a.rs",
+            "src-other",
+            "src-other/b.rs",
+        ];
+        assert_eq!(names(shell), expanded);
+
+        shell.toggle_folder(&src, cx);
+        assert_eq!(names(shell), ["src", "src-other", "src-other/b.rs"]);
+        shell.toggle_folder(&src, cx);
+        assert_eq!(names(shell), expanded);
+
+        shell.open_file_actions(src.clone(), true, true, Point::default(), window, cx);
+        shell.file_action(actions::Action::CollapseFolder, window, cx);
+        assert_eq!(names(shell), ["src", "src-other", "src-other/b.rs"]);
+        shell.toggle_folder(&src, cx);
+        assert_eq!(
+            names(shell),
+            ["src", "src/nested", "src-other", "src-other/b.rs"]
+        );
+        shell.toggle_folder(&nested, cx);
+        assert_eq!(names(shell), expanded);
+        scene.close(shell.fixture_link()).unwrap();
+    });
 }
 
 /// Answer the machine's next `file.inspect` (refused as busy for folder

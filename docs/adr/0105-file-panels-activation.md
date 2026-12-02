@@ -47,12 +47,29 @@ the node-line merge: 27 (account usage reports took 26 just before). The native 
   number; MIN stays 2 and the store schema does not change. An observation
   holds one node observer slot and one wait share per shown file; a
   watch starts once the file's first read has landed. Leaving the file
-  ignores its call (the bridge has no cancel), which holds both until the
-  node's 30 s heartbeat. The node's `unavailable` (observers busy) is
-  asked again after the quiet time; any other watch error stops the watch
-  until the file is opened again (the native watch takes the same rules
-  on the app line). The page watch and Paseo's conflict alert are
+  cancels the browser observation by its call ID on the owning socket.
+  A native observation out when the pane hides can still settle at its
+  heartbeat. The server stops waiting when the RPC or its connection is
+  cancelled. If the OS watcher fails,
+  the server polls the same checked file until that heartbeat. The node's
+  `unavailable` (observers busy) is asked again after the quiet time;
+  other refusals stop the current watch. Revealing a browser pane or
+  reconnecting its socket starts from a fresh snapshot. GPUI reacquires
+  observation through the original authenticated node and checks the
+  retained session, checkout and document before applying a new snapshot.
+  The page watch and Paseo's conflict alert are
   `docs/plans/impl-files-page.md`; the page's file action menu, the
   Modified sort (`file.inspect`) and directory suggestions
   (`file.suggest`) in Add project are later work with no caller in this
   ADR's packets.
+
+## Changes file download
+
+Native Changes offers **Download** on an available working file through
+the file row menu, matching Paseo's `git/diff-pane.tsx`. The displayed rename
+destination is the source. The checkout and comparison are checked both
+when opening the Save dialog and when it returns. The second check matters
+because the user can switch checkouts while a dialog is open and the old
+node connection can still be live. Files and Changes use the same scoped
+byte reader, progress and atomic local publication. Once the save is
+accepted, the transfer retains the selected root and connection.

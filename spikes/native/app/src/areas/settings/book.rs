@@ -15,12 +15,15 @@ use vessel_app_link::Command;
 use vessel_app_link::machines::{self, Answer};
 use vessel_app_view::settings::Section;
 
+pub(super) mod retry;
+
 /// The book as last read for the machine pages.
 #[derive(Default)]
 pub(super) struct BookRead {
     book: Option<Vec<machines::Machine>>,
     /// The machine the book was last read for.
     read_for: Option<String>,
+    retry: retry::State,
 }
 
 impl BookRead {
@@ -46,11 +49,14 @@ impl Shell {
             .map(|machine| machine.name.clone());
         let read = &mut self.areas.settings.book;
         if chosen.is_none() {
-            *read = BookRead::default();
+            read.book = None;
+            read.read_for = None;
+            read.retry.clear();
             return;
         }
         if read.read_for != chosen {
             read.read_for = chosen;
+            read.retry.clear();
             self.command(Command::Machines(machines::Ask::Read));
         }
     }
@@ -68,6 +74,9 @@ impl Shell {
             }
             Answer::Read(Err(failure)) => {
                 self.notice = Some(self.t.lang.machine_book_failure(&failure));
+            }
+            Answer::Retried { request, result } => {
+                self.connection_retry_answer(request, result, cx);
             }
             Answer::Edited { edit, result } => {
                 self.areas.settings.machine =

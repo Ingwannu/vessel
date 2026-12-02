@@ -22,7 +22,7 @@ use vessel_app_view::workspace::changes::split_path;
 use vessel_app_view::workspace::marks::{indent_of, marks_at, span_marks};
 use vessel_proto::workspace::{GrepMatch, RelPath};
 
-use super::frame::note;
+use super::frame::localized_note;
 use super::search::{FIND_LIMIT, Results, Search};
 use crate::shell::Shell;
 
@@ -34,21 +34,28 @@ pub(super) fn results(
 ) -> Option<AnyElement> {
     let search = &shell.areas.workspace.code.files.search;
     let words = shell.words();
-    let labels = words.labels();
+    let labels = shell.words.file_browser();
     Some(match &search.results {
         Results::Idle => return None,
-        Results::Loading => note(labels.loading, tokens).into_any_element(),
-        Results::Failed(why) => {
-            super::viewer::failed(labels.search_failed, why, 16.0, tokens).into_any_element()
+        Results::Loading => localized_note(shell, labels.loading(), tokens).into_any_element(),
+        Results::Failed(why) => super::viewer::failed(
+            labels.search_failed(),
+            why,
+            16.0,
+            tokens,
+            shell.reading_direction(),
+        )
+        .into_any_element(),
+        Results::Refused => {
+            localized_note(shell, labels.search_refused(), tokens).into_any_element()
         }
-        Results::Refused => note(labels.search_refused, tokens).into_any_element(),
         // A search over part of the folder that found nothing still says
         // how much it looked at (the count line below).
         Results::Found(found) if found.matches.is_empty() && found.complete => {
-            note(labels.nothing_found, tokens).into_any_element()
+            localized_note(shell, labels.empty_results(), tokens).into_any_element()
         }
         Results::Grepped(grepped) if grepped.matches.is_empty() => {
-            note(labels.nothing_found, tokens).into_any_element()
+            localized_note(shell, labels.empty_results(), tokens).into_any_element()
         }
         Results::Found(found) => {
             let capped = u32::try_from(found.matches.len()).is_ok_and(|count| count >= FIND_LIMIT);

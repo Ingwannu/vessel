@@ -5,6 +5,8 @@
 // (protocol 10) and that neither works nor waits. Decided by
 // data/sidebar.ts.
 
+import "./session-mark.css";
+
 import type { SessionMark as Mark } from "../../data/sidebar";
 import { Spinner } from "../../ui/kit";
 
@@ -29,6 +31,8 @@ export function SessionMark({
           <Spinner size={12} />
         </span>
       );
+    case "failed":
+      return <span className="sdot failed" role="img" aria-label="failed" />;
     case "idle":
       return <span className="sdot" aria-hidden="true" />;
     case "ended":

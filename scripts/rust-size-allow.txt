@@ -6,7 +6,7 @@
 #
 # <path> <lines of product code>, sorted by path. Listed 2026-11-14.
 crates/vessel-agent/src/codex/asks.rs 612
-crates/vessel-agent/src/codex/session.rs 942
+crates/vessel-agent/src/codex/session.rs 909
 crates/vessel-client/src/client.rs 723
 crates/vessel-fleet/src/plan.rs 524
 crates/vessel-llm/src/client.rs 747
@@ -24,6 +24,5 @@ crates/vessel-proto/src/fleet.rs 663
 crates/vessel-relay/src/server/mod.rs 907
 crates/vessel-store/src/data_dir.rs 508
 crates/vessel-web/src/registry.rs 501
-crates/vessel-web/src/wire.rs 596
 crates/vessel-workspace/src/git/worktree.rs 539
 crates/vessel-workspace/src/git/write.rs 538

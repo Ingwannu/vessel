@@ -14,11 +14,41 @@
 
 use rmcp::model::{JsonObject, Tool};
 use serde_json::{Value, json};
-use vessel_proto::forge::{GetPullRequest, OpenPullRequest};
+use vessel_proto::forge::{
+    CHANGE_REQUEST_WATCH_PROTOCOL, GetPullRequest, OpenPullRequest, StartChangeWatch,
+    StopOwnChangeWatch,
+};
 
 use super::{ToolError, VesselTools, flag, required, session, text, tool};
 
 impl VesselTools {
+    pub(super) fn can_watch_change_request(&self) -> bool {
+        self.own_session().is_some()
+            && CHANGE_REQUEST_WATCH_PROTOCOL.is_some_and(|needed| self.client.protocol() >= needed)
+    }
+
+    pub(super) async fn change_watch(
+        &self,
+        name: &str,
+        args: &JsonObject,
+    ) -> Result<Value, ToolError> {
+        if !self.can_watch_change_request() {
+            return Err(ToolError::Arguments(
+                "change-request watches require a supported local agent session".into(),
+            ));
+        }
+        let url = parse(required(args, "url")?.trim(), "url")?;
+        match name {
+            "subscribe_change_request" => Ok(json!(self.on(None, StartChangeWatch { url }).await?)),
+            "unsubscribe_change_request" => {
+                Ok(json!(self.on(None, StopOwnChangeWatch { url }).await?))
+            }
+            _ => Err(ToolError::Arguments(
+                "unknown change-request watch tool".into(),
+            )),
+        }
+    }
+
     pub(super) async fn forge(&self, name: &str, args: &JsonObject) -> Result<Value, ToolError> {
         let node = self.target(args).await?;
         let session = session(args)?;
@@ -47,6 +77,24 @@ impl VesselTools {
             _ => Err(ToolError::Arguments("unknown pull request tool".into())),
         }
     }
+}
+
+pub(super) fn watch_tools() -> [Tool; 2] {
+    [
+        tool(
+            "subscribe_change_request",
+            "Watch a pull or merge request associated with this chat's checkout. \
+             Returns its current head and checks. Later changes arrive in a digest after the current turn.",
+            json!({ "url": { "type": "string", "description": "The change-request URL." } }),
+            &["url"],
+        ),
+        tool(
+            "unsubscribe_change_request",
+            "Stop this chat's watch and discard updates that are still waiting.",
+            json!({ "url": { "type": "string", "description": "The change-request URL." } }),
+            &["url"],
+        ),
+    ]
 }
 
 fn parse<T: std::str::FromStr>(text: &str, what: &str) -> Result<T, ToolError>

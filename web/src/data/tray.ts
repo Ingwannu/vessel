@@ -3,45 +3,28 @@
 // agent takes and the node's limits as they come, sent when the prompt
 // is, each with its progress, failure, retry and removal.
 //
-// [Decision Log]
-// - Purpose: agent-orchestrator, GOAT and Paseo attach files to the next
-//   message, show each in a strip over the text, and send them with it.
-//   Vessel's node keeps attachments with the session (ADR 0025), so a
-//   file must be uploaded before the prompt that names it.
-// - Constraint: an upload needs a live session whose agent has said what
-//   it takes (images only after its `ready`), and the limits come from
-//   `session.conversation`; the new-session page has neither until the
-//   session is created. The node has no call to give an upload or an
-//   attachment back: whatever is begun counts against the session's
-//   100 MiB until the session goes.
-// - Alternatives: uploading as soon as a file is attached
-//   (agent-orchestrator's), which shows progress early but spends the
-//   session's room on files the person then removes.
-// - Choice: a file is checked when it is attached (or, with no session
-//   yet, once there is one) and uploaded when Send is pressed, at most two
-//   at a time; the prompt goes when every file is in. A refused file, or
-//   one whose upload failed, stops Send until it is removed or retried; a
-//   retry goes on from what the node has. Trays are kept per session for
-//   the tab's life (16 at most), so leaving a session and coming back
-//   finds its files; nothing is written anywhere (a file cannot be).
-// - Cost: Send waits for the uploads; a pasted image (a blob the browser
-//   holds) stays in memory until it is sent or removed. A chip's picture
-//   is a small `data:` thumbnail drawn from the file (the page's content
-//   policy takes no `blob:` address, data/thumbnail.ts).
+// Files upload when the composer sends, preserving node capacity when
+// a draft attachment is removed. ADRs 0025 and 0028 cover node ownership
+// and the separate, durable copy of ordinary composer attachments.
 
 import type {
   AgentAbilities,
   AttachmentLimits,
   AttachmentRef,
 } from "../wire/proto";
-import { attachmentName, kindOf, mimeOf, refusal, refusalLine } from "./attach";
+import { kindOf, mimeOf, refusal, refusalLine } from "./attach";
+import { QueuedAttachments } from "./queued-attachments";
 import { Store } from "./store";
 import { thumbnail } from "./thumbnail";
 import {
+  afterSend,
   checked,
+  type DraftFile,
+  pickedFile,
   type ItemState,
   type TrayItem,
   type TrayReady,
+  returnWaiting,
   trayReady,
 } from "./tray-item";
 import { type Begun, send, type UploadCalls } from "./upload";
@@ -62,31 +45,33 @@ const AT_ONCE = 2;
 /** A chip's thumbnail is 24px; drawn at twice that. */
 const CHIP_THUMB = 48;
 
-let counter = 0;
-
 export class Tray {
   readonly items = new Store<readonly TrayItem[]>([]);
+  readonly queuedAttachments = new QueuedAttachments();
+  readonly queuedBlocks = this.queuedAttachments.blocks;
+  takingQueued = false;
   #target: TrayTarget | null = null;
   /** Keys whose upload was asked to stop. */
   readonly #stopping = new Set<string>();
 
   /** Attach `files`, each checked as it comes. */
   add(files: readonly File[]): void {
-    const added = files.map((file): TrayItem => {
-      const mime = mimeOf(file.type);
-      const kind = kindOf(mime);
-      counter += 1;
-      return {
-        key: `f${String(counter)}`,
-        name: attachmentName(file.name, kind === "image" ? "image" : "file"),
-        mime,
-        kind,
-        size: file.size,
-        file,
+    this.restore(files.map(pickedFile));
+  }
+
+  /** A restored file keeps its checkpoint identity in this tray. */
+  restore(files: readonly DraftFile[]): void {
+    const keys = new Set(this.items.get().map((item) => item.key));
+    const added = files
+      .filter((file) => !keys.has(file.key))
+      .map((source): TrayItem => ({
+        ...source,
+        kind: kindOf(mimeOf(source.mime)),
+        size: source.file.size,
         preview: null,
         state: { kind: "held" },
-      };
-    });
+      }));
+    if (added.length === 0) return;
     this.items.update((items) => [...items, ...added]);
     for (const item of added) {
       if (item.kind === "image") {
@@ -107,7 +92,9 @@ export class Tray {
   /** Where the files go from now; `null` while there is nowhere. */
   target(target: TrayTarget | null): void {
     this.#target = target;
-    if (target !== null) {
+    if (target === null) {
+      this.items.update((items) => items.map(returnWaiting));
+    } else {
       // The agent may take now what it did not (it said what it takes
       // since): look at refused files again.
       this.items.update((items) =>
@@ -184,17 +171,16 @@ export class Tray {
   /** Empty the tray once its files went with a prompt; its images are
    * handed to `keep` (the timeline shows them from here, not from the
    * machine). */
-  sent(keep: (ref: AttachmentRef, image: Blob) => void): void {
-    for (const item of this.items.get()) {
-      if (item.state.kind === "ready" && item.kind === "image") {
-        keep(item.state.ref, item.file);
-      }
-    }
-    this.items.set([]);
+  sent(
+    keep: (ref: AttachmentRef, image: Blob) => void,
+    carried?: readonly string[],
+  ): void {
+    this.items.update((items) => afterSend(items, keep, carried));
   }
 
   /** Drop every file (the tray is forgotten). */
   dispose(): void {
+    this.queuedBlocks.set([]);
     for (const item of this.items.get()) {
       this.#stopping.add(item.key);
     }

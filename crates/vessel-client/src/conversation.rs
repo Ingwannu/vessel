@@ -84,7 +84,7 @@ impl NodeClient {
     ///
     /// # Errors
     /// `not_found` for an entry no longer queued; `conflict` for an edit
-    /// from another revision or an ended session; a `send_now`'s delivery
+    /// or guarded removal from another revision, or an ended session; a `send_now`'s delivery
     /// errors, as [`prompt`](Self::prompt); otherwise see [`CallError`].
     pub async fn change_queue(
         &self,

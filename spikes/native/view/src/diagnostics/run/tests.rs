@@ -7,7 +7,7 @@ use vessel_proto::{ErrorCode, ProtocolVersion};
 
 use super::{Run, Step, StepOf, StepState};
 use crate::board::{Machine, NodeVersion, Reach};
-use crate::devices::{MachineKey, Tickets};
+use crate::devices::{ConnectionEpochs, MachineKey, Tickets};
 use crate::diagnostics::{AppFacts, Problem, Renderer};
 
 fn app() -> AppFacts {
@@ -44,8 +44,14 @@ fn report() -> DiagnosticReport {
 }
 
 fn machines() -> Vec<Machine> {
+    let mut laptop = machine("laptop", Reach::Online, Some(33));
+    let original = ConnectionEpochs::default()
+        .admit(MachineKey::from_book("laptop"), report().fields().node.id)
+        .unwrap();
+    laptop.node = Some(original.node());
+    laptop.connection_epoch = Some(original.epoch());
     vec![
-        machine("laptop", Reach::Online, Some(33)),
+        laptop,
         machine("old", Reach::Online, Some(20)),
         machine("away", Reach::Unreachable("no answer".to_owned()), None),
     ]
@@ -60,8 +66,9 @@ fn only_a_connected_machine_that_speaks_it_is_asked_and_the_text_waits_for_it() 
     let mut tickets = Tickets::default();
     let (mut run, asks) = Run::start(app(), &machines(), &mut tickets);
     assert_eq!(asks.len(), 1);
-    let (key, ticket) = asks[0].clone();
-    assert_eq!(key, MachineKey::from_book("laptop"));
+    let (context, ticket) = asks[0].clone();
+    let key = context.machine();
+    assert_eq!(key, &MachineKey::from_book("laptop"));
     assert!(run.running());
     assert_eq!(run.text(), None, "no text while a machine is asked");
     assert_eq!(
@@ -75,9 +82,11 @@ fn only_a_connected_machine_that_speaks_it_is_asked_and_the_text_waits_for_it() 
     );
     // An earlier run's ticket, or another machine, is not this run's.
     let (_earlier, earlier_asks) = Run::start(app(), &machines(), &mut tickets);
-    assert!(!run.answered(&key, earlier_asks[0].1, Ok(report())));
+    assert!(!run.answered(key, earlier_asks[0].1, Ok(report())));
     assert!(!run.answered(&MachineKey::from_book("old"), ticket, Ok(report())));
-    assert!(run.answered(&key, ticket, Ok(report())));
+    assert!(run.answered(key, ticket, Ok(report())));
+    assert_eq!(run.node_report(&context, ticket), Some(&report()));
+    assert_eq!(run.node_report(&context, earlier_asks[0].1), None);
     assert!(!run.running());
     let text = run.text().unwrap();
     let node = vessel_proto::diagnostics::text::report(&report());
@@ -106,8 +115,12 @@ fn only_a_connected_machine_that_speaks_it_is_asked_and_the_text_waits_for_it() 
 fn a_failed_call_is_its_step_and_its_reason_in_the_text() {
     let mut tickets = Tickets::default();
     let (mut run, asks) = Run::start(app(), &machines(), &mut tickets);
-    let (key, ticket) = asks[0].clone();
-    assert!(run.answered(&key, ticket, Err(Problem::Refused(ErrorCode::Forbidden))));
+    let (context, ticket) = asks[0].clone();
+    assert!(run.answered(
+        context.machine(),
+        ticket,
+        Err(Problem::Refused(ErrorCode::Forbidden))
+    ));
     assert_eq!(
         run.steps()[1],
         step(StepOf::Machine("laptop".to_owned()), StepState::Failed)
@@ -118,6 +131,6 @@ fn a_failed_call_is_its_step_and_its_reason_in_the_text() {
         "{text}"
     );
     let (mut timed, asks) = Run::start(app(), &machines(), &mut tickets);
-    assert!(timed.answered(&asks[0].0, asks[0].1, Err(Problem::TimedOut)));
+    assert!(timed.answered(asks[0].0.machine(), asks[0].1, Err(Problem::TimedOut)));
     assert!(timed.text().unwrap().contains("  Error: no answer in time"));
 }

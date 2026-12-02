@@ -78,7 +78,7 @@ pub(super) fn foot(shell: &Shell, tokens: &Tokens, cx: &mut Context<'_, Shell>) 
                         .flex_none()
                         .cursor_pointer()
                         .hover(|style| style.text_color(tokens.text_secondary))
-                        .child(t.reload)
+                        .child(shell.words.shell_nav().reload())
                         .on_click(cx.listener(|this, _event, _window, _cx| this.reload())),
                 )
                 .child(

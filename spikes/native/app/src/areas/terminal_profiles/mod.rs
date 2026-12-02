@@ -21,6 +21,7 @@
 //!   moments; nothing pushes a change.
 
 mod dialog;
+mod hooks;
 pub(crate) mod menu;
 pub(crate) mod page;
 
@@ -46,6 +47,7 @@ pub(crate) struct State {
     tickets: Tickets,
     /// The machine Settings › Terminals read since it was shown.
     page: Option<MachineKey>,
+    hooks: Option<hooks::Open>,
     /// A move or removal the machine did not take, said over the list.
     refused: Option<Problem>,
     /// The edit dialog, while open.
@@ -68,6 +70,7 @@ impl State {
             listings: HashMap::new(),
             tickets: Tickets::default(),
             page: None,
+            hooks: None,
             refused: None,
             edit: None,
             edit_dialog: DialogState::new(cx),
@@ -149,34 +152,35 @@ impl Shell {
         }
     }
 
-    /// Before drawing: Settings › Terminals reads its machine's list each
-    /// time it is shown for it (Paseo's query on mount); leaving it closes
-    /// what it opened, unless a save waits.
-    pub(crate) fn settle_terminal_profiles(&mut self, window: &Window) {
+    /// End the local edit when its host page changes. Submitted saves still
+    /// settle in the original host's listing.
+    pub(crate) fn settle_terminal_profiles(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         let shown = self.route == Route::Settings
             && self.areas.settings.section == Section::Terminals
             && (!vessel_app_kit::breakpoint::phone(window) || self.areas.settings.pushed);
+        self.settle_terminal_hooks(shown);
         let online = crate::areas::settings::chosen_machine(self)
             .filter(|machine| shown && machine.reach == Reach::Online)
             .map(|machine| MachineKey::from_book(&machine.name));
         let state = &mut self.areas.terminal_profiles;
-        let Some(machine) = online else {
-            if !shown {
-                state.page = None;
-                state.refused = None;
-                state.removing = None;
-                if state.edit.as_ref().is_some_and(|edit| !edit.saving()) {
-                    state.edit = None;
-                }
-            }
-            return;
-        };
-        if state.page.as_ref() == Some(&machine) {
+        if state.page == online {
             return;
         }
-        state.page = Some(machine.clone());
+        if state.edit.take().is_some() {
+            state.edit_dialog.dismissed(window, cx);
+        }
+        if state.removing.take().is_some() {
+            state.remove_dialog.dismissed(window, cx);
+        }
         state.refused = None;
-        self.terminal_profiles_read(machine);
+        state.page.clone_from(&online);
+        if let Some(machine) = online {
+            self.terminal_profiles_read(machine);
+        }
     }
 
     /// Keep `list` as `machine`'s whole list. Whether it was sent: not
@@ -222,13 +226,13 @@ impl Shell {
             .is_some_and(|edit| edit.saving() && edit.machine() == &machine);
         match saved {
             Ok(()) if from_dialog => state.edit = None,
-            Ok(()) => {}
             Err(problem) if from_dialog => {
                 if let Some(edit) = state.edit.as_mut() {
                     edit.refused(problem, cx);
                 }
             }
-            Err(problem) => state.refused = Some(problem),
+            Err(problem) if state.page.as_ref() == Some(&machine) => state.refused = Some(problem),
+            Ok(()) | Err(_) => {}
         }
     }
 }

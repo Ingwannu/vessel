@@ -180,6 +180,7 @@ fn actions(
     cx: &mut Context<'_, Shell>,
 ) -> Div {
     let words = shell.words.terminal_profiles();
+    let source = edit.source();
     let cancel = button_with_kind_at(
         "terminal-profile-cancel",
         words.cancel(),
@@ -210,8 +211,8 @@ fn actions(
     .debug_selector(|| "terminal-profile-save".to_owned())
     .flex_1()
     .when(!edit.saving, |button| {
-        button.on_click(cx.listener(|shell, _event, window, cx| {
-            shell.terminal_profile_save(window, cx);
+        button.on_click(cx.listener(move |shell, _event, window, cx| {
+            shell.terminal_profile_save(source, window, cx);
         }))
     });
     div()

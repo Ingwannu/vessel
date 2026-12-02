@@ -16,6 +16,7 @@
 import type { NodeKey } from "../../wire/bridge";
 import type {
   CommandsDigest,
+  NodeId,
   ProjectCommands,
   ProjectId,
   ProjectInfo,
@@ -58,11 +59,13 @@ export function addProject(
   node: NodeKey,
   path: string,
   name: string | null,
+  exactOwner: NodeId | null = null,
 ): Promise<Outcome<ProjectInfo>> {
   return attempt(() =>
     fleet.bridge.call(node, "project.add", {
       path,
       ...(name === null ? {} : { name }),
+      ...(exactOwner === null ? {} : { exact_node: exactOwner }),
     }),
   );
 }

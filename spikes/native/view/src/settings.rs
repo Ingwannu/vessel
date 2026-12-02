@@ -358,3 +358,53 @@ pub use general::StorageError;
 
 mod refusal;
 pub use refusal::RefusalWordsError;
+
+impl Section {
+    /// The title of this section in Settings navigation and on its page.
+    #[must_use]
+    pub fn title(self, catalog: &'static crate::localization::Translator) -> &'static str {
+        let words = catalog.settings_frame();
+        match self {
+            Self::General => catalog.general().title(),
+            Self::Chat => catalog.chat().title(),
+            Self::Diagnostics => catalog.diagnostics().title(),
+            Self::Appearance => words.appearance_section(),
+            Self::Sidebar => words.sidebar_section(),
+            Self::Terminal => words.terminal_section(),
+            Self::Browser => words.browser_section(),
+            Self::Editor => words.editor_section(),
+            Self::Files => words.files_section(),
+            Self::Shortcuts => words.shortcuts_section(),
+            Self::Integrations => words.integrations_section(),
+            Self::Notifications => words.notifications_section(),
+            Self::Permissions => words.permissions_section(),
+            Self::About => words.about_section(),
+            Self::Overview => words.overview_section(),
+            Self::Projects => words.projects_section(),
+            Self::Connections => words.connections_section(),
+            Self::Devices => words.devices_section(),
+            Self::Agents => words.agents_section(),
+            Self::Metadata => words.metadata_section(),
+            Self::Voice => words.voice_section(),
+            Self::Workspaces => words.workspaces_section(),
+            Self::Providers => words.providers_section(),
+            Self::Usage => words.usage_section(),
+            Self::Terminals => words.terminals_section(),
+            Self::Plugins => words.plugins_section(),
+            Self::Models => words.models_section(),
+            Self::Sync => words.sync_section(),
+        }
+    }
+}
+
+impl Group {
+    /// The Settings navigation heading for this group.
+    #[must_use]
+    pub fn heading(self, catalog: &'static crate::localization::Translator) -> &'static str {
+        let words = catalog.settings_frame();
+        match self {
+            Self::App => words.app_group(),
+            Self::Machine => words.machine_group(),
+        }
+    }
+}

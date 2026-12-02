@@ -37,6 +37,10 @@ See [docs/VISION.md](docs/VISION.md) for the long version and
 
 ## Status
 
+The separate Vessel 1.0 GPUI desktop connects to the TypeScript daemon. Its
+development build, package recipes and verification are in the
+[native workspace guide](spikes/native/README.md#vessel-10-daemon-connection).
+
 Milestones 1 to 7 are done, on `main`, and green on Linux, macOS and
 Windows ([docs/ROADMAP.md](docs/ROADMAP.md) has the details and what is
 next):
@@ -68,6 +72,10 @@ next):
 
 ## Try it
 
+The [Vessel 1 GPUI desktop](spikes/native/README.md#vessel-1-gpui-desktop)
+is available as a separate feature build for the Vessel 1 daemon.
+
+
 ```bash
 cargo build --release
 ./target/release/vessel init                # node, harnesses, profiles, logins; asks before changing anything
@@ -78,9 +86,11 @@ cargo build --release
 ./target/release/vessel status
 ./target/release/vessel run claude          # Claude Code's own TUI; Ctrl-] detaches
 ./target/release/vessel run claude --structured   # needs claude-agent-acp on PATH
+./target/release/vessel run claude --structured --detach --prompt "run the tests"
 ./target/release/vessel sessions
 ./target/release/vessel attach 3f2a         # any unique prefix of a session id
 ./target/release/vessel log 3f2a > session.log
+./target/release/vessel history claude --search "parser" --limit 20  # search provider history
 ```
 
 The per-user service starts at login and restarts a failed process. A clean
@@ -111,6 +121,10 @@ Forced cleanup, service-manager finalization and restart are pending.
 
 Sessions survive client disconnects; stopping the node marks live ones
 `Interrupted`, and their logs stay readable after a restart.
+
+For a structured session, `run --prompt TEXT` submits its first prompt before
+attaching or printing the session ID with `--detach`. If delivery fails after
+creation, the error includes the confirmed session ID and the delivery error.
 
 `vessel log ID --tail N` prints only the last N records after `--from`.
 Omit `--tail` to read the whole log; `--tail 0` prints nothing. A count must
@@ -164,9 +178,11 @@ vessel session queue 3f2a send-now 9c --steer   # remove, hold, resume, clear to
 vessel session answer 3f2a 51c way=left sure=yes   # a question the agent asks, by field
 vessel session answer 3f2a 8e allow-once     # a permission request, by option
 vessel session resume 3f2a                   # an ended session's agent picks the conversation up again
+vessel session reload 3f2a                   # reload its agent with fresh configuration and read newer provider history
 vessel session park 3f2a                     # stop its idle agent now; wake, or its next prompt, starts it again
 vessel session fork 3f2a --after 120         # a new session continuing the conversation from that turn's end
 vessel session rewind 3f2a --after 120       # take this session back to that turn's end
+vessel session wait 3f2a --timeout 60        # wait for idle, required input or the session's end
 vessel history claude --cwd ~/app            # the agent's own conversations in that folder, to import one
 vessel run claude --structured --resume 4c1e… --cwd ~/app --title "the parser"   # import it: its history is the log
 vessel session pin 3f2a                      # unpin, archive, unarchive, read, unread
@@ -184,9 +200,23 @@ vessel session delete 3f2a                   # an ended one, for good (asks; --y
   prefix of it, as sessions are; `vessel attach` and `vessel log` show
   them, and `queue` shows each entry's revision (`edit --revision`
   refuses an edit made from an older one).
+- In the native app, **Sessions** finds prior chats by session title, branch
+  or the title of their workspace when its registry metadata is available.
 - `vessel sessions` shows each session's marks. `archive` stops a live
   session first; `resume` brings an archived one back; `delete` refuses
   a live one.
+- `vessel sessions --status-priority` orders the selected node's sessions
+  by pending input, failure, active work, initialization, then idle or
+  closed. The desktop and web **Display → Status** lists put Ready to review
+  before Working so the next action is easier to find.
+- `session reload` cancels a running turn and waits for the same structured
+  session's agent to start again. It prints the session ID and the next log
+  sequence after the reload. Requires protocol 31 and a provider that can
+  resume the conversation.
+- `session wait` reports `idle`, `needs-input` or `ended` with the session
+  ID. It follows a structured session's activity using its log and does not
+  send or cancel a turn. An optional positive whole-second timeout starts
+  after connecting and exits nonzero if the wait expires.
 - Forking and rewinding (protocol 14) start at a turn's end: `vessel log`
   shows the number on its `turn ended` line. Only agents that can fork
   their conversation (Claude Code and Codex through their ACP adapters
@@ -514,6 +544,25 @@ vessel worktree remove 3f2a                 # kept if anything would be lost
 vessel worktree remove 3f2a --snapshot      # or keep its work as a snapshot first
 ```
 
+`vessel workspace list` reads active workspaces from the selected node's
+registry. Use `--archived` to find archived workspace IDs for inspection.
+Either list includes background workspaces when given `--background`.
+The output shows the node ID and full workspace IDs. Use
+`vessel --node <node> workspace show <workspace-id>` to inspect a specific
+record, including an archived one. `vessel workspace rename <workspace-id>
+"New title"` saves a title on an active workspace. Use `--reset` in place
+of the title to clear it. These commands require protocol 25.
+
+On a node that advertises retained workspace restore, copy the archived
+record's node ID and revision from `workspace show`:
+
+```text
+vessel --node <selector> workspace restore <workspace-id> --expected-node <node-id> --at-revision <revision>
+```
+
+The command reactivates the existing managed checkout. An archived workspace
+whose checkout is missing needs a separate recovery path.
+
 The project's file, `vessel.toml` at the repository's root:
 
 ```toml
@@ -582,6 +631,10 @@ vessel pr status                            # the forges, and who the node is si
 - A forge that is slow, down or limiting the node never holds a session:
   its last facts stay on the card with the reason, and the node looks
   again later (a minute while it moves, five once it is quiet).
+- A failed check's **Add to chat** action in the pull request pane
+  attaches the available check output, annotations and failed job log
+  tails. When the summary omits the workflow ID, the node looks it up
+  by the check suite within the same GitHub repository.
 - Opening pushes the branch first (never forced); a merge names the pull
   request and its head exactly and is refused if either moved. Nothing
   merges on its own.
@@ -600,19 +653,41 @@ A node opens shells beside a session or in a project (protocol 11, ADR
 0031). They outlive the page and the attach, and end with the node; their
 last 1 MiB of output is kept in memory, never on disk.
 
+In the native app, open **Workspace actions → Scripts and services** to
+see the selected session checkout's configured commands and run status.
+The visible pane refreshes when the node reports a terminal-list change.
+**Refresh scripts** also reads changes to the project file on demand.
+Choose **Run** on an idle approved entry to start it in that checkout.
+Choose **Stop** on a running entry to request shutdown and keep its output.
+**Restart** is available while the running entry is still configured and approved.
+
 ```bash
 vessel shell --session 3f2a               # a shell in the session's folder; Ctrl-] detaches
 vessel shell --project app --dir web      # or in a project's folder
 vessel shell list                         # live first, then the ended ones kept
 vessel shell attach 9c1e                  # back to it, its screen replayed
+vessel shell send-keys 9c1e --literal 'pwd' enter  # send once without attaching
 vessel shell close 9c1e                   # end it and forget it
 vessel script list --project app          # the project's scripts and services, and their runs
+vessel script list --project app --services  # current service supervisors and lifecycle
 vessel script run test --project app      # run one, following its output
 vessel script run web --session 3f2a      # a service in the session's worktree
 vessel script restart 7b2d                # in place while it runs
 vessel script stop 7b2d
 vessel ports                              # what the sessions' and terminals' processes listen on
 ```
+
+`send-keys` sends literal text before the named keys. Include `enter` to
+submit a line. An omitted `enter` leaves the line in the shell.
+
+In a native terminal tab, Find keeps the inspected viewport steady as
+new output arrives, while the inspected rows are still retained.
+The copy shortcut works on selected output while new output is parsing.
+
+The private Vessel 1.0 GPUI desktop has a Paseo terminal page for the
+selected workspace. It opens, attaches to, sizes and closes shells through
+the Paseo daemon. See [ADR 0145](docs/adr/0145-paseo-terminal-streams.md) for
+its scope and integrated validation.
 
 Scripts and services are named in the project's `vessel.toml`, beside
 `[worktree]`, and run under the same approval:
@@ -626,9 +701,17 @@ command = "npm run dev"
 dir = "web"                                # a folder inside the checkout
 ```
 
+In the native app, **Settings → Projects → [project] → Scripts and
+services** shows the project's configured names, kinds, commands,
+directories and any declared ports returned by the node.
+
 - They run only once a person approved that exact set (`vessel project
   approve`); a file that names scripts is digested anew, so an approval
   given before it named any does not cover them. Agents cannot run them.
+- `script list --services` shows which terminal supervises each current
+  service, its lifecycle, and its attempt when available. Ended runs
+  appear as history for still-configured services. Health is unobserved
+  in this view.
 - A service that fails starts again after 1, 2, 4, 8 and 16 s, and is
   given up after five restarts without a minute's run; one that exits
   cleanly stays ended. A script or service ends with everything it
@@ -661,14 +744,24 @@ vessel schedule create --name nightly --cron "0 9 * * 1-5" --tz Asia/Seoul \
 vessel schedule create --every 30m --session 3f2a --prompt-file check.md
 vessel schedule list
 vessel schedule preview --cron "0 9 * * 1-5" --tz Asia/Seoul --count 5
-vessel schedule runs nightly                # what each run came to
+vessel schedule runs nightly                # outcomes and retained replies
 vessel schedule run nightly                 # once now
 vessel schedule edit nightly --cron "0 8 * * 1-5"
+vessel schedule cadence heartbeat --every 2h   # keep the heartbeat's owner and prompt
 vessel schedule edit nightly --keep         # the rest of its session as it was
 vessel schedule pause nightly
 vessel prompt save review --project app --text "Review the open pull requests"
+vessel schedule edit nightly --saved-prompt review
 vessel prompt run review --session 3f2a     # into its queue
 ```
+
+In the native Schedules screen, choose **View runs** on a connected
+schedule or heartbeat. The history shows recorded outcomes and session
+IDs alongside the run times.
+Use **Open chat** to look up the recorded session on the connection that
+supplied the history, including sessions absent from the current list.
+If that connection closes, confirmed records stay readable and the
+dialog shows that the original connection is unavailable.
 
 - A run acts as whoever last made or changed the schedule, as they are
   when it runs: a revoked device's schedules end, an agent's end with its
@@ -680,9 +773,16 @@ vessel prompt run review --session 3f2a     # into its queue
   or changing its recorded end reason/time. Unknown states/end reasons are refused;
   ownership and the original revision are still checked. Pause/resume/run-now
   remain unavailable after the schedule ends.
+- `vessel schedule edit` accepts `--no-max-runs` and `--no-ends-at` to clear
+  either restriction. The explicit flags let an edit elsewhere keep its
+  existing limits. Clearing a limit uses the same checked revision as any
+  other edit.
 - `--harness` names one of the four or an agent added on the node
   (`vessel agents`). A schedule or a saved prompt is named by its whole
   id, or by its name or the start of its id when only one matches.
+- `schedule create` and `schedule edit` accept `--saved-prompt` in place
+  of inline text or a file. The schedule stores a copy of the selected
+  text. Changes to the saved prompt take effect after selecting it again.
 - At most four runs are made at once and eight scheduled sessions are in
   their first turn; the rest wait, the oldest due first. `schedule run`
   answers `unavailable` after 30 s without room.
@@ -922,9 +1022,16 @@ programs), `close_terminal` and `list_ports`; each but `list_nodes` and
 the schedule tools takes `node`, so an agent can start a session on
 another machine and read its answer. On its own node: `create_schedule`,
 `create_heartbeat` (a prompt to itself, through its own queue),
-`list_schedules`, `schedule_runs`, `pause_schedule`, `resume_schedule`,
+`list_schedules`, `schedule_runs`, `inspect_schedule`, `pause_schedule`, `resume_schedule`,
 `delete_schedule` and `list_saved_prompts`; at most 8 schedules per
 session, gone when it ends, never run now.
+
+`inspect_schedule` takes an `id` from `list_schedules` and returns a
+new-session schedule's saved definition, current status and newest 50
+runs, including session IDs where a run opened one.
+
+`list_profiles` shows the existing launch profiles an agent can name in
+`create_schedule`, with an optional `harness` filter.
 
 - An agent has its creator's scopes, at most `read` and `operate`, and
   operates only on sessions it started (and theirs).
@@ -1381,6 +1488,12 @@ checks on Linux. Lints are strict
 `Cargo.toml`. Changes to `web/` also need its checks ("Web UI" above),
 which CI runs on Linux.
 
+The agent's `subscribe_change_request` tool and the chat's **Background
+work** panel share a durable watch. GitLab watch sign-in uses an operator
+configured `VESSEL_GITLAB_HOST` and the node's private fleet secret
+`VESSEL_GITLAB_TOKEN`. See [ADR 0029](docs/adr/0029-the-forge-and-signing-in.md#explicit-change-request-watches)
+for the supported checkout and fork relationships.
+
 For account-free pull-request fixtures, build the separate
 `vessel-forge-fixture` executable with `--features vessel-node/forge-fixture`.
 It loads a bounded, typed JSON seed into the existing in-memory forge;
@@ -1390,15 +1503,15 @@ for Clippy and its launcher tests. Normal product/release builds never enable
 that feature. See [ADR 0060](docs/adr/0060-a-file-seeded-forge-for-test-fleets.md)
 and the [test fleet instructions](spikes/native/README.md#trying-it-against-fake-nodes-and-capturing-a-screen).
 
+The native composer's openable context pills have English and Korean
+accessibility names. Browser-element, pull-request context and chat-history
+pills open their attached snapshot. Review feedback opens Changes.
+See the [native composer plan](docs/plans/wp-b1.md#context-pill-open-names-845).
+
 On Unix, the generated-service plist regression test also uses `python3`
 with its standard-library XML/plist parser. It runs in isolated, no-site
 mode and reads only synthetic test data from stdin; Python is not used by
 the installed service or product binary.
-
-## Contributors
-
-[@flyingsquirrel0419](https://github.com/flyingsquirrel0419) contributed project
-guides, issue templates, and the [November 7, 2026 changelog](docs/history/2026-11-07-changelog.md).
 
 ## License
 
@@ -1475,6 +1588,22 @@ attention payload, expires subscriptions and rechecks device access before
 sending. No hosted account is required. This is the node/API side; an installed
 phone subscription UI is not included. See ADRs 0040–0041 for privacy, bounds
 and the dependency licence inventory.
+
+## Account usage reports
+
+```bash
+vessel usage ls
+vessel usage ls --session 3f2a
+vessel usage ls --refresh --json
+vessel usage inspect ACCOUNT_REPORT_ID
+```
+
+Use the exact report ID from `usage ls`. The commands read the selected node's
+cached account observations by default and require account-report support on
+that node. The explicit `--refresh` flag requires Operate access and follows
+the node's lookup and source permissions. Time windows and balances reflect
+each reported allowance separately. The commands label retained observations
+when a later attempt is pending or has failed.
 
 ## Account limits (explicit local opt-in)
 

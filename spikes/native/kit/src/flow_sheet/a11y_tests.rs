@@ -30,6 +30,10 @@ impl Render for Probe {
             title: "Search for directory".into(),
             context: Some("laptop".into()),
             back: true,
+            navigation: None,
+            location: None,
+            primary: None,
+            enter_editors: None,
             field: div().into_any_element(),
             field_shown: true,
             results: vec![open.into_any_element(), closed.into_any_element()],
@@ -38,6 +42,7 @@ impl Render for Probe {
         };
         let handlers = FlowHandlers {
             on_key: |_probe: &mut Self, _key, _window, _cx| {},
+            on_shortcut: None,
             back: |_probe: &mut Self, _window, _cx| {},
             close: |_probe: &mut Self, _window, _cx| {},
         };

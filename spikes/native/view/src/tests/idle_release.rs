@@ -172,3 +172,80 @@ fn has_nothing_to_switch_on_an_older_node_or_a_value_it_does_not_know() {
     assert_eq!(failed.card(NEW), Card::Failed(Problem::Offline));
     assert_eq!(failed.toggle(tickets.next_ticket().unwrap()), None);
 }
+
+#[test]
+fn tools_and_prompt_follow_the_negotiated_protocol_and_reported_fields() {
+    use vessel_proto::mcp::Injection;
+    use vessel_proto::settings::AppendPromptTransport;
+
+    let mut tickets = Tickets::default();
+    let laptop = MachineKey::from_book("laptop");
+    let read = tickets.next_ticket().unwrap();
+    let older = Some(ProtocolVersion::new(48));
+    let current = Some(ProtocolVersion::new(49));
+    let mut available = idle(30);
+    available.vessel_tools = Some(Injection::Off);
+    available.append_system_prompt_transports = Some(vec![AppendPromptTransport::CodexAppServer]);
+    let mut page = Page::reading(laptop.clone(), read);
+    assert!(page.answered(&laptop, read, Ok(available)));
+    for protocol in [None, older] {
+        assert!(page.tools(protocol).is_none());
+        assert!(!page.supports_prompt(protocol));
+    }
+    assert_eq!(page.tools(current).unwrap().injection, Injection::Off);
+    assert!(page.supports_prompt(current));
+
+    for transports in [
+        None,
+        Some(vec![]),
+        Some(vec![AppendPromptTransport::Unknown]),
+    ] {
+        let mut absent = idle(30);
+        absent.append_system_prompt_transports = transports;
+        let mut page = Page::reading(laptop.clone(), read);
+        assert!(page.answered(&laptop, read, Ok(absent)));
+        assert!(page.tools(current).is_none());
+        assert!(!page.supports_prompt(current));
+        assert_eq!(
+            page.toggle_tools(current, tickets.next_ticket().unwrap()),
+            None
+        );
+    }
+}
+
+#[test]
+fn an_idle_receipt_cannot_revert_a_confirmed_tools_write() {
+    use vessel_proto::mcp::Injection;
+
+    let mut tickets = Tickets::default();
+    let laptop = MachineKey::from_book("laptop");
+    let read = tickets.next_ticket().unwrap();
+    let idle_ticket = tickets.next_ticket().unwrap();
+    let tools_ticket = tickets.next_ticket().unwrap();
+    let retry = tickets.next_ticket().unwrap();
+    let current = Some(ProtocolVersion::new(49));
+    let mut snapshot = idle(30);
+    snapshot.vessel_tools = Some(Injection::Off);
+    let mut page = Page::reading(laptop.clone(), read);
+    assert!(page.answered(&laptop, read, Ok(snapshot)));
+    assert_eq!(page.toggle(idle_ticket), Some(ParkAfter::Never));
+    assert_eq!(
+        page.toggle_tools(current, tools_ticket),
+        Some(Injection::On)
+    );
+    let pending = page.tools(current).unwrap();
+    assert!(pending.pending);
+    assert_eq!(pending.injection, Injection::Off);
+    let forbidden = Problem::Refused(ErrorCode::Forbidden);
+    assert!(!page.tools_answered(tools_ticket, Err(forbidden)));
+    assert_eq!(page.tools(current).unwrap().refused, Some(forbidden));
+    assert_eq!(page.toggle_tools(current, retry), Some(Injection::On));
+    assert!(!page.tools_answered(tools_ticket, Ok(Injection::On)));
+    assert!(page.tools_answered(retry, Ok(Injection::On)));
+    assert!(page.answered(&laptop, idle_ticket, Ok(never())));
+    assert_eq!(page.tools(current).unwrap().injection, Injection::On);
+    assert!(matches!(
+        page.card(current),
+        Card::Switch(Switch { on: false, .. })
+    ));
+}

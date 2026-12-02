@@ -30,13 +30,29 @@ worktree exists remains uncertain; no automatic workspace retry is added.
 
 The minimal scoped editor owner comes from the144 getter producer, with
 the six SeedProblem lines and WorkspaceForm value exports it requires.
-Field/context/mode access is keyed by canonical LayoutKey and DraftId.
-The context scope remains None; rendering and mode grant no root/config or
-creation authority. The retained seed entry is Busy/capacity protected but
-deliberately refuses history in this getter-only cut. W2's real fork/history
-seed workflow and the newer W6 chat card are not included. Submit remains
-explicitly unavailable and never falls back to global New. Remove the mode
-getter's targeted staging expectation only with B2's actual product caller.
+Field/context/mode access is keyed by canonical LayoutKey and DraftId. The
+retained seed takes the caller's original Link admission and resolves the
+exact active descriptor carried by its existing registry follow. The draft
+owner keeps the typed root with that admission. An editable chat draft exposes
+the latest accepted descriptor revision while its original root and connection
+are still current. A metadata edit rejects an earlier receipt and allows a
+fresh attempt on the same draft. An archive, changed backing, failed follow,
+or host replacement withholds scope while keeping the editor and its payload.
+Two registry workspaces can share a checkout, so
+the checkout path cannot establish ownership. Reusing the follow keeps the
+same ticket and snapshot ordering, with scope unavailable to peers below the
+existing follow's protocol floor.
+
+The retained seed rejects occupied IDs, checks capacity, and refuses history
+before writing the editor. W2 can capture `workspace_draft_admission` for
+the exact `LayoutKey::Workspace` and `DraftId`. Before passing a result to
+W6, compare the captured receipt with the current one and recheck the
+selected panel. The pane header selects a workspace-keyed draft through its
+explicit content address, using the current session frame as the tab host. See
+`wp-layout-residents.md` for the presentation boundary and admission checks.
+The source curator, keyed history intake and workspace draft submission are
+separate. Submit remains explicitly unavailable and never falls back to global
+New.
 
 Register the owner once in W12's existing Draft target arm. The existing
 global draft renderer moves unchanged to draw.rs solely to keep mod.rs below

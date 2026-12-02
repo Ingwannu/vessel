@@ -24,7 +24,10 @@ fn a_document_without_the_section_reads_as_used_no_host_no_pins() {
         assert_eq!(values.usage, UsagePreferences::default(), "{text}");
         assert_eq!(values.usage.display, UsageDisplay::Used);
         assert!(values.usage.host.is_none() && values.usage.pins.is_none());
-        assert!(!values.sidebar.usage, "the summary starts off, as Paseo's");
+        assert!(
+            values.sidebar.usage,
+            "the summary starts enabled when unset"
+        );
         assert!(!written(&doc).contains("usage"), "{text}");
     }
 }
@@ -32,9 +35,9 @@ fn a_document_without_the_section_reads_as_used_no_host_no_pins() {
 #[test]
 fn each_change_writes_only_its_own_field() {
     let doc = read("{}");
-    let shown = doc.changed(&PreferenceChange::SidebarUsage(true)).unwrap();
-    assert!(written(&shown).contains(r#""sidebar":{"usage":true}"#));
-    let remaining = shown
+    let hidden = doc.changed(&PreferenceChange::SidebarUsage(false)).unwrap();
+    assert!(written(&hidden).contains(r#""sidebar":{"usage":false}"#));
+    let remaining = hidden
         .changed(&PreferenceChange::UsageDisplay(UsageDisplay::Remaining))
         .unwrap();
     assert!(written(&remaining).contains(r#""usage":{"display":"remaining"}"#));
@@ -45,7 +48,7 @@ fn each_change_writes_only_its_own_field() {
     let values = read(&written(&hosted)).values();
     assert_eq!(values.usage.display, UsageDisplay::Remaining);
     assert_eq!(values.usage.host, Some(node));
-    assert!(values.sidebar.usage);
+    assert!(!values.sidebar.usage);
 }
 
 #[test]
@@ -75,4 +78,30 @@ fn an_unreadable_usage_field_reads_as_its_default_and_is_kept() {
     let rewritten = written(&doc);
     assert!(rewritten.contains(r#""display":"sideways""#));
     assert!(rewritten.contains(r#""host":"not-a-node""#));
+}
+
+#[test]
+fn report_visibility_and_order_survive_reopen_with_existing_summary_choices() {
+    let doc = read(r#"{"sidebar":{"usage":false},"usage":{"display":"remaining","pins":[]}}"#);
+    let id = "saved-codex:fixture"
+        .parse::<vessel_proto::usage_reports::UsageReportId>()
+        .unwrap();
+    let hidden = doc
+        .changed(&PreferenceChange::UsageCardVisibility {
+            id: id.clone(),
+            visible: false,
+        })
+        .unwrap();
+    let moved = hidden
+        .changed(&PreferenceChange::UsageCardFirst(id.clone()))
+        .unwrap();
+    let reopened = read(&written(&moved)).values();
+    assert!(!reopened.sidebar.usage);
+    assert_eq!(reopened.usage.display, UsageDisplay::Remaining);
+    assert_eq!(reopened.usage.pins, Some(UsagePins::empty()));
+    assert_eq!(
+        reopened.usage.card_order.as_slice(),
+        std::slice::from_ref(&id)
+    );
+    assert_eq!(reopened.usage.card_visibility.get(&id), Some(&false));
 }

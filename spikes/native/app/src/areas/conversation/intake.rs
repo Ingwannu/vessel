@@ -4,7 +4,7 @@
 //! session shown.
 
 use vessel_app_link::{ActAnswer, ActFailed, ActKind, Acted};
-use vessel_app_view::timeline::{Folds, Live, Logs, outline};
+use vessel_app_view::timeline::{Live, Logs, outline};
 use vessel_proto::{EventRecord, SessionId};
 
 use super::ConversationArea;
@@ -33,6 +33,11 @@ impl ConversationArea {
             shown.machine == answer.machine && shown.session == answer.session
         });
         if !for_shown || self.read_answered(&answer) {
+            return Followup::None;
+        }
+        if let ActKind::Answer(id) = answer.kind
+            && !self.answering.as_ref().is_some_and(|form| form.pending(id))
+        {
             return Followup::None;
         }
         if matches!(answer.kind, ActKind::StartAgain | ActKind::Wake) {
@@ -73,7 +78,7 @@ impl ConversationArea {
                 self.refused = None;
                 // An answer went: what still waits is read again, so a
                 // request drawn from the node's word goes once settled.
-                if matches!(answer.kind, ActKind::Permit | ActKind::Answer) {
+                if matches!(answer.kind, ActKind::Permit | ActKind::Answer(_)) {
                     return Followup::ReadWaiting;
                 }
             }
@@ -85,7 +90,12 @@ impl ConversationArea {
                 code: None,
                 message,
             }) => self.lost = Some(message),
-            Err(failed) => self.refused = Some((answer.kind, failed.message)),
+            Err(failed) => {
+                self.refused = Some((answer.kind, failed.message));
+                if matches!(answer.kind, ActKind::Answer(_)) {
+                    return Followup::RetryQuestion;
+                }
+            }
         }
         Followup::None
     }
@@ -138,9 +148,9 @@ impl ConversationArea {
         if change.added_from > 0 {
             self.fresh = Some((change.added_from, std::time::Instant::now()));
         }
-        if self.folds.is_some() {
-            self.folds = Some(Folds::of(self.timeline.entries()));
-        }
+        let previous_turns = std::mem::take(&mut self.turn_folds);
+        self.refresh_folds();
+        let changed_turn = self.turn_folds.changed_from(&previous_turns);
         self.logs = Logs::of(self.timeline.entries());
         self.outline = outline(self.timeline.entries());
         // The rail lists the conversation's prompts: not what a rewind
@@ -149,18 +159,17 @@ impl ConversationArea {
         self.outline.retain(|item| !timeline.rewound(item.entry));
         self.rows_again();
         let rows_after = self.rows.len();
-        // Rows are entries less folded members, so a batch can add rows
-        // only at the end and change rows anywhere; measure again from the
-        // first row it touched.
+        // Completing a turn can replace already drawn rows back to its
+        // prompt. Start at the earlier of that prompt and the changed data.
         let first_changed = change
             .changed
             .first()
             .copied()
             .unwrap_or(change.added_from)
-            .min(change.added_from);
+            .min(change.added_from)
+            .min(changed_turn.unwrap_or(usize::MAX));
         let from = self
-            .rows
-            .row_index(first_changed, self.folds.as_ref(), &self.logs)
+            .row_of(first_changed)
             .unwrap_or(rows_before)
             .min(rows_before);
         self.list.splice(

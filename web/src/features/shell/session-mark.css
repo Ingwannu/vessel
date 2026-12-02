@@ -1,0 +1,4 @@
+.sdot.failed {
+  border-color: transparent;
+  background: var(--danger);
+}

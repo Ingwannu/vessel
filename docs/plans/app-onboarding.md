@@ -8,6 +8,36 @@ is added.
 Paseo 0.15.4 is the reference. Paths below are that repository's
 packages. Vessel paths are this repository.
 
+## Implementation status
+
+The native desktop shell mounts the wizard after the first fleet read and,
+when a host is available, its online project list. It prefers the local
+machine when identified and otherwise uses the first machine in the book.
+An empty book offers Vessel's pairing step. An unknown project list leaves
+the decision pending while the rest of the app remains usable. A successful
+decision is fixed for that launch. A compact desktop window omits Phone.
+
+Settings › General › Show setup again starts at Appearance when a host is
+saved and leaves earlier completion intact. Finish, Skip and dialog dismissal
+send the same timestamp through the existing atomic preferences writer.
+Keeping completion outside the settings document prevents a host setting
+sync from marking another client complete. An unfinished wizard starts at
+Appearance on the next eligible launch. An unreadable store suppresses the
+automatic launch and keeps the original file safe.
+
+Appearance embeds the shared theme card. The other steps open the existing
+pairing or host settings screen and expose Resume setup in the shell. The
+wizard does not yet select history suggestions or wait for an inline host
+write. Android and the web page have no wizard entry in this slice.
+
+The shell regression starts with a hydrated empty project list, follows the
+rendered Finish or Skip path, and reopens through the General row. It checks
+the completion snapshot sent to the preference writer and rejects an advance
+from the previous visit. The Link test exercises persistence and reload in
+an isolated file.
+
+The rest of this document preserves the original proposed rollout.
+
 ## Existing assets, and the choice
 
 - **Theme.** `vessel_app_view::prefs::Theme` and

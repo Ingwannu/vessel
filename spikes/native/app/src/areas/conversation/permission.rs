@@ -39,7 +39,7 @@ use vessel_app_kit::{
     output_box, version_of,
 };
 use vessel_app_link::ActKind;
-use vessel_app_view::ConversationWords;
+use vessel_app_view::localization::Number;
 use vessel_app_view::timeline::{
     AnswerMark, CardTitle, Permission, PermissionCard, ToolView, permission_card,
 };
@@ -117,7 +117,7 @@ pub(crate) fn card<P: Place>(
         };
         &live
     };
-    let words = shell.t.lang.conversation();
+    let words = shell.words.chat_permission();
     let tool = P::tool(shell, &permission.request.tool_call);
     let card = permission_card(
         permission,
@@ -125,7 +125,7 @@ pub(crate) fn card<P: Place>(
         area.timeline
             .waiting_permissions()
             .saturating_add(unseen.len()),
-        |kind| words.permission_kind(kind),
+        |kind| words.option_label(kind),
     );
     let narrow = breakpoint::phone(window);
     let id = permission.request.id;
@@ -142,28 +142,30 @@ pub(crate) fn card<P: Place>(
         .map(|(_, option)| option.clone());
     let title = match card.title {
         CardTitle::Agent(title) => title.to_owned(),
-        CardTitle::Plan => words.permission_plan().to_owned(),
-        CardTitle::Required => words.permission_required().to_owned(),
+        CardTitle::Plan => words.plan().to_owned(),
+        CardTitle::Required => words.required().to_owned(),
     };
-    let head = head(title, card.count, *words, tokens);
+    let head = head(title, card.count, shell, tokens);
     let holding = P::busy(shell);
     let answers = answers::<P>(
         &card,
         (sending.as_ref(), holding),
         id,
         narrow,
-        *words,
+        shell,
         tokens,
         cx,
     );
-    let footer = footer(answers, refused, *words, tokens);
+    let footer = footer(answers, refused, shell, tokens);
     let body = body((shell, area, seat), &card, tool, head, tokens, window, cx);
     Some(frame(body, footer, narrow, tokens))
 }
 
 /// Under the body: the question, the answers, and a refused answer's
 /// words in the danger colour.
-fn footer(answers: Div, refused: Option<String>, words: ConversationWords, tokens: &Tokens) -> Div {
+fn footer(answers: Div, refused: Option<String>, shell: &Shell, tokens: &Tokens) -> Div {
+    let words = shell.words.chat_permission();
+    let direction = shell.reading_direction();
     let neutral = tokens.neutral;
     div()
         .flex()
@@ -173,14 +175,16 @@ fn footer(answers: Div, refused: Option<String>, words: ConversationWords, token
             div()
                 .my(px(4.0))
                 .text_color(neutral.foreground_muted)
-                .child(words.permission_question()),
+                .map(|prompt| direction.align(prompt))
+                .child(words.question()),
         )
         .child(answers)
         .children(refused.map(|why| {
             div()
                 .text_size(px(13.0))
                 .text_color(neutral.destructive)
-                .child(words.question_refused(&why))
+                .child(direction.align(div()).child(words.refused()))
+                .child(div().text_left().child(why))
         }))
 }
 
@@ -209,15 +213,12 @@ fn frame(body: AnyElement, footer: Div, narrow: bool, tokens: &Tokens) -> AnyEle
 }
 
 /// The title (14 on 22, the foreground) and GOAT's count at its right.
-fn head(
-    title: String,
-    count: Option<(usize, usize)>,
-    words: ConversationWords,
-    tokens: &Tokens,
-) -> Div {
+fn head(title: String, count: Option<(usize, usize)>, shell: &Shell, tokens: &Tokens) -> Div {
     let neutral = tokens.neutral;
+    let direction = shell.reading_direction();
     div()
         .flex()
+        .map(|row| direction.row(row))
         .items_start()
         .gap(px(8.0))
         .child(
@@ -226,6 +227,7 @@ fn head(
                 .min_w(px(0.0))
                 .line_height(px(22.0))
                 .text_color(neutral.foreground)
+                .map(|label| direction.align(label))
                 .child(title),
         )
         .children(count.map(|(at, total)| {
@@ -235,7 +237,16 @@ fn head(
                 .text_size(px(11.0))
                 .line_height(px(14.0))
                 .text_color(neutral.foreground_muted)
-                .child(words.permission_count(at, total))
+                .child(
+                    shell
+                        .words
+                        .chat_permission()
+                        .count(
+                            Number::count(u32::try_from(at).unwrap_or(u32::MAX)),
+                            Number::count(u32::try_from(total).unwrap_or(u32::MAX)),
+                        )
+                        .unwrap_or_else(|_| format!("{at}/{total}")),
+                )
         }))
 }
 
@@ -246,15 +257,17 @@ fn answers<P: Place>(
     (sending, held): (Option<&PermissionOptionId>, bool),
     id: PermissionId,
     narrow: bool,
-    words: ConversationWords,
+    shell: &Shell,
     tokens: &Tokens,
     cx: &mut Context<'_, Shell>,
 ) -> Div {
+    let words = shell.words.chat_permission();
+    let direction = shell.reading_direction();
     let mut row = div().flex().gap(px(8.0));
     row = if narrow {
         row.flex_col()
     } else {
-        row.flex_row().flex_wrap().items_center()
+        direction.row(row).flex_wrap().items_center()
     };
     for (index, answer) in card.answers.iter().enumerate() {
         let option = answer.option.id.clone();
@@ -276,11 +289,12 @@ fn answers<P: Place>(
         let button = card_button(
             ElementId::NamedInteger("permit".into(), u64::try_from(index).unwrap_or(u64::MAX)),
             mark,
-            words.answer_words(answer.words),
+            words.answer_label(answer.words),
             look,
             state,
             tokens,
         )
+        .map(|button| direction.row(button))
         .when(state == CardState::Ready, |button| {
             button.on_click(cx.listener(move |shell, _event, _window, cx| {
                 shell.permit::<P>(id, option.clone(), cx);
@@ -342,6 +356,7 @@ fn body(
         find: None,
         seat,
         entries: &[],
+        assistant_links: None,
         agent: None,
         rewinds: None,
         forks: None,

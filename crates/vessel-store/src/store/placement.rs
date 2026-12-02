@@ -22,11 +22,39 @@ impl Store {
         fresh: WorkspaceId,
         at: DateTime<Utc>,
     ) -> Result<Option<WorkspaceId>, StoreError> {
+        self.register_placement(placement, fresh, at, registry::Registration::Legacy)
+            .await
+    }
+
+    /// Find the exact project directory's workspace or publish a new owned Local one.
+    /// The descriptor and its Ready reservation commit in one writer savepoint.
+    /// An existing archived identity is returned for lifecycle admission.
+    ///
+    /// # Errors
+    /// Changed project backing, exhausted registry capacity, or a database failure.
+    pub async fn register_explicit_workspace(
+        &self,
+        placement: Placement,
+        fresh: WorkspaceId,
+        at: DateTime<Utc>,
+    ) -> Result<Option<WorkspaceId>, StoreError> {
+        self.register_placement(placement, fresh, at, registry::Registration::Explicit)
+            .await
+    }
+
+    async fn register_placement(
+        &self,
+        placement: Placement,
+        fresh: WorkspaceId,
+        at: DateTime<Utc>,
+        registration: registry::Registration,
+    ) -> Result<Option<WorkspaceId>, StoreError> {
         self.write(|done| Write::Placement {
             register: Box::new(registry::Register {
                 placement,
                 fresh,
                 at,
+                registration,
             }),
             done,
         })

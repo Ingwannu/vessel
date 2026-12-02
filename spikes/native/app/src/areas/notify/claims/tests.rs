@@ -10,7 +10,7 @@ use vessel_app_link::claims::{Answer, Ask};
 use vessel_app_link::{Command, Link};
 use vessel_app_view::notices::claims::Asked;
 use vessel_app_view::notices::{Announce, Notice, NoticeKind};
-use vessel_app_view::prefs::Alerts;
+use vessel_app_view::prefs::{Alerts, PreferenceChange};
 use vessel_proto::notifications::{ATTENTION_NOTIFICATIONS_PROTOCOL, NotificationClaim};
 use vessel_proto::{
     Activity, DisplayStatus, HarnessKind, KanbanColumn, SessionBoard, SessionId, SessionInfo,
@@ -26,6 +26,7 @@ fn told(title: &str) -> Announce {
         notice: Notice {
             kind: NoticeKind::Finished,
             machine: "lab".to_owned(),
+            node: None,
             session: SessionId::random(),
             title: title.to_owned(),
         },
@@ -73,6 +74,50 @@ fn only_what_the_machine_admitted_or_could_not_find_is_told(cx: &mut TestAppCont
         bodies,
         vec!["admitted".to_owned(), "past the page".to_owned()]
     );
+}
+
+#[gpui::test]
+fn notification_audio_uses_current_setting_after_a_session_claim(cx: &mut TestAppContext) {
+    language_tests::init(cx);
+    cx.update(|cx| cx.set_app_identity("Vessel.App.Test", "Vessel"));
+    let (shell, cx) = cx.add_window_view(Shell::without_io);
+    let answer = || {
+        let mut finished = told("finished");
+        finished.sound = true;
+        let mut needs_input = told("needs a reply");
+        needs_input.notice.kind = NoticeKind::NeedsYou;
+        needs_input.sound = true;
+        Answer {
+            machine: "lab".to_owned(),
+            asked: vec![
+                (finished, Asked::Answered(NotificationClaim::Admitted)),
+                (needs_input, Asked::Answered(NotificationClaim::Admitted)),
+            ],
+        }
+    };
+    shell.update_in(cx, |shell, window, cx| {
+        shell.prefer(
+            &PreferenceChange::Alerts(Alerts::SystemAndSound),
+            window,
+            cx,
+        );
+        let queued = answer();
+        shell.prefer(&PreferenceChange::Alerts(Alerts::System), window, cx);
+        shell.notices_claimed(queued, cx);
+        assert!(shell.areas.notify.audio.played().is_empty());
+    });
+    cx.run_until_parked();
+    assert_eq!(cx.shown_system_notifications().len(), 2);
+
+    shell.update_in(cx, |shell, window, cx| {
+        shell.prefer(
+            &PreferenceChange::Alerts(Alerts::SystemAndSound),
+            window,
+            cx,
+        );
+        shell.notices_claimed(answer(), cx);
+        assert_eq!(shell.areas.notify.audio.played(), &[NoticeKind::NeedsYou]);
+    });
 }
 
 /// The lab, online at this build's protocol, listing `sessions`.

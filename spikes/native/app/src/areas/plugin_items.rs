@@ -35,6 +35,8 @@ use vessel_app_view::toasts::ToastTone;
 use crate::routes::Route;
 use crate::shell::Shell;
 
+pub(crate) mod buttons;
+
 impl Shell {
     /// After a fleet change: start or end the machines' catalog watchers.
     pub(crate) fn plugin_catalogs_fleet(&mut self) {
@@ -55,6 +57,10 @@ impl Shell {
 
     /// A watcher's call or a method call answered.
     pub(crate) fn plugin_catalog_answer(&mut self, answer: Answer, cx: &mut Context<'_, Self>) {
+        if self.plugin_document_waits(&answer) {
+            self.plugin_document_answer(answer, cx);
+            return;
+        }
         let Answer {
             machine,
             ticket,
@@ -75,6 +81,7 @@ impl Shell {
                 }
             }
             CatalogAnswered::Paused { pause, wait } => {
+                cx.notify();
                 cx.spawn(async move |shell, cx| {
                     cx.background_executor().timer(wait).await;
                     let _resumed = shell.update(cx, |shell, _cx| {

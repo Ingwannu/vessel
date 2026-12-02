@@ -131,7 +131,7 @@ pub(super) fn render(
 ) -> Option<AnyElement> {
     let area = &shell.areas.plugin_screen;
     let id = area.menu_for.as_ref()?;
-    let found = shell.areas.plugin_catalogs.screen(area.open.as_ref()?)?;
+    let found = area.found(&shell.areas.plugin_catalogs)?;
     let items = find_menu(&found.surface.controls, id)?;
     let drawn: Vec<MenuItem> = entries(items, found.may_invoke)
         .into_iter()
@@ -213,10 +213,7 @@ impl Shell {
         let Some(id) = area.menu_for.take() else {
             return;
         };
-        let Some(open) = area.open.as_ref() else {
-            return;
-        };
-        let Some(found) = self.areas.plugin_catalogs.screen(open) else {
+        let Some(found) = area.found(&self.areas.plugin_catalogs) else {
             return;
         };
         let chosen = find_menu(&found.surface.controls, &id)

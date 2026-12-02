@@ -7,17 +7,22 @@ use vessel_client::NodeClient;
 use vessel_proto::automation::{
     AfterRun, Cadence, CatchUp, EverySeconds, MaxRuns, RunArchive, RunOutcome, RunTrigger,
     ScheduleDefinition, ScheduleInfo, ScheduleRun, ScheduleState, ScheduleTarget, TimeZoneName,
+    UpdateScheduleCadence,
 };
 use vessel_proto::{SessionMode, SessionSpec};
 
-use super::{find_schedule, first_line, out, parse, short, text_of};
-use crate::args::{ScheduleArgs, ScheduleCommand, Target};
+use super::{find_prompt, find_schedule, first_line, out, parse, short, text_of};
+use crate::args::{ScheduleArgs, ScheduleCommand, Target, parity::Presentation};
 use crate::connect::connect;
 use crate::error::CliError;
 use crate::selector::SessionSelector;
 use crate::workspace;
 
-pub(crate) async fn schedule(target: &Target, command: ScheduleCommand) -> Result<(), CliError> {
+pub(crate) async fn schedule(
+    target: &Target,
+    command: ScheduleCommand,
+    presentation: Presentation,
+) -> Result<(), CliError> {
     let client = connect(target).await?.client;
     match command {
         ScheduleCommand::Preview {
@@ -27,39 +32,15 @@ pub(crate) async fn schedule(target: &Target, command: ScheduleCommand) -> Resul
             after,
             count,
         } => {
-            let cadence = if let Some(every) = every {
-                Cadence::Every {
-                    seconds: EverySeconds::try_from(seconds(&every)?)
-                        .map_err(|error| CliError::Automation(error.to_string()))?,
-                    anchor: None,
-                }
-            } else {
-                let zone = match tz {
-                    Some(zone) => parse(&zone, "--tz")?,
-                    None => this_zone()?,
-                };
-                Cadence::Cron {
-                    expr: parse(
-                        cron.as_deref()
-                            .ok_or(CliError::Usage("give --cron or --every"))?,
-                        "--cron",
-                    )?,
-                    zone,
-                }
-            };
-            let preview = client
-                .preview_schedule(vessel_proto::automation::PreviewSchedule {
-                    cadence,
-                    after,
-                    count: vessel_proto::automation::PreviewCount::try_from(count)
-                        .map_err(|error| CliError::Automation(error.to_string()))?,
-                })
-                .await?;
-            let mut text = String::new();
-            for at in preview.runs {
-                let _infallible = writeln!(text, "{}", at.to_rfc3339());
-            }
-            out(&text).await
+            preview(
+                &client,
+                cron.as_deref(),
+                every.as_deref(),
+                tz.as_deref(),
+                after,
+                count,
+            )
+            .await
         }
         ScheduleCommand::List => {
             let text: String = client.schedules().await?.iter().map(line).collect();
@@ -69,28 +50,43 @@ pub(crate) async fn schedule(target: &Target, command: ScheduleCommand) -> Resul
             let info = find_schedule(&client, &schedule).await?;
             out(&details(&info)).await
         }
-        ScheduleCommand::Runs { schedule } => {
-            let info = find_schedule(&client, &schedule).await?;
-            let runs = client.schedule_runs(info.id).await?;
-            let text: String = runs.iter().map(run_line).collect();
-            out(&text).await
-        }
+        ScheduleCommand::Runs { schedule } => history(&client, &schedule, presentation).await,
         ScheduleCommand::Create(args) => {
             let paused = args.paused;
             let definition = definition(&client, *args, None).await?;
             let made = client.create_schedule(definition, paused).await?;
             out(&line(&made)).await
         }
-        ScheduleCommand::Edit { schedule, change } => {
+        ScheduleCommand::Edit {
+            schedule,
+            clear_max_runs,
+            clear_ends_at,
+            change,
+        } => {
             let info = find_schedule(&client, &schedule).await?;
-            if change.paused {
-                return Err(CliError::Usage(
-                    "`--paused` is for `create`; use `vessel schedule pause`",
-                ));
-            }
-            let definition = definition(&client, *change, Some(info.definition)).await?;
+            let clear_limits = (clear_max_runs, clear_ends_at);
+            let definition =
+                edited_definition(&client, *change, info.definition, clear_limits).await?;
             let changed = client
                 .update_schedule(info.id, info.revision, definition)
+                .await?;
+            out(&line(&changed)).await
+        }
+        ScheduleCommand::Cadence {
+            schedule,
+            cron,
+            every,
+            tz,
+        } => {
+            let cadence = cadence(every.as_deref(), cron.as_deref(), tz.as_deref())?
+                .ok_or(CliError::Usage("give `--cron` or `--every`"))?;
+            let info = find_schedule(&client, &schedule).await?;
+            let changed = client
+                .call(UpdateScheduleCadence {
+                    schedule: info.id,
+                    revision: info.revision,
+                    cadence,
+                })
                 .await?;
             out(&line(&changed)).await
         }
@@ -114,6 +110,70 @@ pub(crate) async fn schedule(target: &Target, command: ScheduleCommand) -> Resul
     }
 }
 
+async fn history(
+    client: &NodeClient,
+    schedule: &str,
+    presentation: Presentation,
+) -> Result<(), CliError> {
+    let info = find_schedule(client, schedule).await?;
+    let runs = client.schedule_runs_with_output(info.id).await?;
+    if presentation == Presentation::Json {
+        return crate::parity::output::single(presentation, "", &runs).await;
+    }
+    let mut text = String::new();
+    for run in &runs {
+        text.push_str(&run_line(run));
+        if let Some(output) = &run.output {
+            for line in output.as_str().lines() {
+                let _infallible = writeln!(text, "  {line}");
+            }
+        }
+    }
+    out(&text).await
+}
+
+async fn preview(
+    client: &NodeClient,
+    cron: Option<&str>,
+    every: Option<&str>,
+    tz: Option<&str>,
+    after: Option<chrono::DateTime<chrono::Utc>>,
+    count: u32,
+) -> Result<(), CliError> {
+    let cadence = if let Some(every) = every {
+        Cadence::Every {
+            seconds: EverySeconds::try_from(seconds(every)?)
+                .map_err(|error| CliError::Automation(error.to_string()))?,
+            anchor: None,
+        }
+    } else {
+        let zone = match tz {
+            Some(zone) => parse(zone, "--tz")?,
+            None => this_zone()?,
+        };
+        Cadence::Cron {
+            expr: parse(
+                cron.ok_or(CliError::Usage("give --cron or --every"))?,
+                "--cron",
+            )?,
+            zone,
+        }
+    };
+    let preview = client
+        .preview_schedule(vessel_proto::automation::PreviewSchedule {
+            cadence,
+            after,
+            count: vessel_proto::automation::PreviewCount::try_from(count)
+                .map_err(|error| CliError::Automation(error.to_string()))?,
+        })
+        .await?;
+    let mut text = String::new();
+    for at in preview.runs {
+        let _infallible = writeln!(text, "{}", at.to_rfc3339());
+    }
+    out(&text).await
+}
+
 /// The definition the arguments say: a new one, or `old` with what they
 /// change.
 async fn definition(
@@ -121,13 +181,24 @@ async fn definition(
     args: ScheduleArgs,
     old: Option<ScheduleDefinition>,
 ) -> Result<ScheduleDefinition, CliError> {
-    let cadence = cadence(&args)?;
+    let cadence = cadence(
+        args.every.as_deref(),
+        args.cron.as_deref(),
+        args.tz.as_deref(),
+    )?;
     let target = target(client, &args, old.as_ref().map(|old| &old.target)).await?;
-    let prompt = text_of(args.prompt, args.prompt_file.as_deref())
-        .await?
-        .map(|text| parse(&text, "prompt"))
-        .transpose()?;
-    let name = args.name.map(|name| parse(&name, "name")).transpose()?;
+    let prompt = match args.saved_prompt {
+        Some(given) => Some(find_prompt(client, &given).await?.text),
+        None => text_of(args.prompt, args.prompt_file.as_deref())
+            .await?
+            .map(|text| parse(&text, "prompt"))
+            .transpose()?,
+    };
+    let name = match args.name {
+        Some(name) if old.is_some() && name.trim().is_empty() => None,
+        Some(name) => Some(parse(&name, "name")?),
+        None => old.as_ref().and_then(|definition| definition.name.clone()),
+    };
     let max_runs = args
         .max_runs
         .map(|runs| {
@@ -141,14 +212,16 @@ async fn definition(
             name,
             cadence: cadence.ok_or(CliError::Usage("give `--every` or `--cron`"))?,
             target: target.ok_or(CliError::Usage("give `--session` or `--harness`"))?,
-            prompt: prompt.ok_or(CliError::Usage("give `--prompt` or `--prompt-file`"))?,
+            prompt: prompt.ok_or(CliError::Usage(
+                "give `--prompt`, `--prompt-file` or `--saved-prompt`",
+            ))?,
             catch_up: catch_up.unwrap_or(CatchUp::Once),
             max_runs,
             ends_at: args.ends_at,
         });
     };
     Ok(ScheduleDefinition {
-        name: name.or(old.name),
+        name,
         cadence: cadence.unwrap_or(old.cadence),
         target: target.unwrap_or(old.target),
         prompt: prompt.unwrap_or(old.prompt),
@@ -158,8 +231,12 @@ async fn definition(
     })
 }
 
-fn cadence(args: &ScheduleArgs) -> Result<Option<Cadence>, CliError> {
-    if let Some(every) = &args.every {
+fn cadence(
+    every: Option<&str>,
+    cron: Option<&str>,
+    tz: Option<&str>,
+) -> Result<Option<Cadence>, CliError> {
+    if let Some(every) = every {
         let seconds = EverySeconds::try_from(seconds(every)?)
             .map_err(|error| CliError::Automation(format!("--every: {error}")))?;
         return Ok(Some(Cadence::Every {
@@ -167,10 +244,10 @@ fn cadence(args: &ScheduleArgs) -> Result<Option<Cadence>, CliError> {
             anchor: None,
         }));
     }
-    let Some(cron) = &args.cron else {
+    let Some(cron) = cron else {
         return Ok(None);
     };
-    let zone = match &args.tz {
+    let zone = match tz {
         Some(zone) => parse(zone, "--tz")?,
         None => this_zone()?,
     };
@@ -215,6 +292,27 @@ fn catch_up(text: &str) -> Result<CatchUp, CliError> {
         "skip" => Ok(CatchUp::Skip),
         _ => Err(CliError::Usage("`--catch-up` is `once` or `skip`")),
     }
+}
+
+async fn edited_definition(
+    client: &NodeClient,
+    change: ScheduleArgs,
+    old: ScheduleDefinition,
+    (clear_max_runs, clear_ends_at): (bool, bool),
+) -> Result<ScheduleDefinition, CliError> {
+    if change.paused {
+        return Err(CliError::Usage(
+            "`--paused` is for `create`; use `vessel schedule pause`",
+        ));
+    }
+    let mut definition = definition(client, change, Some(old)).await?;
+    if clear_max_runs {
+        definition.max_runs = None;
+    }
+    if clear_ends_at {
+        definition.ends_at = None;
+    }
+    Ok(definition)
 }
 
 /// The target the arguments name, if any. Editing a schedule of new

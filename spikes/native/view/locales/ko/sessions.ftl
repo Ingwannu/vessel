@@ -44,6 +44,8 @@ sessions-copy-link = 세션 링크 복사
 # Keep short; session history or lifecycle control.
 # Session navigation feedback.
 sessions-navigation-offline = 세션의 호스트에 연결되지 않았습니다. 다시 연결한 뒤 링크를 열어 주세요.
+# Navigation failed because the connection that supplied the recorded chat is gone.
+sessions-navigation-original-unavailable = 이 채팅을 처음 조회한 연결에서 열 수 없습니다.
 # Session navigation feedback.
 sessions-navigation-refused = 호스트에서 이 세션을 열지 못했습니다.
 # Session navigation feedback.

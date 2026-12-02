@@ -86,6 +86,13 @@ its reads two at a time.
   nothing is left and the summed `already_imported` is not zero. Older nodes keep the cursor listing and the
   clients' stand-ins. The page on the node line has no import sheet yet; the native sheet's change is an
   app-line packet after this one.
+- CLI: `vessel history AGENT --search QUERY [--limit N]` sends the existing
+  ranked call under the selected profile and folder. Search uses a bounded
+  window on the node so it can find eligible matches beyond a cursor page
+  and apply existing import exclusions. The result limit defaults to 50
+  and can be raised to 200. The CLI prints matching metadata and the number
+  of already-imported matches. Prompt previews stay out of terminal output.
+  Older peers refuse this query via the existing protocol gate.
 - Tests: the budgets are checked on a paused clock over a scripted agent (`ranked/tests.rs`: a load given up
   at 30 s, loads stopping at 60 s, a close left at 2 s, the 500 scan, the cache), the places likewise
   (`places.rs`), and the wire end to end with `fake-acp` (`tests/e2e/history.rs`).

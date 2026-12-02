@@ -120,7 +120,7 @@ export function AppearanceSection() {
             title="Content width"
             detail={{
               description:
-                "How wide the conversation and the composer grow on large screens.",
+                "Maximum width of the conversation, composer, and Markdown previews.",
             }}
             control={
               <Select

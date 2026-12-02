@@ -2,7 +2,7 @@
 //! `file-panels/source/panel.tsx` `EditableTextFile`): the editor model's
 //! steps carried out (a guarded save, a read, the 800 ms autosave), the
 //! node's answers fed back, Overwrite, Reload (asked first when the buffer
-//! has changes), and the write made when the file is left.
+//! has changes). The document owner decides when Back may release it.
 //!
 //! [Decision Log]
 //! - Purpose: edit a file of the session's project where it is shown.
@@ -17,26 +17,35 @@
 //! - Cost: the toolbar's line count walks the text on each frame the panel
 //!   draws (a 1 MiB file: well under a millisecond).
 
-use std::time::Duration;
+use std::{rc::Rc, time::Duration};
 
 use vessel_app_kit::code_editor::CodeEditor;
 use vessel_app_kit::dialog::DialogState;
-use vessel_app_kit::ui::{Context, Window};
+use vessel_app_kit::ui::{ClipboardItem, Context, Window};
 use vessel_app_link::workspace::{Ask, FileAsk, Save};
+use vessel_app_view::toasts::ToastTone;
 use vessel_app_view::workspace::editor::{
-    AUTOSAVE_MS, EditorModel, MAX_EDITABLE_BYTES, Read, Step, Written, wraps,
+    AUTOSAVE_MS, ConflictKind, EditorModel, EditorStatus, MAX_EDITABLE_BYTES, Read, Step, Written,
+    wraps,
 };
 use vessel_app_view::workspace::problem::Problem;
-use vessel_app_view::workspace::save::Saved;
+use vessel_app_view::workspace::save::{SaveFailure, Saved};
 use vessel_app_view::workspace::syntax::language_of;
+use vessel_app_view::workspace::watch::Watch;
 use vessel_proto::ErrorCode;
 use vessel_proto::workspace::{FileContent, FileRead, ReadFile, RelPath, WorkspaceRoot};
 
-use super::line_syntax::ViewSyntax;
+use super::{Tab, line_syntax::ViewSyntax};
 use crate::shell::Shell;
+
+/// Identity shared with Source actions so a queued click cannot target a
+/// different file or a reopened copy of this file.
+#[derive(Clone)]
+pub(super) struct Opening(Rc<()>);
 
 /// A file being edited.
 pub(super) struct Editing {
+    pub(super) opening: Opening,
     pub(super) model: EditorModel,
     /// Made on the frame after the first read (it needs the window).
     pub(super) editor: Option<CodeEditor>,
@@ -44,6 +53,8 @@ pub(super) struct Editing {
     pub(super) status: Option<vessel_app_kit::ui::Entity<super::editor_status::Status>>,
     /// The model's text is newer than the control's (a reload).
     pub(super) stale: bool,
+    /// A lost write receipt keeps the original buffer held locally.
+    pub(super) save_unknown: bool,
     /// Bumped by every autosave set or stopped; a timer checks it.
     autosave: u64,
     /// Reload's question, made when first asked.
@@ -51,15 +62,21 @@ pub(super) struct Editing {
 }
 
 impl Editing {
-    pub(super) const fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self {
+            opening: Opening(Rc::new(())),
             model: EditorModel::new(),
             editor: None,
             status: None,
             stale: false,
+            save_unknown: false,
             autosave: 0,
             reload: None,
         }
+    }
+
+    pub(super) fn can_copy_deleted_draft(&self) -> bool {
+        self.model.modified() && matches!(self.model.conflict(), Some((ConflictKind::Deleted, _)))
     }
 }
 
@@ -84,6 +101,60 @@ impl Shell {
             .as_mut()?
             .edit
             .as_mut()
+    }
+
+    pub(super) fn copy_deleted_draft(&mut self, opening: &Opening, cx: &mut Context<'_, Self>) {
+        let panel = &self.areas.workspace.code;
+        if !panel.open || panel.tab != Tab::Files {
+            return;
+        }
+        let Some(editing) = panel
+            .files
+            .viewer
+            .as_ref()
+            .filter(|viewer| !viewer.look.previewing())
+            .and_then(|viewer| viewer.edit.as_ref())
+            .filter(|editing| {
+                Rc::ptr_eq(&editing.opening.0, &opening.0) && editing.can_copy_deleted_draft()
+            })
+        else {
+            return;
+        };
+        let Some(editor) = editing.editor.as_ref() else {
+            return;
+        };
+        // A keystroke can already be in the live editor while its change
+        // notification is still queued. Copy what the user can see.
+        cx.write_to_clipboard(ClipboardItem::new_string(editor.text(cx)));
+        self.toast(
+            self.words().labels().editor_draft_copied,
+            ToastTone::Copied,
+            cx,
+        );
+    }
+
+    pub(super) fn editor_retry(&mut self, opening: &Opening, cx: &mut Context<'_, Self>) {
+        if !self.active_editor_admitted() {
+            return;
+        }
+        let panel = &mut self.areas.workspace.code;
+        if !panel.open || panel.tab != Tab::Files {
+            return;
+        }
+        let Some(viewer) = panel.files.viewer.as_mut() else {
+            return;
+        };
+        let Some(editing) = viewer.edit.as_mut().filter(|editing| {
+            Rc::ptr_eq(&editing.opening.0, &opening.0)
+                && editing.model.status() == EditorStatus::Failed
+        }) else {
+            return;
+        };
+        if viewer.watch.stopped() {
+            viewer.watch = Watch::default();
+        }
+        let step = editing.model.retry_failed_read();
+        self.run_step(step, cx);
     }
 
     /// Carry out what the model asked.
@@ -118,32 +189,27 @@ impl Shell {
         else {
             return;
         };
-        let ask = match step {
-            Step::Write { text, base, .. } => FileAsk::Save(Save {
-                root,
-                path,
-                text,
-                base,
-            }),
-            Step::Read { .. } => FileAsk::Read(whole_read(root, path)),
-            Step::None | Step::Autosave | Step::StopAutosave => return,
-        };
-        self.ask(&machine, Ask::File(ask));
+        match step {
+            Step::Write { text, base, .. } => self.ask(
+                &machine,
+                Ask::File(FileAsk::Save(Save {
+                    root,
+                    path,
+                    text,
+                    base,
+                })),
+            ),
+            Step::Read { .. } => self.send_document_read(&machine, whole_read(root, path)),
+            Step::None | Step::Autosave | Step::StopAutosave => {}
+        }
     }
 
-    /// A modified buffer written before its file is left (guarded; its
-    /// answer finds no editor and is dropped). Paseo's
-    /// `dispose({ flush: true })`.
-    pub(super) fn flush_file(&mut self) {
-        let Some(editing) = self.editing() else {
+    pub(super) fn set_autosave(&mut self, cx: &mut Context<'_, Self>) {
+        let Some(viewer) = self.areas.workspace.code.files.viewer.as_mut() else {
             return;
         };
-        let step = editing.model.flush();
-        self.send_step(step);
-    }
-
-    fn set_autosave(&mut self, cx: &mut Context<'_, Self>) {
-        let Some(editing) = self.editing() else {
+        let instance = viewer.document.instance;
+        let Some(editing) = viewer.edit.as_mut() else {
             return;
         };
         editing.autosave = editing.autosave.wrapping_add(1);
@@ -153,8 +219,25 @@ impl Shell {
                 .timer(Duration::from_millis(AUTOSAVE_MS))
                 .await;
             let _gone = this.update(cx, |shell, cx| {
-                let Some(editing) = shell.editing().filter(|editing| editing.autosave == wait)
+                if !shell.active_editor_admitted() {
+                    return;
+                }
+                let Some(viewer) = shell
+                    .areas
+                    .workspace
+                    .code
+                    .files
+                    .viewer
+                    .as_mut()
+                    .filter(|viewer| viewer.document.instance == instance)
                 else {
+                    return;
+                };
+                let Some(editing) = viewer.edit.as_mut().filter(|editing| {
+                    editing.autosave == wait
+                        && !editing.save_unknown
+                        && editing.model.writing().is_none()
+                }) else {
                     return;
                 };
                 let step = editing.model.save();
@@ -164,8 +247,8 @@ impl Shell {
         .detach();
     }
 
-    /// The person typed in the editor.
-    pub(super) fn editor_changed(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) {
+    /// Mirrors an accepted edit from the opening's live control.
+    pub(super) fn editor_changed(&mut self, cx: &mut Context<'_, Self>) {
         let Some(editing) = self.editing() else {
             return;
         };
@@ -239,6 +322,9 @@ impl Shell {
         let Some(sequence) = editing.model.writing() else {
             return;
         };
+        if matches!(&saved, Saved::Failed(SaveFailure::Call(Problem::Gone(_)))) {
+            editing.save_unknown = true;
+        }
         let written = match saved {
             Saved::Saved(version) => Written::Saved(version),
             Saved::Conflict { disk: Some(_), .. } => Written::Changed,
@@ -251,7 +337,13 @@ impl Shell {
 
     /// Overwrite the file that changed on disk with the buffer.
     pub(super) fn editor_overwrite(&mut self, cx: &mut Context<'_, Self>) {
-        let Some(editing) = self.editing() else {
+        if !self.active_editor_admitted() {
+            return;
+        }
+        let Some(editing) = self
+            .editing()
+            .filter(|editing| !editing.save_unknown && editing.model.writing().is_none())
+        else {
             return;
         };
         let step = editing.model.overwrite();
@@ -260,7 +352,13 @@ impl Shell {
 
     /// Reload: at once for a clean buffer, else after Paseo's question.
     pub(super) fn editor_reload(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let Some(editing) = self.editing() else {
+        if !self.active_editor_admitted() {
+            return;
+        }
+        let Some(editing) = self
+            .editing()
+            .filter(|editing| !editing.save_unknown && editing.model.writing().is_none())
+        else {
             return;
         };
         if editing.model.modified() {
@@ -275,23 +373,18 @@ impl Shell {
 
     /// Reload's question answered: take the disk's file, or keep editing.
     pub(super) fn editor_reload_answered(&mut self, reload: bool, cx: &mut Context<'_, Self>) {
+        let reload = reload && self.active_editor_admitted();
         let Some(editing) = self.editing() else {
             return;
         };
-        editing.reload = None;
-        let step = if reload {
+        let asked = editing.reload.take().is_some();
+        let step = if asked && reload && !editing.save_unknown && editing.model.writing().is_none()
+        {
             editing.model.reload()
         } else {
             Step::None
         };
         self.run_step(step, cx);
-    }
-
-    /// The file is left (Back, another file): flushed, then closed.
-    pub(super) fn leave_file(&mut self, cx: &mut Context<'_, Self>) {
-        self.flush_file();
-        self.areas.workspace.code.files.viewer = None;
-        cx.notify();
     }
 
     /// Make the editor control after the first read, or put a reload's
@@ -308,24 +401,40 @@ impl Shell {
         if editing.model.version().is_none() {
             return;
         }
+        let goto = viewer.goto.take();
         if let Some(editor) = editing.editor.as_ref() {
             if editing.stale {
                 editing.stale = false;
                 editor.set_text(editing.model.content(), window, cx);
             }
+            if let Some(line) = goto {
+                editor.reveal_line(line, window, cx);
+            }
             return;
         }
+        let instance = viewer.document.instance;
         let editor = CodeEditor::new(
             editing.model.content(),
             ViewSyntax(language),
-            Self::editor_changed,
+            move |shell: &mut Self, _window, cx| {
+                if shell
+                    .areas
+                    .workspace
+                    .code
+                    .files
+                    .viewer
+                    .as_ref()
+                    .is_some_and(|viewer| viewer.document.instance == instance)
+                {
+                    shell.editor_changed(cx);
+                }
+            },
             window,
             cx,
         );
         if wrap {
             editor.set_wrapping(true, window, cx);
         }
-        let goto = viewer.goto.take();
         if let Some(line) = goto {
             editor.reveal_line(line, window, cx);
         }

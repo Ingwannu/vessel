@@ -35,7 +35,13 @@ pub(crate) fn dock(
     let ended = super::ended::banner(shell, tokens, window, cx);
     let requests = requests::<SessionPlace>(shell, tokens, window, cx);
     let queue = super::queue::queue(shell, tokens, window, cx);
-    if limits.is_none() && ended.is_none() && requests.is_empty() && queue.is_none() {
+    let background = super::background::controls(shell, tokens, cx);
+    if limits.is_none()
+        && ended.is_none()
+        && requests.is_empty()
+        && queue.is_none()
+        && background.is_none()
+    {
         return None;
     }
     Some(
@@ -50,6 +56,7 @@ pub(crate) fn dock(
                     .map(|card| div().pb(px(8.0)).child(card)),
             )
             .children(queue)
+            .children(background)
             .into_any_element(),
     )
 }

@@ -113,6 +113,23 @@ enum Next {
 }
 
 impl Catalogs {
+    /// A catalog already read on the serving connection. Once a watch sees
+    /// a change, scoped controls wait for the replacement before admitting
+    /// a click, even though other surfaces can still paint the old snapshot.
+    pub(super) fn current(
+        &self,
+        machine: &MachineKey,
+    ) -> Option<&vessel_proto::plugins::PluginCatalog> {
+        let watcher = self.watchers.get(machine)?;
+        if !matches!(
+            watcher.watch,
+            Watch::Watching(..) | Watch::Waiting(_, Some(_))
+        ) {
+            return None;
+        }
+        Some(&self.held.get(machine)?.catalog)
+    }
+
     /// Follow the fleet: forget the machines out of the book, end the
     /// watchers of machines that stopped serving, and start one for each
     /// connection that serves the catalog and has none. Returns the reads
@@ -159,6 +176,11 @@ impl Catalogs {
         calls
     }
 
+    /// Withdraw a closed surface’s interest in a method response.
+    pub fn abandon_invoke(&mut self, ticket: Ticket) {
+        self.invoking.retain(|held| *held != ticket);
+    }
+
     /// Take `machine`'s answer to `ticket`.
     pub fn answered(
         &mut self,
@@ -186,7 +208,7 @@ impl Catalogs {
                 } else {
                     Next::Read
                 };
-                (next, false)
+                (next, now != seen)
             }
             (Watch::Reading(asked) | Watch::Watching(asked, _), _) if asked == ticket => {
                 (Next::Wait(None), false)

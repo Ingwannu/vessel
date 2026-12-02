@@ -310,8 +310,13 @@ impl Forge for GitHub {
         Box::pin(self.repos_of(host, query, limit))
     }
 
-    fn timeline<'a>(&'a self, repo: &'a RepoRef, number: PullNumber) -> Answer<'a, Timeline> {
-        Box::pin(self.activity(repo, number))
+    fn timeline<'a>(
+        &'a self,
+        repo: &'a RepoRef,
+        number: PullNumber,
+        priority: Priority,
+    ) -> Answer<'a, Timeline> {
+        Box::pin(self.activity(repo, number, priority))
     }
 
     fn check<'a>(

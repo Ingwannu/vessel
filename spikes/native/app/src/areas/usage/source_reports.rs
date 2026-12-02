@@ -9,7 +9,7 @@ use vessel_app_kit::{
 use vessel_app_view::usage::{source_failure, source_problem};
 use vessel_proto::{
     limits::ExternalLookup,
-    usage_reports::{UsageAttemptFailure, UsageReports, UsageSourceAvailability},
+    usage_reports::{UsageAttemptFailure, UsageReports},
 };
 pub(super) fn render(
     shell: &Shell,
@@ -51,21 +51,14 @@ pub(super) fn render(
             tokens,
         ));
     }
-    if reports.reports.is_empty() {
+    let cards = vessel_app_view::usage::visible_source_cards(reports, &shell.prefs.settings.usage);
+    if cards.is_empty() {
         body = body.child(super::read_states::muted_card(text.plan_empty(), tokens));
     }
-    for entry in reports.reports.as_slice() {
-        if reports
-            .sources
-            .as_slice()
-            .iter()
-            .find(|source| &source.id == entry.source())
-            .is_none_or(|source| source.availability == UsageSourceAvailability::Enabled)
-        {
-            body = body.child(super::source_card::render(
-                shell, reports, entry, density, tokens, cx,
-            ));
-        }
+    for entry in cards {
+        body = body.child(super::source_card::render(
+            shell, reports, entry, density, tokens, cx,
+        ));
     }
     // Per-source consent is Vessel's (ADR 0042): it follows Paseo's cards.
     body.child(super::source_controls::render(

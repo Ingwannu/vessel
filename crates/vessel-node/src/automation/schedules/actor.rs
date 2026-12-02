@@ -20,7 +20,8 @@ use tokio::sync::{broadcast, mpsc};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use vessel_proto::automation::{
-    RunNumber, RunOutcome, RunTrigger, ScheduleInfo, ScheduleRun, ScheduleState,
+    EndReason, RunNumber, RunOutcome, RunTrigger, ScheduleInfo, ScheduleRun, ScheduleState,
+    ScheduleTarget,
 };
 use vessel_proto::{Creator, ScheduleId, SessionId};
 use vessel_store::Store;
@@ -204,7 +205,8 @@ impl<R: Runner, C: Clock> Actor<R, C> {
                     info.last_run = Some(run.clone());
                 }
             }
-            let corrected = self.correct(&mut info, now);
+            let corrected =
+                self.end_orphaned_heartbeat(&mut info, now).await || self.correct(&mut info, now);
             if settled.is_some() || corrected {
                 self.persist(&info, settled).await;
             }
@@ -213,6 +215,40 @@ impl<R: Runner, C: Clock> Actor<R, C> {
             self.book.set_current(id, current);
         }
         self.last_now = Some(now);
+    }
+
+    /// Complete a heartbeat before indexing its next due time. A paused
+    /// heartbeat would otherwise never discover that its target is gone.
+    async fn end_orphaned_heartbeat(&self, info: &mut ScheduleInfo, now: DateTime<Utc>) -> bool {
+        let ScheduleTarget::Session { session } = &info.definition.target else {
+            return false;
+        };
+        if !matches!(
+            info.state,
+            ScheduleState::Active { .. } | ScheduleState::Paused { .. }
+        ) {
+            return false;
+        }
+        match self.store.session(*session).await {
+            Ok(target)
+                if target
+                    .as_ref()
+                    .is_none_or(|target| target.marks.archived_at.is_some()) =>
+            {
+                info.state = ScheduleState::Ended {
+                    at: now,
+                    reason: EndReason::TargetGone,
+                };
+                info.revision = info.revision.wrapping_add(1);
+                info.updated_at = now;
+                true
+            }
+            Ok(_) => false,
+            Err(error) => {
+                tracing::warn!(schedule = %info.id, %session, %error, "cannot check schedule target on startup");
+                false
+            }
+        }
     }
 
     /// A schedule's newest stored run that did something (not a skip).

@@ -362,6 +362,7 @@ async fn scripts_run_once_approved_and_a_service_holds_its_project() {
             .call(AddProject {
                 path: root.clone(),
                 name: None,
+                exact_node: None,
             })
             .await
             .unwrap();

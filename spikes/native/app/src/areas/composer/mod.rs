@@ -23,6 +23,7 @@ pub(crate) mod modes;
 pub(crate) mod offers;
 mod pictures;
 mod prepared;
+pub(super) mod queue_take;
 mod retention;
 pub(crate) mod running;
 mod sent;
@@ -38,11 +39,9 @@ pub(crate) use drafts::keep_drafts;
 pub(crate) use files::{attach_button, draft_card, session_card};
 pub(crate) use lightbox::{decode_image, overlay};
 pub(crate) use local::restore_local;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(crate) use local::restore_local_at;
 pub(crate) use prepared::PrepareProblem;
-#[expect(
-    unused_imports,
-    reason = "W3 keyed creation consumer is staged; fixtures use the local request type"
-)]
 pub(crate) use prepared::WorkspaceInput;
 pub(crate) use running::ControlsTarget;
 pub(crate) use sent::SentFiles;
@@ -88,6 +87,7 @@ pub(crate) struct ComposerArea {
     local: local::LocalState,
     /// Prompts waiting for their files, per session.
     pub(crate) sends: HashMap<SessionId, attach::Waiting>,
+    queue_takes: queue_take::QueueTakes,
     /// A new chat started for its files, until its session exists (set
     /// while the start is made, which reads the shell only).
     pub(crate) starting: RefCell<Option<attach::Starting>>,
@@ -144,6 +144,7 @@ impl ComposerArea {
             contexts: vessel_app_view::composer::trays::DraftTrays::default(),
             local: local::LocalState::default(),
             sends: HashMap::new(),
+            queue_takes: queue_take::QueueTakes::default(),
             starting: RefCell::new(None),
             workspace_starting: HashMap::new(),
             attach_menu: MenuState::new(cx),

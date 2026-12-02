@@ -15,15 +15,14 @@
 //!   right.
 //! - Differences: the existing default Body14 label stays (Paseo uses
 //!   small12); no new tile or layout control. No font family, content size or syntax
-//!   theme rows (nothing in the app draws from them yet); the sizes and
-//!   the width are selects over the model's closed ranges (Paseo types a
-//!   number of pixels, 10 to 21, 9 to 22, 600 to 4000), so a choice
-//!   cannot leave them. A row shows once what it changes is drawn from it
+//!   theme rows (nothing draws from them yet). Width keeps the existing
+//!   presets alongside a bounded numeric field and reset.
+//!   A row shows once what it changes is drawn from it
 //!   (`super::applied`).
 
 use vessel_app_kit::ui::{
     AnyElement, Context, Div, FluentBuilder as _, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, div, px, relative,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, px, relative,
 };
 use vessel_app_kit::{Scheme, Tokens, Type, TypeExt as _, settings};
 use vessel_app_view::prefs::{PreferenceChange, Theme};
@@ -41,23 +40,20 @@ pub(crate) fn render(
     shell: &Shell,
     tokens: &Tokens,
     compact: bool,
+    window: &mut Window,
     cx: &mut Context<'_, Shell>,
 ) -> AnyElement {
-    let words = shell.t.lang.settings();
-    let mut grid = div().flex().flex_row().flex_wrap().m(px(-6.0));
-    for theme in Theme::ALL {
-        grid = grid.child(tile(theme, shell, compact, tokens, cx));
-    }
-    let theme = settings::card(tokens).p(px(12.0)).child(grid);
+    let words = shell.words.appearance();
+    let theme = theme_card(shell, tokens, compact, cx);
     let fonts = settings::card(tokens)
         .when(applied(List::Interface), |card| {
             card.child(settings::row_at(
-                words.interface_size,
-                Some(words.interface_size_note.into()),
+                words.interface_size(),
+                Some(words.interface_size_note().into()),
                 None,
                 Some(select_for(
                     List::Interface,
-                    words.interface_size,
+                    words.interface_size(),
                     shell,
                     compact,
                     tokens,
@@ -70,12 +66,12 @@ pub(crate) fn render(
         })
         .when(applied(List::Code), |card| {
             card.child(settings::row_at(
-                words.code_size,
-                Some(words.code_size_note.into()),
+                words.code_size(),
+                Some(words.code_size_note().into()),
                 None,
                 Some(select_for(
                     List::Code,
-                    words.code_size,
+                    words.code_size(),
                     shell,
                     compact,
                     tokens,
@@ -87,17 +83,10 @@ pub(crate) fn render(
             ))
         });
     let layout = settings::card(tokens).child(settings::row_at(
-        words.content_width,
-        Some(words.content_width_note.into()),
+        words.content_width(),
+        Some(words.content_width_note().into()),
         None,
-        Some(select_for(
-            List::Width,
-            words.content_width,
-            shell,
-            compact,
-            tokens,
-            cx,
-        )),
+        Some(super::width::controls(shell, tokens, compact, window, cx)),
         true,
         compact,
         tokens,
@@ -106,15 +95,29 @@ pub(crate) fn render(
     div()
         .flex()
         .flex_col()
-        .child(settings::section(words.theme, theme, tokens))
+        .child(settings::section(words.theme(), theme, tokens))
         .child(super::motion::section(shell, tokens, compact, cx))
         .when(applied(List::Interface) || applied(List::Code), |page| {
-            page.child(settings::section(words.fonts, fonts, tokens))
+            page.child(settings::section(words.fonts(), fonts, tokens))
         })
         .when(applied(List::Width), |page| {
-            page.child(settings::section(words.layout, layout, tokens))
+            page.child(settings::section(words.layout(), layout, tokens))
         })
         .into_any_element()
+}
+
+/// The same immediate theme choice is available during first-run setup.
+pub(crate) fn theme_card(
+    shell: &Shell,
+    tokens: &Tokens,
+    compact: bool,
+    cx: &mut Context<'_, Shell>,
+) -> Div {
+    let mut grid = div().flex().flex_row().flex_wrap().m(px(-6.0));
+    for theme in Theme::ALL {
+        grid = grid.child(tile(theme, shell, compact, tokens, cx));
+    }
+    settings::card(tokens).p(px(12.0)).child(grid)
 }
 
 /// `theme`'s tile.
@@ -170,7 +173,7 @@ fn tile(
                         .text_ellipsis()
                         .type_(Type::Body)
                         .text_color(neutral.foreground)
-                        .child(shell.t.lang.settings().theme(theme)),
+                        .child(theme.label(shell.words)),
                 )
                 .on_click(cx.listener(move |shell, _event, window, cx| {
                     shell.prefer(&PreferenceChange::Theme(theme), window, cx);

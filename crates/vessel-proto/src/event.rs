@@ -64,7 +64,7 @@ use crate::title::SessionTitle;
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum SessionEvent {
     /// The process changed state. A final `Status` is the last runtime-produced
-    /// lifecycle record of a run; checkpoint metadata may follow an ended run.
+    /// lifecycle record of a run. Metadata and saved history may follow it.
     /// `session.resume` (protocol 10) starts another run in the same log.
     Status {
         /// New state.

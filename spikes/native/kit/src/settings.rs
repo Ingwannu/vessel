@@ -30,6 +30,7 @@ use gpui::{
 };
 
 use crate::fonts::Type;
+use crate::reading_direction::ReadingDirection;
 use crate::theme::{Tokens, spacing};
 use crate::widgets::TypeExt as _;
 
@@ -110,7 +111,7 @@ const MOTION_MS: u64 = 180;
 /// A settings section: its small title, then `card`.
 #[must_use]
 pub fn section(title: impl Into<SharedString>, card: Div, tokens: &Tokens) -> Div {
-    section_with_trailing(title, card, None, tokens)
+    reading_section(title, card, None, ReadingDirection::LeftToRight, tokens)
 }
 
 /// A settings section with an optional action at the end of its heading.
@@ -130,13 +131,29 @@ pub fn section_with_trailing(
     trailing: Option<AnyElement>,
     tokens: &Tokens,
 ) -> Div {
+    reading_section(title, card, trailing, ReadingDirection::LeftToRight, tokens)
+}
+
+/// A localized section heading with its action at the logical trailing edge.
+#[must_use]
+pub fn reading_section(
+    title: impl Into<SharedString>,
+    card: Div,
+    trailing: Option<AnyElement>,
+    direction: ReadingDirection,
+    tokens: &Tokens,
+) -> Div {
     let mut head = div()
         .flex()
+        .map(|head| direction.row(head))
         .items_center()
         .justify_between()
         .gap(px(spacing::S2))
         .mb(px(spacing::S3))
-        .ml(px(spacing::S1))
+        .map(|head| match direction {
+            ReadingDirection::LeftToRight => head.ml(px(spacing::S1)),
+            ReadingDirection::RightToLeft => head.mr(px(spacing::S1)),
+        })
         .child(
             div().flex().items_center().gap(px(spacing::S2)).child(
                 div()
@@ -220,6 +237,12 @@ pub fn row_at(
         compact,
         tokens,
     )
+}
+
+/// Apply reading layout to a row of localized UI words and controls.
+#[must_use]
+pub fn reading_row(row: Div, direction: ReadingDirection) -> Div {
+    direction.align(direction.row(row))
 }
 
 /// A row whose words under the title are a value in the code face: a key's

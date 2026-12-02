@@ -28,12 +28,7 @@ impl Shell {
         {
             return;
         }
-        let Some(tray) = self
-            .areas
-            .composer
-            .trays
-            .get_mut(DraftKey::Session { session })
-        else {
+        let Some(tray) = self.areas.composer.trays.get(DraftKey::Session { session }) else {
             return;
         };
         if !tray.items().iter().any(|item| {
@@ -45,6 +40,25 @@ impl Shell {
         }) {
             return;
         }
+        if matches!(step, Step::Failed { .. })
+            && self.settle_workspace_input(
+                session,
+                Err(vessel_app_view::creation::Failure::Refused(
+                    vessel_proto::ErrorCode::Conflict,
+                )),
+                cx,
+            )
+        {
+            return;
+        }
+        let Some(tray) = self
+            .areas
+            .composer
+            .trays
+            .get_mut(DraftKey::Session { session })
+        else {
+            return;
+        };
         match step {
             Step::Progress(received) => tray.progress(key, received),
             Step::Done(attachment) => tray.uploaded(key, attachment),
@@ -91,7 +105,10 @@ mod tests {
                     expected_node: node,
                     text: "new input".to_owned(),
                     context: None,
+                    queued: Vec::new(),
                     phase: Phase::Preparing,
+                    draft_at: None,
+                    workspace: None,
                     local_files: Vec::new(),
                     delivery: Delivery::Start,
                     creation: None,

@@ -7,7 +7,7 @@ use vessel_app_kit::ui::SharedString;
 use vessel_app_view::workspace::syntax::{Language, LineState, TokenKind, tokenize};
 
 /// A file's language, for the editor.
-pub(super) struct ViewSyntax(pub(super) &'static Language);
+pub(crate) struct ViewSyntax(pub(crate) &'static Language);
 
 impl LineSyntax for ViewSyntax {
     type State = LineState;

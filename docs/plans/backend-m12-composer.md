@@ -21,6 +21,58 @@ Code: `view/src/composer/` (the rules, with tests), `app/src/areas/composer/`
 their lists and the effort card stay the draft's (`app/src/areas/draft/`,
 the lead's): the session's composer draws the same controls.
 
+## Restart and a missing prompt reply
+
+The native composer keeps a separate pending-send record before handing input
+to the admitted connection. The record includes the original node, session,
+client message ID, exact content and local attachment snapshots. Reopening a
+session leaves an uncertain send visible and keeps subsequent editor changes
+available. The app never sends the saved input during hydration.
+
+The protocol 56 receipt contract lets the original node answer a read-only
+observation using the same typed request and authenticated creator. The
+composer only asks about a direct start that initially used the keyed
+transport. Looking up older unkeyed prompts, guessing from transcript text
+or switching ordinary queue delivery to a start could attribute another
+turn to this draft. The link therefore keeps the original route and an old,
+refused or uncertain answer keeps the notice visible. An exact accepted
+reply updates the local journal before the app removes the uncertainty.
+This does not claim that provider work has completed.
+
+The node's receipt reader uses the same fingerprint and receipt tables as
+the staged timeline producer. The store migration appends those tables and
+usage counters without changing inbox data. The existing single writer owns
+reservation and settlement, while the guarded reader takes its creator from
+the authenticated connection and uses a read transaction only.
+
+The sender and observer share one negotiated capability because recovery
+needs the same durable acceptance contract. A fresh sender reserves its key in the store
+before entering the actor. The existing node task tracker retains that owner
+if the caller disconnects. Only a driver echo carrying the exact private key
+can settle the start. The session publishes the ordinary turn-start record,
+and the node waits for its durability watermark before the writer commits
+acceptance and its turn binding in one savepoint. This prevents either a
+foreign input echo or a lost reply from authorizing another dispatch. Receipt
+recovery currently covers direct starts. Queued, steered and interrupting
+delivery retain their existing semantics until they have the same proof.
+
+The workspace launcher uses this send path only after its explicit creation
+request has returned the exact admitted session. The pending record also
+keeps the stable workspace draft ID, its original tab, host and backing,
+and the submitted text revision. On restart the workspace editor keeps the
+text and local files visible with the uncertainty notice. A receipt may
+close that exact tab only when the original scope and submitted edit still
+match. A later edit, sibling or replaced tab retains its contents. This
+check runs again at the selected panel because receipt delivery and
+reopening a retained layout happen independently. The ordinary suite has
+fixtures for prior-peer refusal before a wire frame, local exact-payload
+recovery, and actual sidebar reopen across changed host identity and new edits.
+The regular node fixture uses an actual synthetic provider and guarded frames.
+It waits for the provider and committed acceptance, drops the original
+response, then reads the receipt on a fresh connection for the same device.
+It checks the previous negotiated version, conflicting payloads, the durable
+turn count and the independent synthetic-provider acknowledgement.
+
 ## Slice a: options on a running session
 
 Followed: Paseo `composer/agent-controls/index.tsx` (`AgentControls`) and
@@ -318,7 +370,10 @@ What the app does (`view::composer::{drafts, recall}`,
   lines first. The first edit gives the arrows back to the caret. A
   recalled message is not a draft until it is edited, and a `/name` at
   its start does not open the command menu (it is sent as it was). An
-  open `/` menu takes Up and Down before recall does.
+  open `/` menu takes Up and Down before recall does. Switching sessions
+  uses the same draft writer as typing, so an unedited history preview
+  cannot replace the outgoing session's draft. The opened session
+  restores its own draft and starts with a fresh recall cursor.
 
 Deliberate differences:
 
@@ -349,6 +404,13 @@ The node already has every call (protocol 10, ADR 0025): `attachment.begin`,
 `attachment.read` reads one back, and a prompt names a sent file as a
 `ContentBlock::Attachment`. Nothing new on the wire.
 
+On the page, **Edit queued message** can return an uploaded image to its
+original composer. Its **Open** action uses the same image dialog as a
+sent message. The recovered reference carries no local file bytes, so
+opening uses the original session's bounded attachment reader when the
+image is absent from the tab cache. The reader runs only on open and
+preview leaves the draft, sibling attachments and queue alone.
+
 How it behaves (`view::composer::{attach, tray, trays}`, `link::attachments`):
 
 - A file's type follows its extension, the CLI's table; its kind is the
@@ -368,6 +430,29 @@ How it behaves (`view::composer::{attach, tray, trays}`, `link::attachments`):
   is begun again, a file that changed or that the node judged wrong is not
   tried again. The prompt goes, text first and then each file, when every
   file is in.
+- Paseo restores text and attachments after a failed send. The native
+  attachment notice offers **Edit draft** after a definite non-send because
+  delivery can also be unconfirmed. The click checks the retained send and its
+  original session, then puts its text before anything typed while waiting
+  and leaves the prepared attachments in the editor. If the text would exceed
+  the draft limit or the original attachments are unavailable, the retained
+  send stays in place. Editing dispatches no prompt. An explicit Send of the
+  restored attachments still checks the open session's binding, so a reused
+  host alias cannot redirect the draft or its uploaded references.
+- After a definite prompt non-send, **Retry this message** sends the same
+  prepared payload. The old connection may have retired, so the retry can
+  use a fresh authenticated admission for the same saved host, node and
+  selected session. A session opened with an original-connection grant
+  stays bound to that connection. The action leaves later draft edits in
+  the composer. A replaced host or an unknown delivery result cannot
+  authorize a retry.
+- If preparation fails before dispatch in an existing session, **Edit draft**
+  returns the unsent text alongside subsequent edits after sibling uploads
+  settle. The draft keeps the failed item and the successful references. The
+  action releases the pending submission so the existing local draft and
+  attachment stores can retain editable input. Any later Send is explicit and
+  checks the original session binding. Waiting for the sibling results avoids
+  losing their references or requiring an upload-abandon RPC.
 - Each composer keeps its tray while the app runs (a session's, the new
   chat's), sixteen at most, the least recently used dropped first; the new
   chat's becomes its session's once the session exists.
@@ -407,10 +492,13 @@ On screen (`app/src/areas/composer/{attach,files}.rs`, the kit's
   drawn, by the page's rules (`web/src/data/images.ts`, kept in
   `view::composer::sent`): two reads at a time, the most recently drawn
   first; one read per image however often it is drawn; at most 48 pictures
-  or 64 MiB kept, the least recently drawn dropped; a failed read not
-  tried again while kept. An image pasted here is kept from the bytes the
-  composer held when its prompt went, never read back; a file picked on
-  this device is read back (it may have changed since).
+  or 64 MiB kept, with the least recently drawn dropped. A cached failure
+  waits for **Retry image** in the lightbox so repainting cannot loop on a
+  failing read. Retry still requires the same visible session and the
+  same admitted node, connection epoch and attachment that failed. A
+  pasted image is kept from the bytes the composer held when its prompt
+  went. A file picked on this device is read back because it may have
+  changed since upload.
 
 Deliberate differences:
 
@@ -484,3 +572,38 @@ drew every key at once.
 
 So a capture waits until the app's main thread has been idle in its event
 loop (`ep_poll`, ten samples 50 ms apart) before it is taken.
+
+### Reconnecting during attachment preparation
+
+The failed-file action may resume the original submission through a new
+admission for the same selected node and session. The old upload workers
+must have settled before rebinding. A new attempt ID keeps a terminal
+event from the retired connection from changing the retried chip. A
+closed transport keeps its unfinished-upload hint. A changed admission
+still refuses its requests. An explicitly retried file leaves uploaded
+siblings and newer text alone. The pending prompt can dispatch only once
+the whole original tray is ready.
+
+This rule applies while no prompt has been dispatched. Recovery of an
+uncertain prompt after process restart requires a durable receipt that
+can distinguish accepted delivery from a lost response. The existing
+local manifest retains the guarded bytes while that decision is unknown.
+
+### Pending prompts after native restart
+
+The selected Link writes a private pending record before it admits a
+structured composer prompt. It keeps the original node, session, message
+ID, negotiated content, local byte records and delivery option. The
+record keeps its files reachable during collection. A successful answer
+from that exact outstanding call records its acceptance before the
+result reaches the UI.
+
+On reopen, an accepted record settles only the original text revision
+and carried byte identities. If no authoritative answer was saved, the
+composer presents the original prompt as uncertain beside any newer
+ordinary edit. Hydration performs no dispatch. The legacy prompt call
+does not expose a server-side receipt lookup, and the identified
+observation capability remains unassigned. In that case an unavailable
+answer stays unknown across subsequent restarts. An ordinary draft and
+its attachment manifest must both advance before an accepted journal
+entry can be compacted.

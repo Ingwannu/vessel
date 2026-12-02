@@ -89,7 +89,7 @@ pub use discover::{AgentMetadata, added_metadata, builtin_metadata, discover, di
 pub use env::HarnessEnv;
 pub use error::HarnessError;
 pub use home::{home, login_check};
-pub use launch::{Launch, claude_mcp_file, launch, launch_direct};
+pub use launch::{Launch, claude_mcp_file, launch, launch_direct, working_directory};
 pub use layout::{HarnessLayout, layout};
 pub use login_status::{LoginStatus, MAX_STATUS_OUTPUT, read_login_status};
 pub use lookup::Lookup;
@@ -101,7 +101,8 @@ pub use profile::{
 };
 pub use routing::{ModelProxy, routable};
 pub use sessions::{
-    LinkError, Linked, SessionFiles, SessionFilesError, link_session, session_files,
+    LinkError, Linked, SavedMessage, SavedRole, SessionFiles, SessionFilesError,
+    codex_history_command, link_session, saved_messages, session_files, supports_saved_messages,
 };
 pub use setup::{
     AccountHome, AddProfileError, Install, InstallPart, account_homes, add_profile, binary,

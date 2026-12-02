@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use vessel_proto::conversation::AnswerValue;
+use vessel_proto::conversation::{AnswerValue, serves_guarded_queue_remove};
 use vessel_proto::{
     AgentEvent, ContentBlock, Delivered, Delivery, ErrorCode, EventSeq, HarnessKind,
     QuestionAnswer, QuestionOutcome, QueueChange, QueueHold, SessionEvent, SessionInput,
@@ -146,7 +146,17 @@ async fn prompts_wait_in_the_nodes_queue() {
         let resumed = client.change_queue(id, QueueChange::Resume).await.unwrap();
         assert_eq!(resumed.delivered, Some(Delivered::Started));
         assert_eq!(
-            code(client.change_queue(id, QueueChange::Remove { entry }).await),
+            code(
+                client
+                    .change_queue(
+                        id,
+                        QueueChange::Remove {
+                            entry,
+                            expected_revision: None,
+                        },
+                    )
+                    .await
+            ),
             ErrorCode::NotFound,
             "sent"
         );
@@ -173,6 +183,83 @@ async fn prompts_wait_in_the_nodes_queue() {
             ErrorCode::Conflict,
             "ended: its queue comes back with session.resume"
         );
+        node.stop().await.unwrap();
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_guarded_queue_take_refuses_a_second_clients_newer_revision() {
+    within(async {
+        let fixture = Fixture::new();
+        let node = fixture.start().await;
+        let first = fixture.connect(&node).await;
+        let second = fixture.connect(&node).await;
+        let id = first
+            .create_session(structured_spec(&fixture, None))
+            .await
+            .unwrap()
+            .id;
+        assert_eq!(
+            first
+                .prompt(id, text("wait"), Delivery::Start)
+                .await
+                .unwrap(),
+            Delivered::Started
+        );
+        let Delivered::Queued { entry } = first
+            .prompt(id, text("original"), Delivery::Queue)
+            .await
+            .unwrap()
+        else {
+            panic!("the active turn keeps the prompt in the queue");
+        };
+        let held = first
+            .change_queue(id, QueueChange::Hold)
+            .await
+            .unwrap()
+            .queue;
+        let [original] = held.entries.as_slice() else {
+            panic!("exactly one row is held");
+        };
+        assert_eq!(original.id, entry);
+        let updated = second
+            .change_queue(
+                id,
+                QueueChange::Edit {
+                    entry,
+                    revision: original.revision,
+                    content: text("changed by the second client"),
+                },
+            )
+            .await
+            .unwrap()
+            .queue;
+        let [revised] = updated.entries.as_slice() else {
+            panic!("the edit leaves the same row waiting");
+        };
+        let take = |revision| QueueChange::Remove {
+            entry,
+            expected_revision: Some(revision),
+        };
+        let stale = first.change_queue(id, take(original.revision)).await;
+        if serves_guarded_queue_remove(first.protocol()) {
+            assert_eq!(code(stale), ErrorCode::Conflict);
+            assert_eq!(first.conversation(id).await.unwrap().queue, updated);
+            let acknowledged = first
+                .change_queue(id, take(revised.revision))
+                .await
+                .unwrap();
+            assert!(acknowledged.queue.entries.is_empty());
+            assert_eq!(acknowledged.delivered, None);
+            assert_eq!(
+                second.conversation(id).await.unwrap().queue,
+                acknowledged.queue
+            );
+        } else {
+            assert_eq!(stale.unwrap_err().code(), Some(ErrorCode::Unsupported));
+            assert_eq!(first.conversation(id).await.unwrap().queue, updated);
+        }
         node.stop().await.unwrap();
     })
     .await;

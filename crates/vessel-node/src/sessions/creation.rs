@@ -69,6 +69,16 @@ impl Sessions {
         options: LaunchOptions,
         restart_eligible: vessel_store::RestartEligibility,
     ) -> Result<SessionInfo, ServiceError> {
+        let provider_history_home = if let Some(home) = self
+            .runtime
+            .provider_history_home(&spec, options.profile.as_ref())
+        {
+            super::provider_history::canonical_home(&home)
+                .await
+                .map(|(_root, binding)| binding)
+        } else {
+            None
+        };
         let Created {
             initial,
             handle,
@@ -80,7 +90,7 @@ impl Sessions {
         let durability = self.track(&handle, EventSeq::ZERO);
         let kept = self
             .store
-            .create_session_with_restart(*initial, restart_eligible)
+            .create_session_bound(*initial, restart_eligible, provider_history_home)
             .await
             .map(|committed| handle.acknowledge_time(committed.updated_at()));
         if let Err(error) = kept {

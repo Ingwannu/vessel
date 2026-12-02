@@ -22,6 +22,8 @@ use vessel_proto::{NodeId, SessionId, SessionInfo, SessionSpec};
 pub enum Target {
     /// Create once with the selected launch specification.
     New(SessionSpec),
+    /// Node-admitted registration of a chat under an exact workspace descriptor.
+    Workspace(vessel_proto::registry::CreateWorkspaceSession),
     /// A committed session whose first message was explicitly refused.
     Registered(SessionId),
 }
@@ -80,6 +82,8 @@ pub enum Answer {
         context: ConnectionContext,
         /// Welcome identity of the client that actually registered the resource.
         node: NodeId,
+        /// Passive follow must use the same authenticated Link admission.
+        binding: Box<crate::sessions::Binding>,
         /// Exact session returned by the existing create call.
         session: Box<SessionInfo>,
     },
@@ -125,7 +129,7 @@ impl Ask {
     #[must_use]
     pub fn refused(self, failure: Failure) -> Answer {
         let stage = match self.target {
-            Target::New(_) => Stage::Resource,
+            Target::New(_) | Target::Workspace(_) => Stage::Resource,
             Target::Registered(_) => Stage::InitialInput,
         };
         Answer::Failed {

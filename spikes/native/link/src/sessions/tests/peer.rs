@@ -7,8 +7,9 @@ use tokio::{
 };
 use vessel_client::{ClientConfig, NodeClient};
 use vessel_proto::{
-    Call, ClientFrame, ClientInfo, ErrorCode, NodeId, NodeInfo, NodeState, Outcome, ProtocolRange,
-    Reply, ServerFrame, SessionId, SessionInfo, SessionMode, SessionSpec, Welcome, WireError,
+    Call, ClientFrame, ClientInfo, ErrorCode, EventRecord, EventSeq, NodeId, NodeInfo, NodeState,
+    Outcome, ProtocolRange, Reply, ServerFrame, SessionEvent, SessionId, SessionInfo, SessionMode,
+    SessionSpec, SessionStatus, Subscribed, SubscriptionId, Welcome, WireError,
 };
 #[derive(Clone, Copy)]
 pub(super) enum Behavior {
@@ -16,6 +17,7 @@ pub(super) enum Behavior {
     Refuse,
     WrongSession,
     Disconnect,
+    Hold,
 }
 pub(super) struct Peer {
     pub client: NodeClient,
@@ -57,6 +59,31 @@ fn info(id: SessionId) -> SessionInfo {
         chrono::DateTime::UNIX_EPOCH,
     )
 }
+
+fn accepted(call: &Call) -> Outcome {
+    if let Call::GetSession(request) = call {
+        return Outcome::Ok(Reply::GetSession(info(request.session)));
+    }
+    if let Call::Subscribe(request) = call {
+        return Outcome::Ok(Reply::Subscribe(Subscribed {
+            subscription: SubscriptionId::new(1),
+            info: info(request.session),
+        }));
+    }
+    if let Call::MarkSession(request) = call {
+        let mut current = info(request.session);
+        if request.mark == vessel_proto::Mark::Archive {
+            current.marks.archived_at = Some(chrono::DateTime::UNIX_EPOCH);
+            current.status = SessionStatus::Interrupted;
+        }
+        return Outcome::Ok(Reply::MarkSession(current));
+    }
+    Outcome::Err(WireError::new(
+        ErrorCode::Unsupported,
+        "unexpected fixture request",
+    ))
+}
+
 pub(super) async fn connect(behavior: Behavior) -> Peer {
     connect_as(behavior, NodeId::random()).await
 }
@@ -96,31 +123,35 @@ pub(super) async fn connect_as(behavior: Behavior, node: NodeId) -> Peer {
                 sender.send(call.clone()).await.unwrap();
                 let outcome = match behavior {
                     Behavior::Disconnect => break,
+                    Behavior::Hold => std::future::pending().await,
                     Behavior::Refuse => {
                         Outcome::Err(WireError::new(ErrorCode::Conflict, "synthetic refusal"))
                     }
                     Behavior::WrongSession => {
                         Outcome::Ok(Reply::GetSession(info(SessionId::random())))
                     }
-                    Behavior::Accept => {
-                        if let Call::GetSession(request) = call {
-                            Outcome::Ok(Reply::GetSession(info(request.session)))
-                        } else if let Call::MarkSession(request) = call {
-                            let mut current = info(request.session);
-                            if request.mark == vessel_proto::Mark::Archive {
-                                current.marks.archived_at = Some(chrono::DateTime::UNIX_EPOCH);
-                                current.status = vessel_proto::SessionStatus::Interrupted;
-                            }
-                            Outcome::Ok(Reply::MarkSession(current))
-                        } else {
-                            Outcome::Err(WireError::new(
-                                ErrorCode::Unsupported,
-                                "unexpected fixture request",
-                            ))
-                        }
-                    }
+                    Behavior::Accept => accepted(&call),
                 };
+                let subscribed = matches!(&outcome, Outcome::Ok(Reply::Subscribe(_)));
                 if !write(&mut remote, ServerFrame::Response { id, outcome }).await {
+                    break;
+                }
+                if subscribed
+                    && !write(
+                        &mut remote,
+                        ServerFrame::Event {
+                            subscription: SubscriptionId::new(1),
+                            record: EventRecord {
+                                seq: EventSeq::ZERO,
+                                at: chrono::DateTime::UNIX_EPOCH,
+                                event: SessionEvent::Status {
+                                    status: SessionStatus::Running,
+                                },
+                            },
+                        },
+                    )
+                    .await
+                {
                     break;
                 }
             }

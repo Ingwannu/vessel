@@ -37,6 +37,7 @@ export function FlowSheet({
   label,
   title,
   context,
+  navigation,
   field,
   fieldRef,
   footer,
@@ -53,6 +54,7 @@ export function FlowSheet({
   title: string;
   /** Muted, after the title (Paseo's host label). */
   context?: string;
+  navigation?: ReactNode;
   /** The field under the title, when the page has one. */
   field?: FlowField | undefined;
   /** The field's element, for the caller's focus (apart from `field`: an
@@ -108,6 +110,7 @@ export function FlowSheet({
                   )}
                 </div>
               </div>
+              {navigation}
               {field === undefined ? null : (
                 <input
                   ref={fieldRef}

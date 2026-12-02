@@ -33,7 +33,8 @@ pub use question::{
     QuestionOutcome, TextFormat,
 };
 pub use queue::{
-    Delivered, Delivery, PromptQueue, QueueChange, QueueChanged, QueueHold, QueuedPrompt,
+    Delivered, Delivery, GUARDED_QUEUE_REMOVE_PROTOCOL, PromptQueue, QueueChange, QueueChanged,
+    QueueHold, QueuedPrompt, serves_guarded_queue_remove,
 };
 pub use text::{AttachmentName, CommandName, CostUnit, FieldName, InvalidText, MimeType};
 

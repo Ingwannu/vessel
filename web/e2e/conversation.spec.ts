@@ -75,7 +75,9 @@ async function queueFlow(page: Page): Promise<void> {
   const rows = queue(page).getByRole("listitem");
   await expect(rows).toHaveText([/plain/, /cwd/]);
 
-  // Edited in the composer, saved with Update.
+  // An occupied composer uses inline Edit even when guarded take is available.
+  await expect(text(page)).toHaveValue("");
+  await text(page).fill("ordinary draft while editing");
   await rows
     .nth(1)
     .getByRole("button", { name: "Edit queued message" })
@@ -87,7 +89,8 @@ async function queueFlow(page: Page): Promise<void> {
     .getByRole("button", { name: "Update queued message" })
     .click();
   await expect(rows).toHaveText([/plain/, /options/]);
-  await expect(text(page)).toHaveValue("");
+  await expect(text(page)).toHaveValue("ordinary draft while editing");
+  await text(page).fill("");
 
   // Moved up from its grip, by key.
   await rows
@@ -264,6 +267,7 @@ test("files go with a prompt, and the prompt shows them", async ({ page }) => {
   const files = timeline(page).getByRole("list", { name: "Attached files" });
   const tile = files.getByRole("button", { name: "Open dot.png" });
   await expect(tile).toBeEnabled();
+  await expect(tile.locator("img")).toHaveJSProperty("complete", true);
   expect(
     await tile
       .locator("img")

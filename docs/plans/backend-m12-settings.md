@@ -372,6 +372,12 @@ labels from `en.ts` and `ko.ts`.
 
 - **General**: Paseo's two sections. "General" holds Language (the row
   track L wrote, now a row of this card rather than a card of its own);
+  its button keeps its focus identity through a locale redraw and opens
+  with Space or Enter. The shared combobox handles arrow selection, Escape
+  and focus return. Choosing System or a locale uses the same local
+  preference writer. A General menu closes when navigation or layout hides
+  the page so old input cannot save a choice. Show setup again starts a new
+  visit at Appearance and is disabled when there is no saved host.
   "Sending" ("전송") holds "Send shortcut" (no hint, as Paseo's) and
   "Default send" with its hint for the value in effect, its list in
   Paseo's order (Interrupt, Steer, Queue). Paseo's default, Steer, and
@@ -407,15 +413,46 @@ Hidden, with why: Sidebar (the sidebar does not read its group, sort or
 items yet; S3's next slice, Paseo keeps those in the sidebar's menu) and
 Notifications (nothing delivers one yet; S3's slice 4). Not drawn as
 rows, nothing reads them yet: "Show setup again" (no walkthrough),
-"Open location" (no side panes), "Always expand reasoning", "Chat
-outline", font families, content size, syntax theme, "Test audio".
+"Open location" (no side panes), font families, content size, syntax theme,
+"Test audio".
 
 Differences, stated: three of Paseo's eight themes; sizes and width are
-selects over closed ranges where Paseo types a number; two of Paseo's
-three chat displays ("Collapse turns" waits on the conversation), so the
-default stays Full; the diagnostic asks no machine anything new (it
+selects over closed ranges where Paseo types a number; the diagnostic
+asks no machine anything new (it
 reports what the app holds), so Paseo's per-host progress rows have
 nothing to show; its text is English, as Paseo's.
+
+### Native Chat reasoning default
+
+Paseo 0.15.4 keeps **Always expand reasoning** as an app preference,
+off by default. The native Chat switch saves through the existing
+`Preferences::changed` and local file writer. A missing value stays off.
+The setting applies to already-open conversations and after reopening
+the app, with no host settings or wire changes.
+
+The existing thought disclosure uses the saved preference as its default
+and retains a person's explicit choice for each displayed row. In
+Collapse tool calls mode, reasoning gets its own row so it can remain
+visible while tool calls stay folded. The same presentation and default
+reach any loaded fork origin. Full mode remeasures its rows in place.
+
+Chat's three display modes share the saved preference and apply immediately.
+Full leaves work entries visible; Collapse tool calls groups adjacent work;
+Collapse turns adds a disclosure on completed prompts with intermediate
+work and always keeps the final reply. The current turn and questions or
+permissions still needing an answer stay visible. Opening a turn reveals
+raw entries. Find and exact record reveal open the owning disclosure.
+Projection uses existing immutable entry indices so it preserves transcript
+data, outline targets and review/rewind anchors. New preferences default to
+Collapse turns. Explicit earlier values and the legacy Full fallback are
+kept when reading saved appearance settings.
+
+The desktop Chat outline switch controls the existing prompt rail without
+discarding its prompt data. The rail still follows its width and prompt
+count thresholds. All three choices use the same client-local atomic store.
+The App fixture drives the Chat switch and a restored preference snapshot
+through synthetic timeline entries. The View fixtures check tool grouping,
+the default and serialized preference round trips.
 
 ### Slice 3: the machine's sections
 
@@ -451,9 +488,9 @@ Differences, stated: a node older than protocol 12 says so in the row
 (Paseo draws nothing; an empty section would mislead); the info tip
 shows on a pointer only (the kit's tooltip has no touch mode); minutes
 other than an hour are shown, and lost when the switch is turned off and
-on (the command line still sets any number). Not shown, nothing behind
-them in Vessel: Paseo tools, browser tools, the appended system prompt,
-resume after restart, skills, agent profiles.
+on (the command line still sets any number). This slice originally shipped
+the idle-release card. [ADR 0125](../adr/0125-native-host-agent-settings.md)
+records the protocol 49 native Vessel tools and system prompt cards.
 
 ### Slice 4: the machine's Overview
 
@@ -1057,3 +1094,35 @@ old fourteen correction and fifty-six original images retain their385/0a
 source/binary scopes; sibling overlap stays open. Latest combined line,
 physicalIME, OS/GPU/a11y and fullE1/F5 completion remain unverified. No real
 service/config/credential or permission changes were made in this port.
+
+### Import and restore app preferences (F-L2)
+
+Settings → General → Kept can import a selected Paseo settings JSON file or restore all
+app preferences on this computer. The normal app uses its existing app preferences
+file and opens Paseo settings only when the person selects an export. The
+export can be a bare settings object or contain the `@paseo:app-settings`, `@paseo:settings` and
+`@paseo:settings-migrations` keys. Current data takes precedence over the old key.
+An unreadable current export entry can fall back to a valid old entry without
+changing the selected export. The importer brings app-owned settings into the
+typed native document, retains Paseo preferences that have no native equivalent,
+and commits the steering migration marker in the same rename as the migrated
+settings. Import ignores other storage keys such as the daemon registry. Browser
+demo storage and Electron-owned update and daemon settings have separate owners.
+
+Paseo 0.18.1 uses `contentWidth` presets or a numeric width. Import prefers
+that value, falls back to the old `contentMaxWidth` when needed, and uses the
+same native width model as the transcript and composer. Wide follows the
+current 1200-point preset and a saved number keeps its old width. A future
+unrecognized preset remains in the imported data. A bare export with a
+0.18.1 field keeps its independent content font. Plugin badge choices and
+per-event notification preferences remain in the imported data because their
+upstream schemas have distinct owners from Vessel's global notification mode.
+
+Keep the existing typed model and private file permissions. A read–modify–write
+at the native file boundary preserves newer values and unknown object fields during
+ordinary changes without exposing raw JSON in the settings UI or wire. A whole
+restore replaces the settings section with native defaults. The node book,
+onboarding completion, and remembered launch/layout metadata stay outside that
+operation. A failed save leaves the previous settings in the window.
+The link actor orders adjacent saves, and a remembered-only write cannot restore
+the old settings snapshot while an import or restore is awaiting acknowledgement.

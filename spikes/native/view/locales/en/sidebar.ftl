@@ -53,3 +53,21 @@ sidebar-pinned = Pinned
 sidebar-show-more = Show more
 # Refold the current workspace group in place; keep short.
 sidebar-show-less = Show less
+
+# Waiting for a user choice or input. Keep short.
+sidebar-status-needs-input = Needs input
+
+# Session ended with a failure. Keep short.
+sidebar-status-failed = Failed
+
+# Agent is still working. Keep short.
+sidebar-status-running = Working
+
+# Work is ready for review. Keep short.
+sidebar-status-review = Ready to review
+
+# Completed sessions. Keep short.
+sidebar-status-done = Done
+
+# No sessions to display in the status groups. Keep short.
+sidebar-status-empty = No sessions

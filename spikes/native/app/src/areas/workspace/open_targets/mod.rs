@@ -16,11 +16,13 @@
 //!   computer, run on the background executor. The list is kept per
 //!   workspace for 60 s (Paseo's `staleTime`), asked again when shown after
 //!   that. A launch checks its paths (canonical, existing, under the
-//!   root), plans, and starts through the [`Launcher`] seam; a reveal or a
-//!   folder goes to GPUI on the UI thread. A failure is a toast.
+//!   root), plans, and hands off through the [`Launcher`] seam. Reveal
+//!   is a GPUI operation on the UI thread. A failure is a toast.
 //! - Cost: the first header after a session opens has no button until its
 //!   list arrives (one directory walk of PATH).
 
+mod assistant_folder;
+mod forge;
 mod header;
 mod launcher;
 #[cfg(not(target_arch = "wasm32"))]
@@ -36,6 +38,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use gpui::GraphicalEnvironment;
 use vessel_app_kit::agent_mark::{self, Artwork};
 use vessel_app_kit::picker::ComboboxState;
 use vessel_app_kit::ui::{Context, Window};
@@ -44,11 +47,21 @@ use vessel_app_view::open_targets::{
     EditorMark, Kind, Plan, Platform, Probe, Refused, Request, TargetId, Unavailable, checked,
     list, plan, preferred,
 };
+use vessel_app_view::prefs::HeaderChoice;
 use vessel_app_view::toasts::ToastTone;
 use vessel_proto::ProjectId;
 
+pub(crate) use assistant_folder::{FolderResolution, LocalDirectoryLauncher};
+pub(super) use forge::{ForgeFile, ForgeSelection};
+pub(super) use header::Shown;
 pub(crate) use header::open_button;
 pub(crate) use launcher::Launcher;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(in crate::areas) use launcher::{Launched, Recording};
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(super) use tests::focus_primary;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(in crate::areas) use tests::{Scratch, record_launches, record_launches_with_home};
 
 use crate::shell::Shell;
 
@@ -69,11 +82,15 @@ struct Listed {
 
 /// The state of Open in editor.
 pub(crate) struct OpenTargets {
+    forge: forge::State,
     listed: HashMap<PathBuf, Listed>,
     /// Workspaces being listed (asked from a frame, which reads the state).
     pending: RefCell<HashSet<PathBuf>>,
     /// The header's editor chooser.
     chooser: ComboboxState,
+    chooser_shown: Option<Shown>,
+    primary_focus: gpui::FocusHandle,
+    caret_focus: gpui::FocusHandle,
     /// This computer; `None` where no machine can be on it.
     probe: Option<SharedProbe>,
     launcher: Arc<dyn Launcher>,
@@ -83,9 +100,13 @@ impl OpenTargets {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<'_, Shell>) -> Self {
         let (probe, launcher) = this_computer();
         Self {
+            forge: forge::State::default(),
             listed: HashMap::new(),
             pending: RefCell::default(),
             chooser: ComboboxState::new(window, cx),
+            chooser_shown: None,
+            primary_focus: cx.focus_handle().tab_stop(true),
+            caret_focus: cx.focus_handle().tab_stop(true),
             probe,
             launcher,
         }
@@ -171,9 +192,8 @@ pub(crate) enum Origin {
 
 /// What a launch did off the UI thread.
 enum Done {
-    Started,
+    HandedOff,
     Reveal(PathBuf),
-    OpenFolder(PathBuf),
 }
 
 /// Why a launch did nothing.
@@ -189,19 +209,30 @@ fn prepare(
     request: &Request,
     probe: &dyn Probe,
     launcher: &dyn Launcher,
+    environment: Option<GraphicalEnvironment>,
 ) -> Result<Done, Failure> {
     let request = checked(request, probe).map_err(Failure::Refused)?;
     match plan(target, &request, probe).map_err(Failure::Unavailable)? {
         Plan::Start { program, args } => launcher
             .start(&program, &args)
-            .map(|()| Done::Started)
+            .map(|()| Done::HandedOff)
             .map_err(Failure::Start),
         Plan::Reveal(path) => Ok(Done::Reveal(path)),
-        Plan::OpenFolder(path) => Ok(Done::OpenFolder(path)),
+        Plan::OpenFolder(path) => launcher
+            .open_folder(&path, environment)
+            .map(|()| Done::HandedOff)
+            .map_err(Failure::Start),
     }
 }
 
 impl Shell {
+    /// Hide the chooser when its file presentation is left.
+    pub(in crate::areas::workspace) fn dismiss_editor_chooser(&mut self) {
+        let open = &mut self.areas.workspace.open;
+        open.chooser.close();
+        open.chooser_shown = None;
+    }
+
     /// Whether `machine`'s node runs on this computer.
     pub(crate) fn machine_here(&self, machine: &str) -> bool {
         let node = self
@@ -211,6 +242,29 @@ impl Shell {
             .find(|known| known.name == machine)
             .and_then(|known| known.node);
         self.on_this_computer(node)
+    }
+
+    /// The original local admission still owns the folder on this card.
+    pub(crate) fn card_open_connection(
+        &self,
+        card: &vessel_app_view::Card,
+    ) -> Option<vessel_app_view::connection::ConnectionContext> {
+        if !self.machine_here(&card.machine) {
+            return None;
+        }
+        let machine = self
+            .fleet
+            .machines
+            .iter()
+            .find(|at| at.name == card.machine)?;
+        let current = machine
+            .sessions
+            .iter()
+            .find(|at| at.session == card.session)?;
+        if current.detail.cwd != card.detail.cwd {
+            return None;
+        }
+        machine.connection_context()
     }
 
     /// The targets this computer has for the workspace at `root`, as last
@@ -302,14 +356,25 @@ impl Shell {
         target: TargetId,
         cx: &mut Context<'_, Self>,
     ) {
-        let Some(project) = project else {
+        self.choose_header_target(machine, project, HeaderChoice::Desktop(target), cx);
+    }
+
+    /// Save an admitted header choice under the existing host/project key.
+    pub(super) fn choose_header_target(
+        &mut self,
+        machine: &str,
+        project: Option<ProjectId>,
+        target: HeaderChoice,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(project) = project.filter(|_| !self.saving_app_settings()) else {
             return;
         };
         if self
             .prefs
             .settings
             .preferred_editors
-            .set(machine, project, target)
+            .set_choice(machine, project, target)
         {
             self.command(Command::SavePrefs(Box::new(self.prefs.clone())));
         }
@@ -317,7 +382,7 @@ impl Shell {
     }
 
     /// Open `request` in `target`: checked, planned and started off the UI
-    /// thread; a reveal or a folder on it; a failure said in a toast.
+    /// thread; Reveal on it; a failure said in a toast.
     pub(crate) fn open_in_target(
         &self,
         target: TargetId,
@@ -330,16 +395,23 @@ impl Shell {
             return;
         };
         let launcher = Arc::clone(&open.launcher);
+        let environment = cx.graphical_environment();
+        let folder_surface = (target.kind() == Kind::FileManager)
+            .then(|| (self.route, self.layout_action_context()));
         cx.spawn(async move |this, cx| {
             let starter = Arc::clone(&launcher);
             let done = cx
                 .background_executor()
-                .spawn(async move { prepare(target, &request, &*probe, &*starter) })
+                .spawn(async move { prepare(target, &request, &*probe, &*starter, environment) })
                 .await;
             let _gone = this.update(cx, |shell, cx| match done {
-                Ok(Done::Started) => {}
+                Ok(Done::HandedOff) => {}
                 Ok(Done::Reveal(path)) => launcher.reveal(&path, cx),
-                Ok(Done::OpenFolder(path)) => launcher.open_folder(&path, cx),
+                Err(_)
+                    if folder_surface.as_ref().is_some_and(|(route, layout)| {
+                        shell.route != *route
+                            || shell.layout_action_context().as_ref() != layout.as_ref()
+                    }) => {}
                 Err(failure) => {
                     let words = shell.failure_words(target, failure, origin);
                     shell.toast(words, ToastTone::Error, cx);

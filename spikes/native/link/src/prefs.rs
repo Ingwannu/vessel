@@ -11,8 +11,8 @@
 //! renamed machine starts over). Bounded as the page bounds them.
 //!
 //! JSON rather than TOML: nobody edits it by hand, and it is replaced
-//! whole on every save (written to a temporary file, then renamed, so a
-//! crash never leaves half a file).
+//! atomically on every save (a temporary file then rename), carrying fields
+//! this reader does not understand through unrelated changes.
 //!
 //! The person's settings (Settings > General and Appearance, and the
 //! sections of the other tracks: `vessel_app_view::prefs::Preferences`,
@@ -38,8 +38,14 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use vessel_app_view::onboarding::SetupRecord;
 use vessel_app_view::prefs::{self, PreferenceChange, Preferences, Refused};
 use vessel_proto::{ChoiceValue, HarnessRef, OptionChoice};
+
+#[cfg(not(target_arch = "wasm32"))]
+mod document;
+#[cfg(not(target_arch = "wasm32"))]
+mod legacy;
 
 use crate::LinkError;
 #[cfg(not(target_arch = "wasm32"))]
@@ -75,12 +81,28 @@ pub struct Prefs {
     /// The person's settings.
     #[serde(default)]
     pub settings: Preferences,
+    /// When this client last finished or skipped the walkthrough.
+    #[serde(
+        default,
+        deserialize_with = "decode_setup",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub setup: Option<SetupRecord>,
     /// Client-local workspace layouts; resource buffers remain feature-owned.
     #[serde(default, deserialize_with = "vessel_app_view::layout::decode_layouts")]
     pub layouts: Vec<vessel_app_view::layout::RememberedLayout>,
     /// Where all of this is kept (not in the file: found when it is read).
     #[serde(skip)]
     pub kept: prefs::Kept,
+}
+
+fn decode_setup<'de, D: serde::Deserializer<'de>>(
+    decoder: D,
+) -> Result<Option<SetupRecord>, D::Error> {
+    // Decode at the field boundary so a damaged completion timestamp does
+    // not make the person's other local settings unavailable.
+    let value = serde_json::Value::deserialize(decoder)?;
+    Ok(serde_json::from_value(value).ok())
 }
 
 /// A build's notes, as its feed carried them.
@@ -262,6 +284,24 @@ impl Prefs {
         self.save_at(&Self::path()?)
     }
 
+    pub(crate) fn save_remembered(&self) -> Result<(), LinkError> {
+        if !matches!(self.kept, prefs::Kept::File { .. }) {
+            return Ok(());
+        }
+        document::save(&Self::path()?, self, document::Scope::Remembered)
+    }
+
+    pub(crate) fn store(
+        action: &crate::preference_store::Action,
+    ) -> Result<Box<Preferences>, crate::preference_store::Problem> {
+        let path = Self::path().map_err(|_path| crate::preference_store::Problem::Unavailable)?;
+        document::replace(&path, action)
+    }
+
+    fn save_at(&self, path: &Path) -> Result<(), LinkError> {
+        document::save(path, self, document::Scope::All)
+    }
+
     /// [Decision Log]
     /// - Purpose: a 0600 file came back 0664 after a save (track G3's
     ///   find, 2026-11-13): `std::fs::write` creates the temporary file
@@ -272,19 +312,17 @@ impl Prefs {
     ///   (`vessel-client/src/credential.rs`), minus its `chmod` of a
     ///   folder that already exists (the settings' folder may be the
     ///   person's, not the app's alone).
-    fn save_at(&self, path: &Path) -> Result<(), LinkError> {
+    fn write_at(path: &Path, text: &[u8]) -> Result<(), LinkError> {
         use std::io::Write as _;
 
         let io = |error: std::io::Error| LinkError::Io(error.to_string());
         if let Some(dir) = path.parent() {
             private_dir(dir).map_err(io)?;
         }
-        let text =
-            serde_json::to_vec_pretty(self).map_err(|error| LinkError::Io(error.to_string()))?;
         let temporary = path.with_extension("json.tmp");
         drop(std::fs::remove_file(&temporary));
         let written = new_private_file(&temporary)
-            .and_then(|mut file| file.write_all(&text))
+            .and_then(|mut file| file.write_all(text))
             .and_then(|()| std::fs::rename(&temporary, path));
         if written.is_err() {
             drop(std::fs::remove_file(&temporary));
@@ -334,12 +372,29 @@ pub(crate) fn new_private_file(path: &Path) -> std::io::Result<std::fs::File> {
 mod tests {
     use super::*;
 
-    fn scratch(name: &str) -> std::io::Result<PathBuf> {
+    pub(super) fn scratch(name: &str) -> std::io::Result<PathBuf> {
         let dir =
             std::env::temp_dir().join(format!("vessel-app-prefs-{}-{name}", std::process::id()));
         drop(std::fs::remove_dir_all(&dir));
         std::fs::create_dir_all(&dir)?;
         Ok(dir.join("app-prefs.json"))
+    }
+
+    #[test]
+    fn notification_audio_mode_round_trips_through_the_private_settings_file() {
+        let path = scratch("notification-audio").unwrap();
+        let mut prefs = Prefs::load_at(&path);
+        for (alerts, sound) in [
+            (prefs::Alerts::SystemAndSound, true),
+            (prefs::Alerts::System, false),
+        ] {
+            prefs.prefer(&PreferenceChange::Alerts(alerts)).unwrap();
+            prefs.save_at(&path).unwrap();
+            let read = Prefs::load_at(&path).settings.notifications;
+            assert!(read.alerts.system());
+            assert_eq!(read.alerts.sound(), sound);
+        }
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 
     #[test]
@@ -369,6 +424,31 @@ mod tests {
     }
 
     #[test]
+    fn all_chat_controls_survive_the_same_atomic_file_reopen() {
+        let path = scratch("chat-controls").unwrap();
+        let mut kept = Prefs::load_at(&path);
+        for display in prefs::ConversationDisplay::ALL {
+            for (reasoning, outline) in [(true, prefs::Panel::Hidden), (false, prefs::Panel::Shown)]
+            {
+                for change in [
+                    PreferenceChange::Conversation(display),
+                    PreferenceChange::AutoExpandReasoning(reasoning),
+                    PreferenceChange::ChatOutline(outline),
+                ] {
+                    kept.prefer(&change).unwrap();
+                }
+                kept.save_at(&path).unwrap();
+                let read = Prefs::load_at(&path);
+                assert_eq!(read, kept);
+                assert_eq!(read.settings.appearance.conversation, display);
+                assert_eq!(read.settings.appearance.auto_expand_reasoning, reasoning);
+                assert_eq!(read.settings.appearance.chat_outline, outline);
+            }
+        }
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
     fn every_named_theme_survives_the_real_atomic_file_round_trip() {
         let path = scratch("named-themes").unwrap();
         let mut kept = Prefs::load_at(&path);
@@ -380,6 +460,29 @@ mod tests {
             assert_eq!(reloaded.settings.appearance.theme, theme);
             assert_eq!(reloaded, kept);
         }
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn setup_completion_is_local_and_a_bad_record_preserves_other_prefs() {
+        use vessel_app_view::onboarding::{CompletedAt, SetupRecord};
+
+        let path = scratch("setup-completion").unwrap();
+        std::fs::write(
+            &path,
+            r#"{"machine":"fixture","setup":{"completed_at":"yesterday"}}"#,
+        )
+        .unwrap();
+        let mut kept = Prefs::load_at(&path);
+        assert!(matches!(kept.kept, prefs::Kept::File { .. }));
+        assert_eq!(kept.machine.as_deref(), Some("fixture"));
+        assert!(kept.setup.is_none());
+
+        kept.setup = Some(SetupRecord {
+            completed_at: CompletedAt::parse("2026-11-25T00:00:00.000Z").unwrap(),
+        });
+        kept.save_at(&path).unwrap();
+        assert_eq!(Prefs::load_at(&path), kept);
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 
@@ -404,6 +507,34 @@ mod tests {
         assert_eq!(read, kept);
         assert_eq!(read.settings.language.tag(), "ko");
         drop(std::fs::remove_dir_all(path.parent().unwrap()));
+    }
+
+    #[test]
+    fn system_language_survives_reopen_and_a_refused_write_keeps_the_prior_choice() {
+        use vessel_app_view::localization::LanguagePreference;
+
+        let path = scratch("language-system").unwrap();
+        let mut kept = Prefs::load_at(&path);
+        let spanish = LanguagePreference::from_tag("es");
+        kept.prefer(&PreferenceChange::Theme(prefs::Theme::Dark))
+            .unwrap();
+        kept.prefer(&PreferenceChange::Language(spanish)).unwrap();
+        kept.save_at(&path).unwrap();
+        assert_eq!(Prefs::load_at(&path).settings.language.tag(), "es");
+
+        let blocked = path.with_extension("json.tmp");
+        std::fs::create_dir(&blocked).unwrap();
+        kept.prefer(&PreferenceChange::Language(LanguagePreference::System))
+            .unwrap();
+        assert!(kept.save_at(&path).is_err());
+        let saved = Prefs::load_at(&path);
+        assert_eq!(saved.settings.language, spanish);
+        assert_eq!(saved.settings.appearance.theme, prefs::Theme::Dark);
+
+        std::fs::remove_dir(&blocked).unwrap();
+        kept.save_at(&path).unwrap();
+        assert_eq!(Prefs::load_at(&path), kept);
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 
     #[test]

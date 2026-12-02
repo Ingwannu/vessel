@@ -123,6 +123,18 @@ each job's log tail; a log that cannot be read leaves its job without one
 (Paseo attaches what it has). `truncated` when a page was full or more
 jobs failed than are read.
 
+When the rollup omits the workflow ID, the check run's REST response can
+still identify its check suite by `check_suite.id`. The GitHub adapter
+queries the same repository's Actions runs using `check_suite_id` and
+accepts a single returned run whose suite matches. A two-result page
+detects ambiguity with a bounded read. The adapter keeps the check's
+output and annotations if the lookup fails or returns no unique match.
+This gives installations with incomplete rollup metadata a way to
+attach logs without guessing a workflow from a check name or a URL.
+The existing jobs and log limits apply after resolution.
+[GitHub check runs](https://docs.github.com/en/rest/checks/runs#get-a-check-run),
+[GitHub workflow runs](https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-repository).
+
 The job log is `GET …/actions/jobs/{id}/logs`, which GitHub answers with
 a 302 to signed blob storage on another origin (GitHub Enterprise Server
 may answer the log itself: read as any answer). The API request goes

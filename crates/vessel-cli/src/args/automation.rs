@@ -36,7 +36,8 @@ pub(crate) enum ScheduleCommand {
         /// The schedule.
         schedule: String,
     },
-    /// A schedule's newest runs (at most 50), newest first.
+    /// A schedule's newest runs (at most 50), newest first. Supports `--json`.
+    #[command(visible_alias = "logs")]
     Runs {
         /// The schedule.
         schedule: String,
@@ -48,8 +49,28 @@ pub(crate) enum ScheduleCommand {
     Edit {
         /// The schedule.
         schedule: String,
+        /// Clear the schedule's maximum run count.
+        #[arg(long = "no-max-runs", conflicts_with = "max_runs")]
+        clear_max_runs: bool,
+        /// Clear the schedule's end time.
+        #[arg(long = "no-ends-at", conflicts_with = "ends_at")]
+        clear_ends_at: bool,
         #[command(flatten)]
         change: Box<ScheduleArgs>,
+    },
+    /// Change only a heartbeat's cadence, retaining its owner and prompt.
+    Cadence {
+        /// The existing-session schedule.
+        schedule: String,
+        /// Five-field cron expression.
+        #[arg(long, conflicts_with = "every", required_unless_present = "every")]
+        cron: Option<String>,
+        /// Elapsed interval (for example 30m).
+        #[arg(long)]
+        every: Option<String>,
+        /// IANA zone. Defaults to this CLI machine's zone.
+        #[arg(long, requires = "cron")]
+        tz: Option<String>,
     },
     /// Stop a schedule's runs until `resume`.
     Pause {
@@ -79,7 +100,7 @@ pub(crate) enum ScheduleCommand {
 /// changes.
 #[derive(Debug, Args)]
 pub(crate) struct ScheduleArgs {
-    /// What to call it.
+    /// What to call it. Pass an empty value to clear the name on edit.
     #[arg(long)]
     pub(crate) name: Option<String>,
     /// Run every so long: `90s`, `30m`, `2h` or `1d` (at least a minute).
@@ -126,6 +147,9 @@ pub(crate) struct ScheduleArgs {
     /// The prompt each run sends, read from a file on this machine.
     #[arg(long)]
     pub(crate) prompt_file: Option<PathBuf>,
+    /// Copy the text of a saved prompt by name or ID (`vessel prompt list`).
+    #[arg(long, conflicts_with_all = ["prompt", "prompt_file"])]
+    pub(crate) saved_prompt: Option<String>,
     /// End after this many runs.
     #[arg(long)]
     pub(crate) max_runs: Option<u32>,

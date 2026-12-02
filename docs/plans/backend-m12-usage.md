@@ -740,3 +740,21 @@ through the tracked lookup) and `limits::dns::tests` (the scope stays open until
 both owners end). The assembly test `shared_admission_tests` runs the real
 `Limits::configured` path including retirement. Activation stays a separate,
 integrator-numbered step.
+
+### Sidebar Usage visibility and cadence (Paseo 0.18.1, F-J70)
+
+The Usage summary starts enabled when there is no saved footer choice. The
+existing Usage options switch writes the same footer preference, so an explicit
+opt-out survives reopen. Per-card visibility and ordering are device preferences
+keyed by the exact report ID. The Usage options and pinned summary consume the
+same card order. Hiding a card leaves its pins intact so showing it again
+restores those windows. A local visibility choice cannot enable a host-disabled
+source or change consent.
+
+The sidebar uses a five-minute cache read while physically shown in a visible
+window, including an open compact sidebar. This keeps the pinned values current
+with the selected host's observed cache independently of the Usage modal, with
+one outstanding request on the summary surface. A new or re-shown sidebar
+selects its host afresh. Hidden surfaces issue no poll. The existing report
+reader keeps the node/connection/ticket fence and the existing cache-only
+permission. Vendor I/O remains owned by explicit refresh under ADR 0042.

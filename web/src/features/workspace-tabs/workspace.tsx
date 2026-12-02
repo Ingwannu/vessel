@@ -133,7 +133,6 @@ export function Workspace({
         anchor={anchor}
         root={root}
         projects={projects}
-        scope={scope}
         state={state}
         words={words}
         items={items}

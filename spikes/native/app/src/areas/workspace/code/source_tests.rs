@@ -9,9 +9,32 @@ use vessel_app_link::{
 };
 use vessel_app_view::{connection::ConnectionContext, machine_book::Name};
 use vessel_proto::{
-    Call, HarnessKind, Outcome, ProjectId, Reply, SessionInfo, SessionMode, SessionSpec,
+    Call, ErrorCode, HarnessKind, Outcome, ProjectId, Reply, SessionInfo, SessionMode, SessionSpec,
+    WireError,
     workspace::{ChangeStatus, DiffContent, FileChange, FileDiff, SessionWorkspace},
 };
+
+/// The active sidebar can read cached Usage before an editor fixture's call.
+pub(super) fn next_workspace_call(scene: &mut Scenario, shell: &Shell, phase: &str) -> Call {
+    for _ in 0..4 {
+        let call = scene
+            .request(shell.fixture_link())
+            .unwrap_or_else(|error| panic!("{phase}: {error}"));
+        if !matches!(&call, Call::GetUsageLimits(_) | Call::ListUsageReports(_)) {
+            return call;
+        }
+        scene
+            .reply(
+                shell.fixture_link(),
+                Outcome::Err(WireError::new(
+                    ErrorCode::Unsupported,
+                    "usage is outside this fixture",
+                )),
+            )
+            .unwrap();
+    }
+    panic!("{phase}: expected the workspace call after bounded usage requests");
+}
 
 pub(super) fn prepare(shell: &mut Shell, context: &ConnectionContext) -> (SessionId, ProjectId) {
     shell.route = crate::routes::Route::Session;
@@ -35,7 +58,7 @@ pub(super) fn prepare(shell: &mut Shell, context: &ConnectionContext) -> (Sessio
     shell.code_follow();
     (session, ProjectId::random())
 }
-fn metadata(session: SessionId, project: ProjectId) -> SessionInfo {
+pub(super) fn metadata(session: SessionId, project: ProjectId) -> SessionInfo {
     let mut info = SessionInfo::new(
         session,
         SessionSpec::new(
@@ -55,7 +78,7 @@ fn metadata(session: SessionId, project: ProjectId) -> SessionInfo {
     }));
     info
 }
-fn summary() -> DiffSummary {
+pub(super) fn summary() -> DiffSummary {
     DiffSummary {
         from: None,
         more: false,
@@ -69,7 +92,7 @@ fn summary() -> DiffSummary {
         }],
     }
 }
-fn answer(scene: &mut Scenario, shell: &Shell) -> Answer {
+pub(super) fn answer(scene: &mut Scenario, shell: &Shell) -> Answer {
     const MAX_EVENTS: usize = 32;
     for _ in 0..MAX_EVENTS {
         if let Event::CodeSource(answer) = scene.event(shell.fixture_link()).unwrap() {
@@ -108,7 +131,7 @@ pub(super) fn ready(scene: &mut Scenario, shell: &mut Shell) {
     shell.code_source_answer(answer(scene, shell));
     let shown: ShownChangesContext = shell.shown_changes_context().unwrap();
     assert_eq!(shown.connection(), &scene.context());
-    assert_eq!(shown.comparison(), ScopeKind::Uncommitted);
+    assert_eq!(shown.comparison(), &ScopeKind::Uncommitted.scope());
     assert_eq!(shown.root(), *shell.areas.workspace.code.root().unwrap().1);
     assert!(shell.shown_changes_is_current(&shown));
 }
@@ -175,12 +198,12 @@ fn refresh_and_comparison_aba_cannot_reuse_the_old_ready_stamp(cx: &mut TestAppC
         assert!(matches!(scene.request(shell.fixture_link()).unwrap(), Call::GitChanges(_)));
         scene.reply(shell.fixture_link(), Outcome::Ok(Reply::GitChanges(summary()))).unwrap();
         let held = answer(&mut scene, shell);
-        shell.areas.workspace.code.changes.scope = ScopeKind::Staged;
+        shell.areas.workspace.code.changes.scope = ScopeKind::Staged.scope();
         shell.source_summary();
         assert!(matches!(scene.request(shell.fixture_link()).unwrap(), Call::GitChanges(ask) if ask.scope == ScopeKind::Staged.scope()));
         scene.reply(shell.fixture_link(), Outcome::Ok(Reply::GitChanges(summary()))).unwrap();
         let staged = answer(&mut scene, shell);
-        shell.areas.workspace.code.changes.scope = ScopeKind::Uncommitted;
+        shell.areas.workspace.code.changes.scope = ScopeKind::Uncommitted.scope();
         shell.source_summary();
         assert!(matches!(scene.request(shell.fixture_link()).unwrap(), Call::GitChanges(_)));
         shell.code_source_answer(held);
@@ -391,8 +414,14 @@ fn readonly_root_refresh_preserves_a_legacy_viewer_without_starting_a_flush(
         assert!(edit.model.modified());
         shell.areas.workspace.code.files.viewer = Some(Viewer {
             path: "a.rs".parse().unwrap(),
+            document: document::Document::new(
+                vessel_app_view::workspace::file_ticket::FileTicket(0),
+                None,
+            ),
             text: Shown::Loading,
             list: VirtualList::new(false),
+            requested_line: None,
+            opened_on: None,
             goto: None,
             chosen: None,
             edit: Some(edit),
@@ -437,7 +466,7 @@ fn readonly_root_refresh_preserves_a_legacy_viewer_without_starting_a_flush(
 #[gpui::test]
 fn a_change_the_watch_sees_reads_the_shown_file_again(cx: &mut TestAppContext) {
     use vessel_app_view::workspace::editor::Read;
-    use vessel_app_view::workspace::watch::Watch;
+    use vessel_app_view::workspace::watch::{ReadAnchor, Watch};
     use vessel_proto::workspace::FileVersion;
     use vessel_proto::workspace::panel_files::{FileRevision, FileSize, ObservedFile};
 
@@ -459,14 +488,17 @@ fn a_change_the_watch_sees_reads_the_shown_file_again(cx: &mut TestAppContext) {
         let _step = edit.model.read(first, Read::Text("old".to_owned(), version));
         let mut watch = Watch::default();
         // The file's read landed (the editor's), so the watch may ask.
-        watch.seen(None);
+        watch.seen(ReadAnchor::Unknown);
         let ask = watch
             .ask(root, path.clone(), std::time::Instant::now())
             .unwrap();
         shell.areas.workspace.code.files.viewer = Some(Viewer {
             path: path.clone(),
+            document: document::Document::new(vessel_app_view::workspace::file_ticket::FileTicket(0), None),
             text: Shown::Loading,
             list: VirtualList::new(false),
+            requested_line: None,
+            opened_on: None,
             goto: None,
             chosen: None,
             edit: Some(edit),

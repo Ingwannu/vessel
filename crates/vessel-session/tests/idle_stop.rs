@@ -49,7 +49,10 @@ async fn idle_stop_preserves_admitted_work_and_refuses_later_deliveries() {
         assert_eq!(handle.stop_if_idle().await.unwrap(), IdleStop::Busy);
         let queued = handle.conversation().unwrap().queue.entries[0].id;
         let _empty = handle
-            .change_queue(vessel_proto::QueueChange::Remove { entry: queued })
+            .change_queue(vessel_proto::QueueChange::Remove {
+                entry: queued,
+                expected_revision: None,
+            })
             .await
             .unwrap();
         assert_eq!(handle.stop_if_idle().await.unwrap(), IdleStop::Stopped);

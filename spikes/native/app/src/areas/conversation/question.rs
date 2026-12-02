@@ -35,6 +35,7 @@
 //!   scrolls with the conversation.
 
 use vessel_app_kit::TextField;
+use vessel_app_kit::field::{Editability, FieldId};
 use vessel_app_kit::ui::{Context, Window};
 use vessel_app_link::ActKind;
 use vessel_app_view::timeline::{
@@ -69,6 +70,17 @@ impl std::fmt::Debug for Answering {
             .field("step", &self.step)
             .field("sent", &self.sent)
             .finish_non_exhaustive()
+    }
+}
+
+impl Answering {
+    pub(super) fn pending(&self, id: QuestionId) -> bool {
+        self.id == id && self.sent
+    }
+
+    pub(super) fn retry(&mut self, cx: &mut Context<'_, Shell>) {
+        self.sent = false;
+        self.field.set_editability(Editability::Editable, cx);
     }
 }
 
@@ -109,6 +121,19 @@ fn field_placeholder(step: Step<'_>, words: vessel_app_view::ConversationWords) 
 }
 
 impl Shell {
+    fn editable_question<P: Place>(&self, source: FieldId) -> Option<Question> {
+        let area = P::SEAT.get(self)?;
+        let answering = area.answering.as_ref()?;
+        let question = waiting(area)?;
+        // The widget can deliver an event after the old question disappeared,
+        // or before a disabled button has painted. Check the retained form.
+        (answering.field.id() == source
+            && answering.id == question.id
+            && !answering.sent
+            && !P::busy(self))
+        .then_some(question)
+    }
+
     /// Update only this session's retained step hint; other places own theirs.
     pub(crate) fn refresh_question_words(
         &mut self,
@@ -154,13 +179,14 @@ impl Shell {
             return;
         }
         let words = self.t.lang.conversation();
-        let field = TextField::with_change(
+        let field = TextField::with_source(
             words.question_other_placeholder(),
             Self::question_entered::<P>,
             Self::question_typed::<P>,
             window,
             cx,
         );
+        let source = field.id();
         let Some(area) = P::SEAT.get_mut(self) else {
             return;
         };
@@ -171,18 +197,19 @@ impl Shell {
             field,
             sent: false,
         });
-        self.question_show::<P>(0, window, cx);
+        self.question_show::<P>(source, 0, window, cx);
     }
 
     /// Show step `index`: its text box holds that step's text.
     fn question_show<P: Place>(
         &mut self,
+        source: FieldId,
         index: usize,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
         let words = self.t.lang.conversation();
-        let Some(question) = waiting_at::<P>(self) else {
+        let Some(question) = self.editable_question::<P>(source) else {
             return;
         };
         let steps = steps_of(&question);
@@ -209,8 +236,13 @@ impl Shell {
 
     /// The text box changed: the step's text, and for a single choice the
     /// pick cleared (an option and a custom answer replace each other).
-    fn question_typed<P: Place>(&mut self, text: String, cx: &mut Context<'_, Self>) {
-        let Some(question) = waiting_at::<P>(self) else {
+    fn question_typed<P: Place>(
+        &mut self,
+        source: FieldId,
+        text: String,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(question) = self.editable_question::<P>(source) else {
             return;
         };
         let steps = steps_of(&question);
@@ -229,22 +261,24 @@ impl Shell {
 
     fn question_entered<P: Place>(
         &mut self,
+        source: FieldId,
         _text: String,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        self.question_primary::<P>(window, cx);
+        self.question_primary::<P>(source, window, cx);
     }
 
     /// Pick `value` in the step shown: a radio's or a yes-or-no field's
     /// one value (picking it again clears it), a checkbox's toggle.
     fn question_pick<P: Place>(
         &mut self,
+        source: FieldId,
         value: &str,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let Some(question) = waiting_at::<P>(self) else {
+        let Some(question) = self.editable_question::<P>(source) else {
             return;
         };
         let steps = steps_of(&question);
@@ -266,8 +300,13 @@ impl Shell {
     }
 
     /// Next, or Submit on the last step.
-    fn question_primary<P: Place>(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let Some(question) = waiting_at::<P>(self) else {
+    fn question_primary<P: Place>(
+        &mut self,
+        source: FieldId,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(question) = self.editable_question::<P>(source) else {
             return;
         };
         let steps = steps_of(&question);
@@ -282,14 +321,14 @@ impl Shell {
         }
         let next = answering.step.saturating_add(1);
         if next < steps.len() {
-            self.question_show::<P>(next, window, cx);
+            self.question_show::<P>(source, next, window, cx);
             return;
         }
         if let Some(unready) = steps
             .iter()
             .position(|step| !step_ready(*step, &answering.drafts))
         {
-            self.question_show::<P>(unready, window, cx);
+            self.question_show::<P>(source, unready, window, cx);
             return;
         }
         let answer = answer_of(&question, &answering.drafts);
@@ -301,10 +340,10 @@ impl Shell {
                 })
             });
             if let Some(area) = P::SEAT.get_mut(self) {
-                area.refused = Some((ActKind::Answer, message));
+                area.refused = Some((ActKind::Answer(question.id), message));
             }
             if let Some(at) = at {
-                self.question_show::<P>(at, window, cx);
+                self.question_show::<P>(source, at, window, cx);
             }
             cx.notify();
             return;
@@ -313,13 +352,9 @@ impl Shell {
     }
 
     /// Decline the question.
-    fn question_dismiss<P: Place>(&mut self, cx: &mut Context<'_, Self>) {
-        if let Some(id) = P::SEAT
-            .get(self)
-            .and_then(|area| area.answering.as_ref())
-            .map(|answering| answering.id)
-        {
-            self.question_send::<P>(id, QuestionAnswer::Decline, cx);
+    fn question_dismiss<P: Place>(&mut self, source: FieldId, cx: &mut Context<'_, Self>) {
+        if let Some(question) = self.editable_question::<P>(source) {
+            self.question_send::<P>(question.id, QuestionAnswer::Decline, cx);
         }
     }
 
@@ -329,9 +364,23 @@ impl Shell {
         answer: QuestionAnswer,
         cx: &mut Context<'_, Self>,
     ) {
+        let Some(shown) = P::SEAT.legacy_target(self) else {
+            return;
+        };
+        if self.route != crate::routes::Route::Session
+            || self
+                .areas
+                .session
+                .open
+                .as_ref()
+                .is_none_or(|open| open.machine != shown.machine || open.session != shown.session)
+        {
+            return;
+        }
         if let Some(area) = P::SEAT.get_mut(self) {
             if let Some(answering) = area.answering.as_mut() {
                 answering.sent = true;
+                answering.field.set_editability(Editability::ReadOnly, cx);
             }
             area.refused = None;
         }
@@ -342,10 +391,7 @@ impl Shell {
 
 #[cfg(test)]
 impl Answering {
-    pub(super) fn request_source(
-        &self,
-        id: QuestionId,
-    ) -> Option<(vessel_app_kit::field::FieldId, bool)> {
+    pub(super) fn request_source(&self, id: QuestionId) -> Option<(FieldId, bool)> {
         (self.id == id).then(|| (self.field.id(), self.sent))
     }
     pub(super) fn request_sending(&self) -> bool {
@@ -360,3 +406,5 @@ impl Answering {
 mod language_tests;
 #[cfg(test)]
 mod requests_tests;
+#[cfg(test)]
+mod submit_tests;

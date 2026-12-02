@@ -92,14 +92,77 @@ approved these, with the conditions above:
 3. **The file manager**: GPUI's `reveal_path` (Linux: the
    xdg-desktop-portal `OpenDirectory` over D-Bus, falling back to the
    `open` crate's launchers; macOS `NSWorkspace selectFile`; Windows
-   `SHOpenFolderAndSelectItems`) and `open_with_system` (Linux `xdg-open`,
-   macOS `NSWorkspace`, Windows `ShellExecute`). No process code of ours;
-   the same calls `about.rs` already makes.
+   `SHOpenFolderAndSelectItems`). Opening a directory needs the desktop's
+   response so the originating control can say when it was refused. The
+   GPUI folder API discards that response. Vessel therefore uses the same
+   native handoffs through the shared launcher off the UI thread.
+   Linux and FreeBSD use `xdg-open` with the display environment from GPUI.
+   macOS uses `/usr/bin/open`. Both report the opener's exit status and
+   receive one absolute directory argument. Windows uses the already locked
+   MIT `open` crate with `shellexecute-on-windows` to return the Shell API's
+   status without an application-owned unsafe call or command interpreter.
+   A successful result confirms acceptance by the desktop backend. Window
+   creation and focus remain with the file manager.
 
 Everything goes through one seam (`open_targets/launcher.rs`). Tests use a
 recording launcher and a PATH of empty stub files that are never run; the
 test build has no real launcher at all. Captures use a stub script on a
 scratch PATH that only writes its arguments to a file.
+
+The assistant's explicit outside-workspace directory link uses that seam
+after the same local host and message checks used for its metadata lookup.
+The native launcher checks directory semantics again at handoff. A refusal
+reaches the existing localized toast only while the original reply and
+presentation are still current. The regular GPUI fixture
+`assistant_folder_click_reports_the_desktop_rejecting_a_validated_directory`
+injects the rejection at the launcher after a rendered reply is clicked.
+
+## Paseo 0.18.1 carry-forward
+
+Pinned `57bdc689c` keeps the device file-panel association, Files Reveal,
+preferred folder editor, and desktop launcher routes. File-panel
+associations choose the in-app viewer independently of the workspace
+header's host and project editor preference. The external process now
+keeps only the host's search paths when spawned from a Linux AppImage.
+Use a child-only environment adjustment shared by the editor and folder
+processes so the bundled libraries and schema paths cannot leak into a
+system application. Preserve unrelated path entries and their order.
+
+The assistant's folder link normalizes a slash-prefixed drive only for a
+drive-based workspace, matching the pinned assistant parser. The recorded
+workspace gives the spelling, while its authenticated local admission
+and a native absolute directory still determine authority to open.
+
+Paseo appends the verified Forge provider to the same editor chooser.
+Vessel stores its provider id in the existing host/project preference and
+builds the URL again for the exact checkout, origin, branch, and active file.
+Changing selection, opening, or connection makes a pending launch stale.
+Folder choices stay local. A saved Forge that is unavailable falls back to
+the available desktop choices, and a remote workspace can still show just
+the verified provider.
+
+Paseo's planner uses a web host resolved by its daemon from the checkout's
+SSH alias. Branch and file targets stay on the origin repository, including
+forks. Preserve the node's credential-free alias and repository path and
+carry the verified web host separately in `git.status`, so the client can
+compare the complete origin on both discovery and launch.
+
+The node reads only a bounded plain `~/.ssh/config` under its own account.
+A literal `Host` must identify the alias and an effective literal `HostName`
+must establish the destination. First matching values win. Unsupported
+patterns, includes, dynamic match or canonicalization, and unknown syntax
+leave the host unverified. This intentionally refuses configurations that
+would require running OpenSSH evaluation, which can execute `Match exec`
+even for an informational query. No directory from a workspace is used to
+find SSH configuration, and no fallback guesses the alias's web authority.
+
+`ORIGIN_WEB_HOST_PROTOCOL` is staged without an assigned number. Older
+peers retain direct Forge support and receive no derived authority or
+provider for an alias. The native header independently rejects alias facts
+from a connection that did not negotiate the capability. The sole writer
+assigns the number and regenerates the TypeScript projection for the full
+batch. Fixtures cover the producer, old-peer downgrade, chooser, and stale
+alias result. The negotiated positive UI arm needs the writer's assignment.
 
 ## Differences from Paseo
 
@@ -122,6 +185,24 @@ scratch PATH that only writes its arguments to a file.
   press, only through the seam above.
 - The page gets nothing in this step (a browser has no machine on this
   computer); step B gives it the forge link.
+
+## Native workspace header Forge fallback
+
+The session header can offer a Forge target when it has no usable desktop
+target. Native Link rechecks the selected session's typed checkout on its
+original connection and reads the existing sanitized `git.status` origin
+and current branch. The header uses the branch tree when no file is shown,
+or the current admitted Files opening and retained line for a blob. It
+maps only known public hosts and a GitHub identity authenticated by the
+node. It constructs the HTTPS address from typed components.
+
+Discovery only provides the button. A click or keyboard action reads
+fresh status on the same connection, then checks the original session,
+checkout, origin, branch and file opening before the browser launcher
+receives the URL. A replaced checkout or missing/changed target therefore
+cannot use a cached URL. This reuses the guarded code-source read lane and
+the desktop launch seam. No new wire method or forge service request is
+needed.
 - Tests: the targets, ids and order; listing per platform; Xcode's
   document; each family's arguments against Paseo's; the guard (relative,
   missing, a link out of the root, Windows' prefix); the preferred target;

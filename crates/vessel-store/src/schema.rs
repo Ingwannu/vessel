@@ -13,6 +13,8 @@ mod labels;
 mod listing;
 mod migrations;
 mod mutation_time;
+#[cfg(test)]
+mod provider_history;
 mod restart_migration;
 mod workspace_lifecycle;
 mod workspace_registry;
@@ -31,6 +33,10 @@ const RESTART_SCHEMA: usize = NOTIFICATION_CLAIMS_SCHEMA.saturating_add(1);
 
 // The workspace lifecycle append follows the released restart schema 25.
 const WORKSPACE_LIFECYCLE_SCHEMA: usize = RESTART_SCHEMA.saturating_add(1);
+
+const PROVIDER_HISTORY_SCHEMA: usize = WORKSPACE_LIFECYCLE_SCHEMA.saturating_add(1);
+
+const PROMPT_RECEIPTS_SCHEMA: usize = PROVIDER_HISTORY_SCHEMA.saturating_add(1);
 
 // Diagnostic schema projection reads the canonical migration list only.
 mod diagnostics;

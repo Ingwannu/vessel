@@ -1,7 +1,7 @@
 //! Workspace identity and durable placement, independent of sessions and cwd aliases.
 
 use crate::{
-    ProjectId, SessionTitle, WorkspaceId, WorkspaceOperationId, WorktreeId,
+    NodeId, ProjectId, SessionTitle, WorkspaceId, WorkspaceOperationId, WorktreeId,
     workspace::{SetupChoice, WorktreeBranch},
 };
 use chrono::{DateTime, Utc};
@@ -196,6 +196,16 @@ impl WorkspaceDescriptor {
     }
 }
 
+/// Compatibility find-or-create of a foreground workspace for a person's directory.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct OpenProjectWorkspace {
+    /// Original authenticated filesystem host, never a display name.
+    pub node: NodeId,
+    /// Existing absolute directory on that node, or a path beginning with `~/`.
+    pub path: PathBuf,
+}
+
 /// Creation receipt identity is retained to recover an uncertain connection result.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -210,6 +220,23 @@ pub struct CreateWorkspace {
     pub title: Option<SessionTitle>,
     /// None inherits an authenticated agent caller's workspace when present.
     pub visibility: Option<WorkspaceVisibility>,
+}
+
+/// Start one chat in an existing registry workspace using its observed backing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct CreateWorkspaceSession {
+    /// Expected authenticated node.
+    pub node: NodeId,
+    /// Exact workspace selected by the person.
+    pub workspace: WorkspaceId,
+    /// Descriptor revision observed before the explicit send.
+    pub expected: RegistryRevision,
+    /// Typed backing observed at the same revision.
+    pub root: crate::workspace::WorkspaceRoot,
+    /// Chat specification boxed to keep the shared call envelope compact.
+    /// Placement is supplied by the registry.
+    pub spec: Box<crate::SessionSpec>,
 }
 
 /// Explicit filter keeps archived records out of the default sidebar.
@@ -284,12 +311,16 @@ pub struct ArchiveWorkspaces {
     pub workspaces: Vec<WorkspaceId>,
 }
 
-/// Reinspect before recovery; never implicitly resumes archived sessions or setup.
+/// Reactivate an archived workspace whose original backing is still usable.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct RestoreWorkspace {
-    /// Archived identity survives backing recreation.
+    /// Original node ID from the archived record's registry.
+    pub node: NodeId,
+    /// Exact workspace identity on that node.
     pub workspace: WorkspaceId,
+    /// Archived record revision the caller inspected.
+    pub expected: RegistryRevision,
 }
 
 #[cfg(test)]

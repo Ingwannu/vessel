@@ -56,6 +56,7 @@ fn terminal_tabs(layout: &vessel_app_view::layout::Layout) -> BTreeSet<TerminalI
             Target::Terminal(id) => Some(*id),
             Target::NewTab
             | Target::Draft(_)
+            | Target::WorkspaceDraft(_)
             | Target::Agent(_)
             | Target::ProviderSubagent { .. }
             | Target::Browser(_)
@@ -73,6 +74,15 @@ fn terminal_tabs(layout: &vessel_app_view::layout::Layout) -> BTreeSet<TerminalI
 }
 
 impl Shell {
+    /// Queue focus for the shown workspace's selected terminal, if there is one.
+    pub(crate) fn terminal_tab_queue_focus(
+        &mut self,
+        workspace: &LayoutKey,
+        terminal: Option<TerminalId>,
+    ) {
+        self.areas.terminal_tabs.focus_next = terminal.and_then(|id| pane_key(workspace, id));
+    }
+
     /// "Terminal" chosen: a shell opened in the workspace shown, its tab
     /// replacing `replaces` (the New tab tab it was chosen in) or opened in
     /// the focused pane. "Host is not connected" while its machine is away.
@@ -416,7 +426,16 @@ impl Shell {
         let CloseEffect::CloseTerminal(terminal) = plan.effect() else {
             return;
         };
+        if !self.layout_tab_matches(&workspace, plan.tab(), plan.target()) {
+            return;
+        }
+        let was_selected = self
+            .layout_selected_tab(&workspace, window)
+            .is_some_and(|(tab, _)| tab == plan.tab());
         self.layout_close_settled(&workspace, &plan, Ok(()), cx);
+        if self.layout_tab_exists(&workspace, plan.tab()) {
+            return;
+        }
         if let Some(key) = pane_key(&workspace, terminal) {
             let _pane = self.areas.terminal_tabs.panes.remove(&key);
             if self.areas.terminal_tabs.focused.as_ref() == Some(&key) {
@@ -427,14 +446,10 @@ impl Shell {
                 request: Request::Close { terminal },
             }));
         }
-        // The dialog gave the keyboard back to its opener, the closed pane,
-        // which is gone: the shell the focused pane now shows takes it, as
-        // Paseo's workspace focuses the tab a close selects (P1 review
-        // note 4). Another kind of tab is left as any other close leaves it.
-        if let Some(next) = crate::areas::layout::read_layout(self, &workspace, shown_terminal)
-            .and_then(|shown| pane_key(&workspace, shown))
-        {
-            self.areas.terminal_tabs.focus_next = Some(next);
+        // Only the shown tab's close can move keyboard focus. The pane has
+        // already selected the surviving neighbour by its stable tab id.
+        if was_selected {
+            self.restore_workspace_input(window, cx);
         }
         cx.notify();
     }

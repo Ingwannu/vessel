@@ -157,13 +157,36 @@ impl SelectedConnection {
     pub(crate) fn protocol(&self) -> vessel_proto::ProtocolVersion {
         self.lease.client.protocol()
     }
+    /// Host identity of the original connection, immutable even when it retires.
+    pub(crate) fn node_id(&self) -> vessel_proto::NodeId {
+        self.lease.context.node()
+    }
     pub(crate) async fn call<R: Unary>(&self, request: R) -> Result<R::Response, RequestFailure> {
         self.guard(self.lease.client.call(request)).await
     }
+    /// A download page keeps the SDK deadline and this connection's retirement fence.
+    pub(crate) async fn read_workspace_byte_page(
+        &self,
+        request: vessel_proto::workspace::panel_files::ReadFileBytes,
+    ) -> Result<
+        vessel_proto::workspace::panel_files::FileBytePage,
+        vessel_client::WorkspaceFileCallError,
+    > {
+        use vessel_client::WorkspaceFileCallError;
+        self.guard(async {
+            match self.lease.client.read_workspace_byte_page(request).await {
+                Err(WorkspaceFileCallError::Call(error)) => Err(error),
+                result @ (Ok(_) | Err(WorkspaceFileCallError::Deadline)) => Ok(result),
+            }
+        })
+        .await
+        .map_err(|failure| match failure {
+            RequestFailure::Refused(_) => WorkspaceFileCallError::Call(CallError::Disconnected),
+            RequestFailure::Call(error) => WorkspaceFileCallError::Call(error),
+        })?
+    }
     /// Keep SDK identity/deadline failures typed while the existing guard owns
     /// physical closure and irreversible admission retirement.
-    // Staged until E4's real consumer lands; no unused product API is exposed.
-    #[cfg(test)]
     pub(crate) async fn diagnostics(
         &self,
     ) -> Result<
@@ -188,9 +211,8 @@ impl SelectedConnection {
     }
 }
 
-// Staged W12 attach/next boundary. The real resident-follow wiring removes
-// this exact attribute; Unary remains a real Devices product path above.
-#[cfg(test)]
+// Exact session navigation uses the same guard for the first subscription
+// and every later read, including a stream's catch-up RPCs.
 mod follow;
 // Real bounded result-envelope callers remove this literal staging attribute.
 #[cfg(test)]

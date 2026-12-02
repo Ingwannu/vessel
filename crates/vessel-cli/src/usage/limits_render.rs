@@ -139,7 +139,7 @@ fn reset(now: DateTime<Utc>, at: DateTime<Utc>) -> String {
         format!("resets in {hours} h {remainder} min")
     }
 }
-fn failure(reason: LimitFailure) -> &'static str {
+pub(super) fn failure(reason: LimitFailure) -> &'static str {
     match reason {
         LimitFailure::NoLogin => {
             "No saved OAuth sign-in was found. Sign in with the agent, then refresh."

@@ -2,6 +2,7 @@
 
 mod task;
 
+use std::path::PathBuf;
 use task::ProjectTaskCause;
 use vessel_proto::workspace::RelPath;
 use vessel_proto::{ErrorCode, ProjectId, WireError, WorktreeId};
@@ -25,6 +26,9 @@ pub(crate) enum WorkspaceError {
     /// No such project.
     #[error("no project {0} on this machine")]
     UnknownProject(ProjectId),
+    /// No project can be opened for this missing or non-directory path.
+    #[error("directory not found: {}", path.display())]
+    ProjectDirectoryMissing { path: PathBuf },
     /// A retained workspace or interrupted backing reservation owns this project.
     #[error("project {0} has retained workspace ownership; use workspace lifecycle actions")]
     RegistryProjectOwned(ProjectId),
@@ -44,6 +48,12 @@ pub(crate) enum WorkspaceError {
     /// The request asks for something the rules refuse.
     #[error("{0}")]
     Invalid(String),
+    /// A new directory requires an existing directory parent.
+    #[error("the parent directory `{}` does not exist", .0.display())]
+    MissingDirectoryParent(PathBuf),
+    /// The filesystem denied access to a New directory path.
+    #[error("permission denied for `{}`", .0.display())]
+    DirectoryAccessDenied(PathBuf),
     /// The target is in the wrong state.
     #[error("{0}")]
     Conflict(String),
@@ -112,12 +122,14 @@ impl From<FileError> for WorkspaceError {
             | FileError::TooLarge
             | FileError::TransferTooLarge
             | FileError::Offset
+            | FileError::TextPage
             | FileError::CopyLimit
             | FileError::InvalidEntry(_) => Self::Invalid(error.to_string()),
             FileError::Changed(_) | FileError::Exists(_) | FileError::NotEmpty(_) => {
                 Self::Conflict(error.to_string())
             }
             FileError::Io(io) => Self::Io(io.to_string()),
+            FileError::Git(error) => error.into(),
             FileError::Task => Self::Io(error.to_string()),
         }
     }
@@ -136,7 +148,10 @@ impl WorkspaceError {
             Self::UnknownProject(_)
             | Self::UnknownWorktree(_)
             | Self::UnknownSnapshot(_)
+            | Self::MissingDirectoryParent(_)
+            | Self::ProjectDirectoryMissing { .. }
             | Self::NoSuchPath(_) => ErrorCode::NotFound,
+            Self::DirectoryAccessDenied(_) => ErrorCode::Forbidden,
             Self::Invalid(_) => ErrorCode::InvalidRequest,
             Self::Conflict(_) | Self::RegistryProjectOwned(_) | Self::RegistryWorktreeOwned(_) => {
                 ErrorCode::Conflict

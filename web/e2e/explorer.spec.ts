@@ -251,6 +251,28 @@ test("New file and folder, Rename, Duplicate and Delete change the files as Pase
     tree.getByRole("button", { name: "plan.md", exact: true }),
   ).toBeVisible();
 
+  // A row click folds the parent and remembers its child. The explicit
+  // Collapse folder action clears that branch while keeping siblings open.
+  menu = await menuOf(page, renamed);
+  await menu.getByRole("menuitem", { name: "New folder" }).click();
+  await page.getByRole("textbox", { name: "Folder name" }).fill("inner");
+  await page.keyboard.press("Enter");
+  const inner = tree.getByRole("button", { name: "inner", exact: true });
+  await inner.click();
+  await expect(inner).toHaveAttribute("aria-expanded", "true");
+  await src.click();
+  await expect(src).toHaveAttribute("aria-expanded", "true");
+  await renamed.click();
+  await expect(inner).toHaveCount(0);
+  await renamed.click();
+  await expect(inner).toHaveAttribute("aria-expanded", "true");
+  menu = await menuOf(page, renamed);
+  await menu.getByRole("menuitem", { name: "Collapse folder" }).click();
+  await expect(renamed).toHaveAttribute("aria-expanded", "false");
+  await renamed.click();
+  await expect(inner).toHaveAttribute("aria-expanded", "false");
+  await expect(src).toHaveAttribute("aria-expanded", "true");
+
   // Delete asks first, in Paseo's words; Cancel keeps it.
   menu = await menuOf(page, renamed);
   await menu.getByRole("menuitem", { name: "Delete" }).click();

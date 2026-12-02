@@ -20,7 +20,7 @@ impl Shell {
     }
     pub(crate) fn settle_usage(&mut self, window: &Window) {
         self.settle_session_usage();
-        self.settle_summary_usage();
+        self.settle_summary_usage(window);
         let visible = self.route == Route::Settings
             && self.areas.settings.section == Section::Usage
             && (!vessel_app_kit::breakpoint::phone(window) || self.areas.settings.pushed);

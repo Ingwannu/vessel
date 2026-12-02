@@ -11,7 +11,7 @@
 //   edits and reload, or overwrite).
 // - Constraint: `file.write` is guarded by the content's SHA-256
 //   (`data/workspace/save.ts`); a read's version holds the size, the time
-//   in milliseconds (shown only) and that hash (for files up to 8 MiB). A
+//   in milliseconds (shown only) and that hash when the node supplies it. A
 //   page is cut at a character boundary, so pages join without breaking a
 //   character.
 // - Choice: lines split once per page; the last line of a page is held
@@ -82,13 +82,13 @@ export interface OpenFile {
 type TextRead = Extract<FileText, { kind: "text" }>;
 
 /** A version as one string, to tell two apart: the content's hash where
- * the node gave one, else (a file over 8 MiB) its size and time. */
+ * the node gave one, else its size and time for compatibility. */
 export function versionKey(version: FileVersion): string {
   return version.hash ?? `${String(version.size)} ${String(version.modified)}`;
 }
 
 /** Whether two reads are of one version: by the content's hash where both
- * have one, else (a file over 8 MiB) by its size and time. */
+ * have one, else by its size and time for compatibility. */
 function sameVersion(a: FileVersion, b: FileVersion): boolean {
   const hash = a.hash ?? null;
   return hash === null || (b.hash ?? null) === null

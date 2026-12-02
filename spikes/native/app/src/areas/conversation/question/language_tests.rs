@@ -65,7 +65,15 @@ fn prepare(shell: &mut Shell, choice: bool, window: &mut Window, cx: &mut Contex
         1
     );
     shell.question_prepare::<SessionPlace>(window, cx);
-    shell.question_show::<SessionPlace>(1, window, cx);
+    let source = shell
+        .areas
+        .conversation
+        .answering
+        .as_ref()
+        .unwrap()
+        .field
+        .id();
+    shell.question_show::<SessionPlace>(source, 1, window, cx);
 }
 
 #[gpui::test]

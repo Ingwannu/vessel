@@ -22,11 +22,12 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use chrono::{DateTime, Utc};
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension as _, params};
 use vessel_proto::registry::{
     RegistryRevision, WorkspaceAutomation, WorkspaceBacking, WorkspaceDescriptor,
     WorkspaceLifecycle, WorkspaceMembership, WorkspacePin, WorkspaceResource, WorkspaceVisibility,
 };
+use vessel_proto::workspace::{ProjectInfo, ProjectState};
 use vessel_proto::{ProjectId, WorkspaceId};
 
 use super::{RegistryChange, RegistryRecord, decode, write};
@@ -46,12 +47,20 @@ pub struct Placement {
     pub path: PathBuf,
 }
 
+/// Selects whether a fresh Local workspace gets explicit lifecycle ownership.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Registration {
+    Legacy,
+    Explicit,
+}
+
 /// Find or create `placement`'s workspace; a new one takes `fresh` and `at`.
 #[derive(Debug)]
 pub(crate) struct Register {
     pub(crate) placement: Placement,
     pub(crate) fresh: WorkspaceId,
     pub(crate) at: DateTime<Utc>,
+    pub(crate) registration: Registration,
 }
 
 /// `None` when the project is no longer recorded: a start that resolved its
@@ -64,18 +73,28 @@ pub(crate) fn register(
     connection: &Connection,
     register: &Register,
 ) -> Result<Option<(WorkspaceId, RegistryChange)>, StoreError> {
-    let recorded: bool = connection.query_row(
-        "SELECT EXISTS(SELECT 1 FROM projects WHERE id=?1)",
-        params![register.placement.project.to_string()],
-        |row| row.get(0),
-    )?;
-    if !recorded {
+    if !project_current(connection, register)? {
         return Ok(None);
     }
-    if let Some(found) = oldest_active(connection, register.placement.project)?
-        .into_iter()
-        .find(|descriptor| descriptor.path == register.placement.path)
-    {
+    let placement = &register.placement;
+    let mut matching = project_descriptors(connection, placement.project, register.registration)?;
+    matching.retain(|descriptor| {
+        descriptor.path == placement.path
+            && descriptor.visibility == WorkspaceVisibility::Foreground
+            && descriptor.backing == WorkspaceBacking::Local
+            && (register.registration == Registration::Explicit
+                || descriptor.lifecycle == WorkspaceLifecycle::Active)
+    });
+    // Explicit opening can race an archive after the node's initial lookup.
+    // Keep that identity for the lifecycle owner instead of creating a twin.
+    matching.sort_by_key(|row| {
+        (
+            row.lifecycle != WorkspaceLifecycle::Active,
+            row.created_at,
+            row.id,
+        )
+    });
+    if let Some(found) = matching.first() {
         return Ok(Some((found.id, RegistryChange::Unchanged)));
     }
     let descriptor = WorkspaceDescriptor {
@@ -91,44 +110,61 @@ pub(crate) fn register(
         created_at: register.at,
         revision: RegistryRevision::ZERO,
     };
-    write::put(
-        connection,
-        &RegistryRecord {
-            descriptor,
-            recovery: None,
-        },
-        None,
-    )?;
+    let record = RegistryRecord {
+        descriptor,
+        recovery: None,
+    };
+    match register.registration {
+        Registration::Legacy => write::put(connection, &record, None)?,
+        Registration::Explicit => write::publish_local_open(connection, &record)?,
+    }
     write::bump_revision(connection)?;
     Ok(Some((register.fresh, RegistryChange::Changed)))
 }
 
-/// The project's Active, foreground `Local` workspaces, oldest first (creation
-/// time, then id), as Paseo's path discovery orders them.
-fn oldest_active(
-    connection: &Connection,
-    project: ProjectId,
-) -> Result<Vec<WorkspaceDescriptor>, StoreError> {
-    let mut found: Vec<WorkspaceDescriptor> = legacy_descriptors(connection, project)?
-        .into_iter()
-        .filter(|descriptor| {
-            descriptor.lifecycle == WorkspaceLifecycle::Active
-                && descriptor.visibility == WorkspaceVisibility::Foreground
-                && descriptor.backing == WorkspaceBacking::Local
-        })
-        .collect();
-    found.sort_by_key(|descriptor| (descriptor.created_at, descriptor.id));
-    Ok(found)
+fn project_current(connection: &Connection, register: &Register) -> Result<bool, StoreError> {
+    let placement = &register.placement;
+    if register.registration == Registration::Legacy {
+        return connection
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM projects WHERE id=?1)",
+                [placement.project.to_string()],
+                |row| row.get(0),
+            )
+            .map_err(StoreError::from);
+    }
+
+    let info: Option<String> = connection
+        .query_row(
+            "SELECT info FROM projects WHERE id=?1",
+            [placement.project.to_string()],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(info) = info else { return Ok(false) };
+    let project: ProjectInfo = decode(&info)?;
+    if project.id != placement.project
+        || project.root != placement.path
+        || project.state != ProjectState::Ready
+    {
+        return Err(StoreError::RegistryConflict);
+    }
+    Ok(true)
 }
 
-fn legacy_descriptors(
+fn project_descriptors(
     connection: &Connection,
     project: ProjectId,
+    registration: Registration,
 ) -> Result<Vec<WorkspaceDescriptor>, StoreError> {
-    let mut statement = connection.prepare_cached(
-        "SELECT descriptor FROM workspace_registry w WHERE project=?1
-         AND NOT EXISTS(SELECT 1 FROM workspace_registry_reservations r WHERE r.id=w.id)",
-    )?;
+    let sql = match registration {
+        Registration::Legacy => {
+            "SELECT descriptor FROM workspace_registry w WHERE project=?1
+            AND NOT EXISTS(SELECT 1 FROM workspace_registry_reservations r WHERE r.id=w.id)"
+        }
+        Registration::Explicit => "SELECT descriptor FROM workspace_registry WHERE project=?1",
+    };
+    let mut statement = connection.prepare_cached(sql)?;
     let mut rows = statement.query(params![project.to_string()])?;
     let mut found = Vec::new();
     while let Some(row) = rows.next()? {
@@ -147,7 +183,7 @@ pub(crate) fn archive_stranded(
     at: DateTime<Utc>,
 ) -> Result<RegistryChange, StoreError> {
     let mut change = RegistryChange::Unchanged;
-    for mut descriptor in legacy_descriptors(connection, project)? {
+    for mut descriptor in project_descriptors(connection, project, Registration::Legacy)? {
         if descriptor.backing != WorkspaceBacking::Local
             || descriptor.lifecycle != WorkspaceLifecycle::Active
         {

@@ -55,6 +55,19 @@ export interface Draft {
   chosen: boolean;
 }
 
+/** The launcher's unchosen values before restoring a submit draft. */
+export const EMPTY_DRAFT: Draft = {
+  machine: null,
+  agent: null,
+  profile: "",
+  terminal: false,
+  args: "",
+  folder: "",
+  prompt: "",
+  picks: {},
+  chosen: false,
+};
+
 /** What the page knows of the agent's options. */
 export type OptionsState =
   | { kind: "loading" }

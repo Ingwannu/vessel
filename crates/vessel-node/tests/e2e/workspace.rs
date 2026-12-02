@@ -17,6 +17,8 @@ use vessel_proto::{ErrorCode, HarnessKind, ProjectId, SessionSpec};
 use crate::agents::{as_agent, code, credential, structured, vessel_mcp};
 use crate::support::{Fixture, step, terminal_spec, within};
 
+mod rename_tests;
+
 /// A repository with one commit, made with the machine's git and a fixed
 /// identity.
 pub(crate) fn repository(dir: &Path) {
@@ -97,6 +99,7 @@ async fn a_session_starts_in_a_worktree_and_says_where_it_runs() {
             .call(AddProject {
                 path: root.clone(),
                 name: None,
+                exact_node: None,
             })
             .await
             .unwrap();
@@ -174,6 +177,7 @@ async fn an_agent_gets_projects_and_worktrees_and_nothing_else() {
             .call(AddProject {
                 path: root,
                 name: None,
+                exact_node: None,
             })
             .await
             .unwrap();

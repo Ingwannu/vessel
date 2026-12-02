@@ -95,7 +95,11 @@ path: string,
 /**
  * What to call it; its folder's name otherwise.
  */
-name?: ProjectName | null, };
+name?: ProjectName | null, 
+/**
+ * Register this exact directory on the original authenticated node. Omit for legacy Git-root registration.
+ */
+exact_node?: NodeId | null, };
 
 /**
  * An added agent as clients see it: its command whole, its environment by
@@ -136,6 +140,29 @@ mcp: Array<McpServerName>,
  * Where its definition came from.
  */
 source: AgentSource, };
+
+/**
+ * A typed refusal never claims that a prompt or answer was accepted.
+ */
+export type AdmissionCapacity = { 
+/**
+ * The owner whose finite budget would be exceeded.
+ */
+scope: AdmissionScope, 
+/**
+ * The budget which refused the reservation.
+ */
+resource: AdmissionResource, };
+
+/**
+ * Capacity refuses before work; bytes and record count are independent budgets.
+ */
+export type AdmissionResource = "records" | "bytes";
+
+/**
+ * The capacity owner is explicit so clients do not retry a node-wide refusal per session.
+ */
+export type AdmissionScope = "session" | "node";
 
 /**
  * What becomes of a run's new session once its first turn has ended.
@@ -537,6 +564,11 @@ id: RegistryId,
 version: RegistryVersion, };
 
 /**
+ * Current agent state, ordered by urgency when several sessions share a badge.
+ */
+export type AgentStateBucket = "needs_input" | "failed" | "working" | "review" | "done";
+
+/**
  * What `agent.add` adds.
  */
 export type AgentToAdd = { "from": "command", 
@@ -853,6 +885,36 @@ balances: ReportBalances,
 details: ReportDetails, };
 
 /**
+ * An idle monitor. Its presence never makes the conversation Running.
+ */
+export type BackgroundMonitor = { 
+/**
+ * The identity to use for Stop.
+ */
+watch: ChangeWatchId, 
+/**
+ * The canonical change request link shown in the chat.
+ */
+url: ForgeUrl, 
+/**
+ * The start time of the subscription.
+ */
+started_at: string, 
+/**
+ * The last observation was unavailable or incomplete.
+ */
+stale: boolean, };
+
+/**
+ * The complete current list for one chat.
+ */
+export type BackgroundWork = { 
+/**
+ * Idle monitors, ordered by start time.
+ */
+monitors: Array<BackgroundMonitor>, };
+
+/**
  * `attachment.begin`: declare a file to upload to a live structured
  * session. Needs `operate`.
  */
@@ -1052,7 +1114,7 @@ zone: TimeZoneName, } | { "kind": "unknown" };
 /**
  * A request of any method, as sent on the wire.
  */
-export type Call = { "method": "node.info", "params": GetNode } | { "method": "harness.list", "params": ListHarnesses } | { "method": "session.list", "params": ListSessions } | { "method": "session.get", "params": GetSession } | { "method": "session.create", "params": CreateSession } | { "method": "session.side_open", "params": OpenSideQuestion } | { "method": "session.side_prompt", "params": PromptSideQuestion } | { "method": "session.side_reset", "params": ResetSideQuestion } | { "method": "session.send", "params": SendInput } | { "method": "session.kill", "params": KillSession } | { "method": "session.read", "params": ReadEvents } | { "method": "session.subscribe", "params": Subscribe } | { "method": "session.unsubscribe", "params": Unsubscribe } | { "method": "node.stop", "params": StopNode } | { "method": "device.invite", "params": InviteDevice } | { "method": "device.self", "params": GetDeviceSelf } | { "method": "device.list", "params": ListDevices } | { "method": "device.revoke", "params": RevokeDevice } | { "method": "profile.list", "params": ListProfiles } | { "method": "profile.reload", "params": ReloadProfiles } | { "method": "session.move_profile", "params": MoveProfile } | { "method": "fleet.manifest", "params": GetManifest } | { "method": "fleet.blob", "params": ReadBlob } | { "method": "fleet.watch", "params": WatchFleet } | { "method": "fleet.report", "params": ReportApplied } | { "method": "fleet.join", "params": JoinFleet } | { "method": "fleet.leave", "params": LeaveFleet } | { "method": "fleet.sync", "params": SyncFleet } | { "method": "fleet.status", "params": GetFleetStatus } | { "method": "fleet.published", "params": GetPublished } | { "method": "fleet.members", "params": ListMembers } | { "method": "fleet.forward", "params": Forward } | { "method": "fleet.relay", "params": RelayCall } | { "method": "fleet.deliver", "params": Deliver } | { "method": "fleet.grant", "params": GrantHome } | { "method": "fleet.callback", "params": GetCallback } | { "method": "fleet.peers", "params": ListPeers } | { "method": "fleet.nodes", "params": ListNodes } | { "method": "fleet.forget", "params": ForgetNode } | { "method": "session.export", "params": ExportSession } | { "method": "session.import", "params": ImportSession } | { "method": "memory.export", "params": ExportMemory } | { "method": "memory.import", "params": ImportMemory } | { "method": "transfer.read", "params": ReadTransfer } | { "method": "transfer.close", "params": CloseTransfer } | { "method": "secret.set", "params": SetSecret } | { "method": "secret.list", "params": ListSecrets } | { "method": "secret.delete", "params": DeleteSecret } | { "method": "secret.copy", "params": CopySecret } | { "method": "lsp.workspace_symbols", "params": WorkspaceSymbols } | { "method": "lsp.document_symbols", "params": DocumentSymbols } | { "method": "lsp.definition", "params": Definition } | { "method": "lsp.references", "params": References } | { "method": "lsp.hover", "params": GetHover } | { "method": "lsp.implementations", "params": Implementations } | { "method": "lsp.type_definition", "params": TypeDefinition } | { "method": "lsp.incoming_calls", "params": IncomingCalls } | { "method": "lsp.outgoing_calls", "params": OutgoingCalls } | { "method": "lsp.diagnostics", "params": Diagnostics } | { "method": "model.list", "params": ListModels } | { "method": "harness.options", "params": GetHarnessOptions } | { "method": "session.options", "params": GetSessionOptions } | { "method": "session.set_option", "params": SetSessionOption } | { "method": "session.rename", "params": RenameSession } | { "method": "session.prompt", "params": PromptSession } | { "method": "session.queue", "params": ChangeQueue } | { "method": "session.conversation", "params": GetConversation } | { "method": "session.resume", "params": ResumeSession } | { "method": "session.mark", "params": MarkSession } | { "method": "session.delete", "params": DeleteSession } | { "method": "attachment.begin", "params": BeginUpload } | { "method": "attachment.write", "params": WriteUpload } | { "method": "attachment.finish", "params": FinishUpload } | { "method": "attachment.read", "params": ReadAttachment } | { "method": "project.list", "params": ListProjects } | { "method": "project.get", "params": GetProject } | { "method": "project.add", "params": AddProject } | { "method": "project.clone", "params": CloneProject } | { "method": "project.init", "params": InitProject } | { "method": "project.remove", "params": RemoveProject } | { "method": "project.commands", "params": GetProjectCommands } | { "method": "project.approve", "params": ApproveCommands } | { "method": "worktree.list", "params": ListWorktrees } | { "method": "worktree.create", "params": CreateWorktree } | { "method": "worktree.output", "params": ReadSetupOutput } | { "method": "worktree.setup", "params": RunSetup } | { "method": "worktree.remove", "params": RemoveWorktree } | { "method": "worktree.snapshots", "params": ListSnapshots } | { "method": "worktree.drop_snapshot", "params": DropSnapshot } | { "method": "git.status", "params": GetStatus } | { "method": "git.changes", "params": GetChanges } | { "method": "git.diff", "params": GetFileDiff } | { "method": "git.show", "params": ShowFile } | { "method": "git.branches", "params": ListBranches } | { "method": "git.log", "params": ReadLog } | { "method": "git.stashes", "params": ListStashes } | { "method": "git.stage", "params": Stage } | { "method": "git.unstage", "params": Unstage } | { "method": "git.discard", "params": Discard } | { "method": "git.commit", "params": Commit } | { "method": "git.fetch", "params": Fetch } | { "method": "git.push", "params": Push } | { "method": "git.pull", "params": Pull } | { "method": "git.switch", "params": Switch } | { "method": "git.rename_branch", "params": RenameBranch } | { "method": "git.stash", "params": StashChanges } | { "method": "file.list", "params": ListDir } | { "method": "file.read", "params": ReadFile } | { "method": "file.write", "params": WriteFile } | { "method": "file.create_dir", "params": CreateDir } | { "method": "file.rename", "params": RenamePath } | { "method": "file.delete", "params": DeletePath } | { "method": "file.find", "params": FindFiles } | { "method": "file.grep", "params": SearchFiles } | { "method": "forge.status", "params": GetForgeStatus } | { "method": "pr.list", "params": ListPullRequests } | { "method": "pr.get", "params": GetPullRequest } | { "method": "pr.open", "params": OpenPullRequest } | { "method": "pr.merge", "params": MergePullRequest } | { "method": "pr.feedback", "params": SetFeedback } | { "method": "terminal.create", "params": CreateTerminal } | { "method": "terminal.list", "params": ListTerminals } | { "method": "terminal.get", "params": GetTerminal } | { "method": "terminal.read", "params": ReadTerminal } | { "method": "terminal.subscribe", "params": SubscribeTerminal } | { "method": "terminal.send", "params": SendTerminal } | { "method": "terminal.rename", "params": RenameTerminal } | { "method": "terminal.kill", "params": KillTerminal } | { "method": "terminal.close", "params": CloseTerminal } | { "method": "script.list", "params": ListScripts } | { "method": "script.run", "params": RunScript } | { "method": "script.restart", "params": RestartScript } | { "method": "port.list", "params": ListPorts } | { "method": "agent.list", "params": ListAgents } | { "method": "agent.add", "params": AddAgent } | { "method": "agent.remove", "params": RemoveAgent } | { "method": "agent.status", "params": GetAgentStatus } | { "method": "agent.catalogue", "params": GetCatalogue } | { "method": "agent.install", "params": InstallAgent } | { "method": "agent.install_output", "params": ReadInstall } | { "method": "usage.query", "params": QueryUsage } | { "method": "push.key", "params": GetPushKey } | { "method": "push.subscribe", "params": SubscribePush } | { "method": "push.unsubscribe", "params": UnsubscribePush } | { "method": "push.presence", "params": ReportPushPresence } | { "method": "inbox.list", "params": ListInbox } | { "method": "inbox.get", "params": GetInboxEntry } | { "method": "inbox.mark", "params": MarkInbox } | { "method": "usage.limits", "params": GetUsageLimits } | { "method": "usage.lookup", "params": SetUsageLookup } | { "method": "schedule.preview", "params": PreviewSchedule } | { "method": "schedule.list", "params": ListSchedules } | { "method": "schedule.get", "params": GetSchedule } | { "method": "schedule.create", "params": CreateSchedule } | { "method": "schedule.update", "params": UpdateSchedule } | { "method": "schedule.update_cadence", "params": UpdateScheduleCadence } | { "method": "schedule.pause", "params": PauseSchedule } | { "method": "schedule.resume", "params": ResumeSchedule } | { "method": "schedule.run", "params": RunSchedule } | { "method": "schedule.delete", "params": DeleteSchedule } | { "method": "schedule.runs", "params": ListRuns } | { "method": "prompt.list", "params": ListPrompts } | { "method": "prompt.create", "params": CreatePrompt } | { "method": "prompt.update", "params": UpdatePrompt } | { "method": "prompt.delete", "params": DeletePrompt } | { "method": "session.search", "params": SearchMessages } | { "method": "session.park", "params": ParkSession } | { "method": "session.wake", "params": WakeSession } | { "method": "node.settings", "params": GetNodeSettings } | { "method": "node.set_settings", "params": SetNodeSettings } | { "method": "node.append_system_prompt", "params": GetAppendSystemPrompt } | { "method": "session.fork", "params": ForkSession } | { "method": "session.rewind", "params": RewindSession } | { "method": "agent.history", "params": GetAgentHistory } | { "method": "session.detach", "params": DetachSession } | { "method": "workspace.registry", "params": GetRegistry } | { "method": "workspace.list", "params": ListWorkspaces } | { "method": "workspace.get", "params": GetWorkspace } | { "method": "workspace.rename", "params": RenameWorkspace } | { "method": "workspace.pin", "params": PinWorkspace } | { "method": "workspace.release_automation", "params": ReleaseWorkspaceAutomation } | { "method": "git.compare", "params": CompareGit } | { "method": "git.compare_file", "params": CompareGitFile } | { "method": "node.diagnostics", "params": GetDiagnostics } | { "method": "file.inspect", "params": InspectDirectory } | { "method": "file.read_bytes", "params": ReadFileBytes } | { "method": "file.duplicate", "params": DuplicateFileEntry } | { "method": "file.observe", "params": ObserveFile } | { "method": "file.suggest", "params": SuggestEntries } | { "method": "skills.status", "params": GetSkillsStatus } | { "method": "skills.reconcile", "params": ReconcileSkills } | { "method": "skills.uninstall", "params": UninstallSkills } | { "method": "skills.save_selection", "params": SaveSkillsSelection } | { "method": "skills.import_selection", "params": ImportSkillsSelection } | { "method": "usage.reports", "params": ListUsageReports } | { "method": "usage.inspect", "params": InspectUsageReport } | { "method": "usage.source_lookup", "params": SetUsageSourceLookup } | { "method": "workspace.label.list", "params": ListWorkspaceLabels } | { "method": "workspace.label.assign", "params": AssignWorkspaceLabel } | { "method": "workspace.label.update", "params": UpdateWorkspaceLabel } | { "method": "workspace.label.inspect_delete", "params": InspectWorkspaceLabelDelete } | { "method": "workspace.label.delete", "params": DeleteWorkspaceLabel } | { "method": "workspace.script.list", "params": WorkspaceScriptQuery } | { "method": "workspace.script.start", "params": StartWorkspaceScript } | { "method": "workspace.script.stop", "params": StopWorkspaceScript } | { "method": "workspace.script.restart", "params": RestartWorkspaceScript } | { "method": "workspace.service.env", "params": GetWorkspaceServiceEnv } | { "method": "service.settings", "params": GetServiceSettings } | { "method": "service.set_gateway", "params": SetServiceGateway } | { "method": "service.set_exposure", "params": SetServiceExposure } | { "method": "session.reload", "params": ReloadSession } | { "method": "folder.suggest", "params": SuggestFolders } | { "method": "project.icon", "params": GetProjectIcon } | { "method": "agent.diagnostic", "params": GetAgentDiagnostic } | { "method": "node.log", "params": ReadNodeLog } | { "method": "project.create_directory", "params": CreateProjectDirectory } | { "method": "forge.repos", "params": SearchRepositories } | { "method": "plugin.list", "params": ListPlugins } | { "method": "plugin.logs", "params": GetPluginLogs } | { "method": "plugin.inspect", "params": InspectPlugin } | { "method": "plugin.install", "params": InstallPlugin } | { "method": "plugin.enable", "params": EnablePlugin } | { "method": "plugin.disable", "params": DisablePlugin } | { "method": "plugin.reload", "params": ReloadPlugin } | { "method": "plugin.remove", "params": RemovePlugin } | { "method": "plugin.watch", "params": WatchPlugins } | { "method": "notification.claim", "params": ClaimNotification } | { "method": "terminal.attention_clear", "params": ClearTerminalAttention } | { "method": "terminal.activity", "params": ReportTerminalActivity } | { "method": "inbox.attention", "params": GetInboxAttention } | { "method": "inbox.read", "params": ReadInboxThrough } | { "method": "pr.timeline", "params": GetPullTimeline } | { "method": "pr.check", "params": GetCheckDetails } | { "method": "plugin.catalog", "params": GetPluginCatalog } | { "method": "plugin.invoke", "params": InvokePlugin } | { "method": "plugin.settings.read", "params": ReadPluginSettings } | { "method": "plugin.settings.write", "params": WritePluginSettings } | { "method": "plugin.settings.reset", "params": ResetPluginSettings };
+export type Call = { "method": "node.info", "params": GetNode } | { "method": "harness.list", "params": ListHarnesses } | { "method": "session.list", "params": ListSessions } | { "method": "session.get", "params": GetSession } | { "method": "session.create", "params": CreateSession } | { "method": "session.side_open", "params": OpenSideQuestion } | { "method": "session.side_prompt", "params": PromptSideQuestion } | { "method": "session.side_reset", "params": ResetSideQuestion } | { "method": "session.send", "params": SendInput } | { "method": "session.kill", "params": KillSession } | { "method": "session.read", "params": ReadEvents } | { "method": "session.subscribe", "params": Subscribe } | { "method": "session.unsubscribe", "params": Unsubscribe } | { "method": "node.stop", "params": StopNode } | { "method": "device.invite", "params": InviteDevice } | { "method": "device.self", "params": GetDeviceSelf } | { "method": "device.list", "params": ListDevices } | { "method": "device.revoke", "params": RevokeDevice } | { "method": "profile.list", "params": ListProfiles } | { "method": "profile.reload", "params": ReloadProfiles } | { "method": "session.move_profile", "params": MoveProfile } | { "method": "fleet.manifest", "params": GetManifest } | { "method": "fleet.blob", "params": ReadBlob } | { "method": "fleet.watch", "params": WatchFleet } | { "method": "fleet.report", "params": ReportApplied } | { "method": "fleet.join", "params": JoinFleet } | { "method": "fleet.leave", "params": LeaveFleet } | { "method": "fleet.sync", "params": SyncFleet } | { "method": "fleet.status", "params": GetFleetStatus } | { "method": "fleet.published", "params": GetPublished } | { "method": "fleet.members", "params": ListMembers } | { "method": "fleet.forward", "params": Forward } | { "method": "fleet.relay", "params": RelayCall } | { "method": "fleet.deliver", "params": Deliver } | { "method": "fleet.grant", "params": GrantHome } | { "method": "fleet.callback", "params": GetCallback } | { "method": "fleet.peers", "params": ListPeers } | { "method": "fleet.nodes", "params": ListNodes } | { "method": "fleet.forget", "params": ForgetNode } | { "method": "session.export", "params": ExportSession } | { "method": "session.import", "params": ImportSession } | { "method": "memory.export", "params": ExportMemory } | { "method": "memory.import", "params": ImportMemory } | { "method": "transfer.read", "params": ReadTransfer } | { "method": "transfer.close", "params": CloseTransfer } | { "method": "secret.set", "params": SetSecret } | { "method": "secret.list", "params": ListSecrets } | { "method": "secret.delete", "params": DeleteSecret } | { "method": "secret.copy", "params": CopySecret } | { "method": "lsp.workspace_symbols", "params": WorkspaceSymbols } | { "method": "lsp.document_symbols", "params": DocumentSymbols } | { "method": "lsp.definition", "params": Definition } | { "method": "lsp.references", "params": References } | { "method": "lsp.hover", "params": GetHover } | { "method": "lsp.implementations", "params": Implementations } | { "method": "lsp.type_definition", "params": TypeDefinition } | { "method": "lsp.incoming_calls", "params": IncomingCalls } | { "method": "lsp.outgoing_calls", "params": OutgoingCalls } | { "method": "lsp.diagnostics", "params": Diagnostics } | { "method": "model.list", "params": ListModels } | { "method": "harness.options", "params": GetHarnessOptions } | { "method": "session.options", "params": GetSessionOptions } | { "method": "session.set_option", "params": SetSessionOption } | { "method": "session.rename", "params": RenameSession } | { "method": "session.prompt", "params": PromptSession } | { "method": "session.queue", "params": ChangeQueue } | { "method": "session.conversation", "params": GetConversation } | { "method": "session.resume", "params": ResumeSession } | { "method": "session.mark", "params": MarkSession } | { "method": "session.delete", "params": DeleteSession } | { "method": "attachment.begin", "params": BeginUpload } | { "method": "attachment.write", "params": WriteUpload } | { "method": "attachment.finish", "params": FinishUpload } | { "method": "attachment.read", "params": ReadAttachment } | { "method": "project.list", "params": ListProjects } | { "method": "project.get", "params": GetProject } | { "method": "project.add", "params": AddProject } | { "method": "project.clone", "params": CloneProject } | { "method": "project.init", "params": InitProject } | { "method": "project.remove", "params": RemoveProject } | { "method": "project.commands", "params": GetProjectCommands } | { "method": "project.approve", "params": ApproveCommands } | { "method": "worktree.list", "params": ListWorktrees } | { "method": "worktree.create", "params": CreateWorktree } | { "method": "worktree.output", "params": ReadSetupOutput } | { "method": "worktree.setup", "params": RunSetup } | { "method": "worktree.remove", "params": RemoveWorktree } | { "method": "worktree.snapshots", "params": ListSnapshots } | { "method": "worktree.drop_snapshot", "params": DropSnapshot } | { "method": "git.status", "params": GetStatus } | { "method": "git.changes", "params": GetChanges } | { "method": "git.diff", "params": GetFileDiff } | { "method": "git.show", "params": ShowFile } | { "method": "git.branches", "params": ListBranches } | { "method": "git.log", "params": ReadLog } | { "method": "git.stashes", "params": ListStashes } | { "method": "git.stage", "params": Stage } | { "method": "git.unstage", "params": Unstage } | { "method": "git.discard", "params": Discard } | { "method": "git.commit", "params": Commit } | { "method": "git.fetch", "params": Fetch } | { "method": "git.push", "params": Push } | { "method": "git.pull", "params": Pull } | { "method": "git.switch", "params": Switch } | { "method": "git.rename_branch", "params": RenameBranch } | { "method": "git.stash", "params": StashChanges } | { "method": "file.list", "params": ListDir } | { "method": "file.read", "params": ReadFile } | { "method": "file.write", "params": WriteFile } | { "method": "file.create_dir", "params": CreateDir } | { "method": "file.rename", "params": RenamePath } | { "method": "file.delete", "params": DeletePath } | { "method": "file.find", "params": FindFiles } | { "method": "file.grep", "params": SearchFiles } | { "method": "forge.status", "params": GetForgeStatus } | { "method": "pr.list", "params": ListPullRequests } | { "method": "pr.get", "params": GetPullRequest } | { "method": "pr.open", "params": OpenPullRequest } | { "method": "pr.merge", "params": MergePullRequest } | { "method": "pr.feedback", "params": SetFeedback } | { "method": "terminal.create", "params": CreateTerminal } | { "method": "terminal.list", "params": ListTerminals } | { "method": "terminal.get", "params": GetTerminal } | { "method": "terminal.read", "params": ReadTerminal } | { "method": "terminal.subscribe", "params": SubscribeTerminal } | { "method": "terminal.send", "params": SendTerminal } | { "method": "terminal.rename", "params": RenameTerminal } | { "method": "terminal.kill", "params": KillTerminal } | { "method": "terminal.close", "params": CloseTerminal } | { "method": "script.list", "params": ListScripts } | { "method": "script.run", "params": RunScript } | { "method": "script.restart", "params": RestartScript } | { "method": "port.list", "params": ListPorts } | { "method": "agent.list", "params": ListAgents } | { "method": "agent.add", "params": AddAgent } | { "method": "agent.remove", "params": RemoveAgent } | { "method": "agent.status", "params": GetAgentStatus } | { "method": "agent.catalogue", "params": GetCatalogue } | { "method": "agent.install", "params": InstallAgent } | { "method": "agent.install_output", "params": ReadInstall } | { "method": "usage.query", "params": QueryUsage } | { "method": "push.key", "params": GetPushKey } | { "method": "push.subscribe", "params": SubscribePush } | { "method": "push.unsubscribe", "params": UnsubscribePush } | { "method": "push.presence", "params": ReportPushPresence } | { "method": "inbox.list", "params": ListInbox } | { "method": "inbox.get", "params": GetInboxEntry } | { "method": "inbox.mark", "params": MarkInbox } | { "method": "usage.limits", "params": GetUsageLimits } | { "method": "usage.lookup", "params": SetUsageLookup } | { "method": "schedule.preview", "params": PreviewSchedule } | { "method": "schedule.list", "params": ListSchedules } | { "method": "schedule.get", "params": GetSchedule } | { "method": "schedule.create", "params": CreateSchedule } | { "method": "schedule.update", "params": UpdateSchedule } | { "method": "schedule.update_cadence", "params": UpdateScheduleCadence } | { "method": "schedule.pause", "params": PauseSchedule } | { "method": "schedule.resume", "params": ResumeSchedule } | { "method": "schedule.run", "params": RunSchedule } | { "method": "schedule.delete", "params": DeleteSchedule } | { "method": "schedule.runs", "params": ListRuns } | { "method": "prompt.list", "params": ListPrompts } | { "method": "prompt.create", "params": CreatePrompt } | { "method": "prompt.update", "params": UpdatePrompt } | { "method": "prompt.delete", "params": DeletePrompt } | { "method": "session.search", "params": SearchMessages } | { "method": "session.park", "params": ParkSession } | { "method": "session.wake", "params": WakeSession } | { "method": "node.settings", "params": GetNodeSettings } | { "method": "node.set_settings", "params": SetNodeSettings } | { "method": "node.append_system_prompt", "params": GetAppendSystemPrompt } | { "method": "session.fork", "params": ForkSession } | { "method": "session.rewind", "params": RewindSession } | { "method": "agent.history", "params": GetAgentHistory } | { "method": "session.detach", "params": DetachSession } | { "method": "workspace.registry", "params": GetRegistry } | { "method": "workspace.list", "params": ListWorkspaces } | { "method": "workspace.get", "params": GetWorkspace } | { "method": "workspace.open_project", "params": OpenProjectWorkspace } | { "method": "workspace.restore", "params": RestoreWorkspace } | { "method": "workspace.session.create", "params": CreateWorkspaceSession } | { "method": "workspace.rename", "params": RenameWorkspace } | { "method": "workspace.pin", "params": PinWorkspace } | { "method": "workspace.release_automation", "params": ReleaseWorkspaceAutomation } | { "method": "git.compare", "params": CompareGit } | { "method": "git.compare_file", "params": CompareGitFile } | { "method": "node.diagnostics", "params": GetDiagnostics } | { "method": "file.inspect", "params": InspectDirectory } | { "method": "file.read_bytes", "params": ReadFileBytes } | { "method": "file.duplicate", "params": DuplicateFileEntry } | { "method": "file.observe", "params": ObserveFile } | { "method": "file.suggest", "params": SuggestEntries } | { "method": "skills.status", "params": GetSkillsStatus } | { "method": "skills.reconcile", "params": ReconcileSkills } | { "method": "skills.uninstall", "params": UninstallSkills } | { "method": "skills.save_selection", "params": SaveSkillsSelection } | { "method": "skills.import_selection", "params": ImportSkillsSelection } | { "method": "usage.reports", "params": ListUsageReports } | { "method": "usage.inspect", "params": InspectUsageReport } | { "method": "usage.source_lookup", "params": SetUsageSourceLookup } | { "method": "workspace.label.list", "params": ListWorkspaceLabels } | { "method": "workspace.label.assign", "params": AssignWorkspaceLabel } | { "method": "workspace.label.update", "params": UpdateWorkspaceLabel } | { "method": "workspace.label.inspect_delete", "params": InspectWorkspaceLabelDelete } | { "method": "workspace.label.delete", "params": DeleteWorkspaceLabel } | { "method": "workspace.script.list", "params": WorkspaceScriptQuery } | { "method": "workspace.script.start", "params": StartWorkspaceScript } | { "method": "workspace.script.stop", "params": StopWorkspaceScript } | { "method": "workspace.script.restart", "params": RestartWorkspaceScript } | { "method": "workspace.service.env", "params": GetWorkspaceServiceEnv } | { "method": "service.settings", "params": GetServiceSettings } | { "method": "service.set_gateway", "params": SetServiceGateway } | { "method": "service.set_exposure", "params": SetServiceExposure } | { "method": "session.reload", "params": ReloadSession } | { "method": "folder.suggest", "params": SuggestFolders } | { "method": "project.icon", "params": GetProjectIcon } | { "method": "agent.diagnostic", "params": GetAgentDiagnostic } | { "method": "node.log", "params": ReadNodeLog } | { "method": "project.create_directory", "params": CreateProjectDirectory } | { "method": "forge.repos", "params": SearchRepositories } | { "method": "plugin.list", "params": ListPlugins } | { "method": "plugin.logs", "params": GetPluginLogs } | { "method": "plugin.inspect", "params": InspectPlugin } | { "method": "plugin.install", "params": InstallPlugin } | { "method": "plugin.enable", "params": EnablePlugin } | { "method": "plugin.disable", "params": DisablePlugin } | { "method": "plugin.reload", "params": ReloadPlugin } | { "method": "plugin.remove", "params": RemovePlugin } | { "method": "plugin.watch", "params": WatchPlugins } | { "method": "notification.claim", "params": ClaimNotification } | { "method": "terminal.attention_clear", "params": ClearTerminalAttention } | { "method": "terminal.activity", "params": ReportTerminalActivity } | { "method": "inbox.attention", "params": GetInboxAttention } | { "method": "inbox.read", "params": ReadInboxThrough } | { "method": "pr.timeline", "params": GetPullTimeline } | { "method": "pr.check", "params": GetCheckDetails } | { "method": "plugin.catalog", "params": GetPluginCatalog } | { "method": "plugin.invoke", "params": InvokePlugin } | { "method": "plugin.settings.read", "params": ReadPluginSettings } | { "method": "plugin.settings.write", "params": WritePluginSettings } | { "method": "plugin.settings.reset", "params": ResetPluginSettings } | { "method": "session.submit_prompt", "params": SubmitPrompt } | { "method": "session.observe_prompt_receipt", "params": ObservePromptReceipt } | { "method": "pr.watch", "params": StartChangeWatch } | { "method": "pr.unwatch", "params": StopOwnChangeWatch } | { "method": "session.background_work", "params": ListBackgroundWork } | { "method": "session.background_stop", "params": StopBackgroundWork };
 
 /**
  * What `fleet.callback` answers.
@@ -1308,7 +1370,11 @@ before?: QueueEntryId | null, } | { "change": "remove",
 /**
  * Which entry.
  */
-entry: QueueEntryId, } | { "change": "send_now", 
+entry: QueueEntryId, 
+/**
+ * Remove only this revision when given.
+ */
+expected_revision?: number | null, } | { "change": "send_now", 
 /**
  * Which entry.
  */
@@ -1322,6 +1388,11 @@ delivery: Delivery, } | { "change": "hold" } | { "change": "resume" } | { "chang
  * How a file changed.
  */
 export type ChangeStatus = "added" | "modified" | "deleted" | "renamed" | "copied" | "type_changed" | "conflicted" | "unknown";
+
+/**
+ * One change-request monitor registration. A replacement receives a new id.
+ */
+export type ChangeWatchId = string & { readonly __brand: "ChangeWatchId" };
 
 /**
  * What `pr.check` answers.
@@ -1569,6 +1640,11 @@ export type ClientDocument = { methods: Array<RpcName>, contributions: Array<Con
  * Published only after an installation's complete immutable document validates.
  */
 export type ClientInstallation = { address: PluginAddress, required_client: ProtocolVersion, document: ClientDocument, };
+
+/**
+ *A caller-retained identity for retrying one prompt without duplication.
+ */
+export type ClientMessageId = string & { readonly __brand: "ClientMessageId" };
 
 /**
  * Why a clone failed.
@@ -2361,6 +2437,32 @@ title?: SessionTitle | null,
  * [`crate::terminal_profiles::TERMINAL_PROFILES_PROTOCOL`]).
  */
 profile?: TerminalProfileLaunch | null, };
+
+/**
+ * Start one chat in an existing registry workspace using its observed backing.
+ */
+export type CreateWorkspaceSession = { 
+/**
+ * Expected authenticated node.
+ */
+node: NodeId, 
+/**
+ * Exact workspace selected by the person.
+ */
+workspace: WorkspaceId, 
+/**
+ * Descriptor revision observed before the explicit send.
+ */
+expected: RegistryRevision, 
+/**
+ * Typed backing observed at the same revision.
+ */
+root: WorkspaceRoot, 
+/**
+ * Chat specification boxed to keep the shared call envelope compact.
+ * Placement is supplied by the registry.
+ */
+spec: SessionSpec, };
 
 /**
  * `worktree.create`: a worktree with no session yet.
@@ -3939,9 +4041,9 @@ command: ProjectCommand, };
  * - Choice (the join of wave 2's first half): the guard is the content's
  *   SHA-256, which a page holds exactly as text; `modified` is shown only,
  *   in milliseconds, which a JavaScript number holds exactly.
- * - Cost: a file over 8 MiB has no hash, so it can be replaced only with
- *   `any` (the editor edits at most 1 MiB anyway); a guarded write hashes
- *   the file once more (at most 8 MiB, on the blocking pool).
+ * - Cost: a workspace page hashes its classified source (at most 64 MiB)
+ *   so later pages and the observer can compare exact content. A guarded
+ *   write still rehashes at most 8 MiB (the editor edits at most 1 MiB).
  */
 export type FileVersion = { 
 /**
@@ -3955,8 +4057,8 @@ size: number,
  */
 modified: number, 
 /**
- * SHA-256 of its content, for a file of at most 8 MiB: what a later
- * write is guarded by ([`WriteExpect::Content`]).
+ * SHA-256 of its content when available. A later guarded write uses
+ * this hash for sources within its verification limit.
  */
 hash?: ContentHash | null, };
 
@@ -4221,7 +4323,7 @@ export type ForgeItemId = string;
 /**
  * Which kind of forge a repository is on.
  */
-export type ForgeKind = "github" | "unknown";
+export type ForgeKind = "github" | "gitlab" | "unknown";
 
 /**
  * A person's or a bot's login on a forge.
@@ -4999,6 +5101,20 @@ patch: number, };
  * A typed preference in query/cache identity, not a free-form git option.
  */
 export type GitWhitespace = "show" | "ignore";
+
+/**
+ * Goal subcommands follow Paseo's exact whole-argument interpretation.
+ */
+export type GoalIntent = { "kind": "usage" } | { "kind": "set", 
+/**
+ * Validated original objective after argument trimming.
+ */
+objective: GoalObjective, } | { "kind": "pause" } | { "kind": "resume" } | { "kind": "clear" };
+
+/**
+ * A trimmed, bounded UTF8 objective. Debug never prints submitted content.
+ */
+export type GoalObjective = string;
 
 /**
  * `fleet.grant` (protocol 6): a member gives its home a credential on
@@ -6230,6 +6346,19 @@ export type LineKind = "context" | "added" | "removed" | "no_newline";
 export type ListAgents = Record<symbol, never>;
 
 /**
+ * List the background monitors for this chat.
+ */
+export type ListBackgroundWork = { 
+/**
+ * The chat being shown.
+ */
+session: SessionId, 
+/**
+ * If present, wait briefly while this exact visible list is unchanged.
+ */
+known?: Array<BackgroundMonitor> | null, };
+
+/**
  * `git.branches`.
  */
 export type ListBranches = { 
@@ -6348,7 +6477,11 @@ export type ListRuns = {
 /**
  * Which schedule.
  */
-schedule: ScheduleId, };
+schedule: ScheduleId, 
+/**
+ * Include retained replies from this exact authenticated host.
+ */
+output_for?: NodeId, };
 
 /**
  * `schedule.list`: every schedule on the node (at most 256). Needs
@@ -6852,7 +6985,7 @@ providers: Array<MetadataProvider>, };
 /**
  * Every RPC method.
  */
-export type Method = "node.info" | "harness.list" | "session.list" | "session.get" | "session.create" | "session.side_open" | "session.side_prompt" | "session.side_reset" | "session.send" | "session.kill" | "session.read" | "session.subscribe" | "session.unsubscribe" | "node.stop" | "device.invite" | "device.self" | "device.list" | "device.revoke" | "profile.list" | "profile.reload" | "session.move_profile" | "fleet.manifest" | "fleet.blob" | "fleet.watch" | "fleet.report" | "fleet.join" | "fleet.leave" | "fleet.sync" | "fleet.status" | "fleet.published" | "fleet.members" | "fleet.forward" | "fleet.relay" | "fleet.deliver" | "fleet.grant" | "fleet.callback" | "fleet.peers" | "fleet.nodes" | "fleet.forget" | "session.export" | "session.import" | "memory.export" | "memory.import" | "transfer.read" | "transfer.close" | "secret.set" | "secret.list" | "secret.delete" | "secret.copy" | "lsp.workspace_symbols" | "lsp.document_symbols" | "lsp.definition" | "lsp.references" | "lsp.hover" | "lsp.implementations" | "lsp.type_definition" | "lsp.incoming_calls" | "lsp.outgoing_calls" | "lsp.diagnostics" | "model.list" | "harness.options" | "session.options" | "session.set_option" | "session.rename" | "session.prompt" | "session.queue" | "session.conversation" | "session.resume" | "session.mark" | "session.delete" | "attachment.begin" | "attachment.write" | "attachment.finish" | "attachment.read" | "project.list" | "project.get" | "project.add" | "project.clone" | "project.init" | "project.remove" | "project.commands" | "project.approve" | "worktree.list" | "worktree.create" | "worktree.output" | "worktree.setup" | "worktree.remove" | "worktree.snapshots" | "worktree.drop_snapshot" | "git.status" | "git.changes" | "git.diff" | "git.show" | "git.branches" | "git.log" | "git.stashes" | "git.stage" | "git.unstage" | "git.discard" | "git.commit" | "git.fetch" | "git.push" | "git.pull" | "git.switch" | "git.rename_branch" | "git.stash" | "file.list" | "file.read" | "file.write" | "file.create_dir" | "file.rename" | "file.delete" | "file.find" | "file.grep" | "forge.status" | "pr.list" | "pr.get" | "pr.open" | "pr.merge" | "pr.feedback" | "terminal.create" | "terminal.list" | "terminal.get" | "terminal.read" | "terminal.subscribe" | "terminal.send" | "terminal.rename" | "terminal.kill" | "terminal.close" | "script.list" | "script.run" | "script.restart" | "port.list" | "agent.list" | "agent.add" | "agent.remove" | "agent.status" | "agent.catalogue" | "agent.install" | "agent.install_output" | "usage.query" | "push.key" | "push.subscribe" | "push.unsubscribe" | "push.presence" | "inbox.list" | "inbox.get" | "inbox.mark" | "usage.limits" | "usage.lookup" | "schedule.preview" | "schedule.list" | "schedule.get" | "schedule.create" | "schedule.update" | "schedule.update_cadence" | "schedule.pause" | "schedule.resume" | "schedule.run" | "schedule.delete" | "schedule.runs" | "prompt.list" | "prompt.create" | "prompt.update" | "prompt.delete" | "session.search" | "session.park" | "session.wake" | "node.settings" | "node.set_settings" | "node.append_system_prompt" | "session.fork" | "session.rewind" | "agent.history" | "session.detach" | "workspace.registry" | "workspace.list" | "workspace.get" | "workspace.rename" | "workspace.pin" | "workspace.release_automation" | "git.compare" | "git.compare_file" | "node.diagnostics" | "file.inspect" | "file.read_bytes" | "file.duplicate" | "file.observe" | "file.suggest" | "skills.status" | "skills.reconcile" | "skills.uninstall" | "skills.save_selection" | "skills.import_selection" | "usage.reports" | "usage.inspect" | "usage.source_lookup" | "workspace.label.list" | "workspace.label.assign" | "workspace.label.update" | "workspace.label.inspect_delete" | "workspace.label.delete" | "workspace.script.list" | "workspace.script.start" | "workspace.script.stop" | "workspace.script.restart" | "workspace.service.env" | "service.settings" | "service.set_gateway" | "service.set_exposure" | "session.reload" | "folder.suggest" | "project.icon" | "agent.diagnostic" | "node.log" | "project.create_directory" | "forge.repos" | "plugin.list" | "plugin.logs" | "plugin.inspect" | "plugin.install" | "plugin.enable" | "plugin.disable" | "plugin.reload" | "plugin.remove" | "plugin.watch" | "notification.claim" | "terminal.attention_clear" | "terminal.activity" | "inbox.attention" | "inbox.read" | "pr.timeline" | "pr.check" | "plugin.catalog" | "plugin.invoke" | "plugin.settings.read" | "plugin.settings.write" | "plugin.settings.reset";
+export type Method = "node.info" | "harness.list" | "session.list" | "session.get" | "session.create" | "session.side_open" | "session.side_prompt" | "session.side_reset" | "session.send" | "session.kill" | "session.read" | "session.subscribe" | "session.unsubscribe" | "node.stop" | "device.invite" | "device.self" | "device.list" | "device.revoke" | "profile.list" | "profile.reload" | "session.move_profile" | "fleet.manifest" | "fleet.blob" | "fleet.watch" | "fleet.report" | "fleet.join" | "fleet.leave" | "fleet.sync" | "fleet.status" | "fleet.published" | "fleet.members" | "fleet.forward" | "fleet.relay" | "fleet.deliver" | "fleet.grant" | "fleet.callback" | "fleet.peers" | "fleet.nodes" | "fleet.forget" | "session.export" | "session.import" | "memory.export" | "memory.import" | "transfer.read" | "transfer.close" | "secret.set" | "secret.list" | "secret.delete" | "secret.copy" | "lsp.workspace_symbols" | "lsp.document_symbols" | "lsp.definition" | "lsp.references" | "lsp.hover" | "lsp.implementations" | "lsp.type_definition" | "lsp.incoming_calls" | "lsp.outgoing_calls" | "lsp.diagnostics" | "model.list" | "harness.options" | "session.options" | "session.set_option" | "session.rename" | "session.prompt" | "session.queue" | "session.conversation" | "session.resume" | "session.mark" | "session.delete" | "attachment.begin" | "attachment.write" | "attachment.finish" | "attachment.read" | "project.list" | "project.get" | "project.add" | "project.clone" | "project.init" | "project.remove" | "project.commands" | "project.approve" | "worktree.list" | "worktree.create" | "worktree.output" | "worktree.setup" | "worktree.remove" | "worktree.snapshots" | "worktree.drop_snapshot" | "git.status" | "git.changes" | "git.diff" | "git.show" | "git.branches" | "git.log" | "git.stashes" | "git.stage" | "git.unstage" | "git.discard" | "git.commit" | "git.fetch" | "git.push" | "git.pull" | "git.switch" | "git.rename_branch" | "git.stash" | "file.list" | "file.read" | "file.write" | "file.create_dir" | "file.rename" | "file.delete" | "file.find" | "file.grep" | "forge.status" | "pr.list" | "pr.get" | "pr.open" | "pr.merge" | "pr.feedback" | "terminal.create" | "terminal.list" | "terminal.get" | "terminal.read" | "terminal.subscribe" | "terminal.send" | "terminal.rename" | "terminal.kill" | "terminal.close" | "script.list" | "script.run" | "script.restart" | "port.list" | "agent.list" | "agent.add" | "agent.remove" | "agent.status" | "agent.catalogue" | "agent.install" | "agent.install_output" | "usage.query" | "push.key" | "push.subscribe" | "push.unsubscribe" | "push.presence" | "inbox.list" | "inbox.get" | "inbox.mark" | "usage.limits" | "usage.lookup" | "schedule.preview" | "schedule.list" | "schedule.get" | "schedule.create" | "schedule.update" | "schedule.update_cadence" | "schedule.pause" | "schedule.resume" | "schedule.run" | "schedule.delete" | "schedule.runs" | "prompt.list" | "prompt.create" | "prompt.update" | "prompt.delete" | "session.search" | "session.park" | "session.wake" | "node.settings" | "node.set_settings" | "node.append_system_prompt" | "session.fork" | "session.rewind" | "agent.history" | "session.detach" | "workspace.registry" | "workspace.list" | "workspace.get" | "workspace.open_project" | "workspace.restore" | "workspace.session.create" | "workspace.rename" | "workspace.pin" | "workspace.release_automation" | "git.compare" | "git.compare_file" | "node.diagnostics" | "file.inspect" | "file.read_bytes" | "file.duplicate" | "file.observe" | "file.suggest" | "skills.status" | "skills.reconcile" | "skills.uninstall" | "skills.save_selection" | "skills.import_selection" | "usage.reports" | "usage.inspect" | "usage.source_lookup" | "workspace.label.list" | "workspace.label.assign" | "workspace.label.update" | "workspace.label.inspect_delete" | "workspace.label.delete" | "workspace.script.list" | "workspace.script.start" | "workspace.script.stop" | "workspace.script.restart" | "workspace.service.env" | "service.settings" | "service.set_gateway" | "service.set_exposure" | "session.reload" | "folder.suggest" | "project.icon" | "agent.diagnostic" | "node.log" | "project.create_directory" | "forge.repos" | "plugin.list" | "plugin.logs" | "plugin.inspect" | "plugin.install" | "plugin.enable" | "plugin.disable" | "plugin.reload" | "plugin.remove" | "plugin.watch" | "notification.claim" | "terminal.attention_clear" | "terminal.activity" | "inbox.attention" | "inbox.read" | "pr.timeline" | "pr.check" | "plugin.catalog" | "plugin.invoke" | "plugin.settings.read" | "plugin.settings.write" | "plugin.settings.reset" | "session.submit_prompt" | "session.observe_prompt_receipt" | "pr.watch" | "pr.unwatch" | "session.background_work" | "session.background_stop";
 
 /**
  * A media type without parameters, `type/subtype`, lower case
@@ -6979,6 +7112,21 @@ profile?: ProfileName | null,
  * Move even in the middle of a turn, cancelling it.
  */
 force?: boolean, };
+
+/**
+ * A parsed operation, independent of its original submitted text or message id.
+ */
+export type NativeCommandIntent = { "kind": "compact" } | { "kind": "goal", "action": GoalIntent };
+
+/**
+ * Provider refusal is safe only before a possibly mutating RPC is sent.
+ */
+export type NativeCommandRefusal = "unsupported" | "not_offered" | "invalid_state" | "version_unavailable" | "goals_not_launched";
+
+/**
+ * Localizable successful acceptance; neither kind nor objective is duplicated.
+ */
+export type NativeCommandStatus = "compact_started" | "goal_set" | "goal_paused" | "goal_resumed" | "goal_cleared" | "goal_usage";
 
 /**
  * A provider reported no currently usable allowance; no raw response text crosses.
@@ -7196,6 +7344,49 @@ path: RelPath,
 after: ObservedFile | null, };
 
 /**
+ * Observe the complete original request under the authenticated caller's Creator.
+ * It contains no internal namespace or caller-supplied authority selector.
+ */
+export type ObservePromptReceipt = { 
+/**
+ * Unmodified original content, delivery and intent used for the fingerprint.
+ */
+request: SubmitPrompt, };
+
+/**
+ * Observation cannot reserve, enqueue, reload attachments or wake a stored session.
+ */
+export type ObservePromptReceiptReply = { "status": "unobserved", 
+/**
+ * Original caller-retained identity.
+ */
+message: ClientMessageId, } | { "status": "outcome_unknown", 
+/**
+ * Protected identity.
+ */
+message: ClientMessageId, } | { "status": "key_conflict", 
+/**
+ * Conflicting identity.
+ */
+message: ClientMessageId, } | { "status": "refused", 
+/**
+ * Protected identity.
+ */
+message: ClientMessageId, 
+/**
+ * Original closed refusal, unchanged by later capabilities.
+ */
+reason: SubmissionRefusal, } | { "status": "accepted", 
+/**
+ * Same accepted receipt returned by initial submission.
+ */
+receipt: PromptReceipt, 
+/**
+ * Only the owning live actor can advance this correlation.
+ */
+binding: PromptReceiptBinding, };
+
+/**
  * What an observed saved file currently contains.
  */
 export type ObservedFile = { "kind": "ready", 
@@ -7231,6 +7422,19 @@ pull_request: PullRequest, } | { "outcome": "refused",
  * Why.
  */
 refusal: OpenRefusal, } | { "outcome": "unknown" };
+
+/**
+ * Compatibility find-or-create of a foreground workspace for a person's directory.
+ */
+export type OpenProjectWorkspace = { 
+/**
+ * Original authenticated filesystem host, never a display name.
+ */
+node: NodeId, 
+/**
+ * Existing absolute directory on that node, or a path beginning with `~/`.
+ */
+path: string, };
 
 /**
  * `pr.open`: open a pull request from the branch a session's folder is
@@ -7412,6 +7616,10 @@ export type OriginRepo = {
  * on a port that is not the scheme's own.
  */
 host: ForgeHost, 
+/**
+ * Node-verified web authority for an SSH origin; the original alias above stays intact.
+ */
+web_host?: ForgeHost | null, 
 /**
  * `owner/name`, or nested groups; no `.git`.
  */
@@ -8126,10 +8334,14 @@ id: ProjectId,
  */
 name: ProjectName, 
 /**
- * The folder on the node, absolute: a repository's top level when the
- * folder added was inside one.
+ * The validated execution folder on the node, used for every filesystem operation.
  */
 root: string, 
+/**
+ * A distinct directory spelling selected by the person, when it resolves to `root`.
+ * This identifies registrations. It never authorizes execution through the alias.
+ */
+directory_identity?: string | null, 
 /**
  * Whether it is a git repository. A folder that is not has files but
  * no git and no worktrees.
@@ -8226,6 +8438,19 @@ text: ContextText,
 url?: ContextUrl | null, };
 
 /**
+ * What actually happened; never guessed from the requested policy.
+ */
+export type PromptDisposition = { "disposition": "started" } | { "disposition": "steered" } | { "disposition": "queued", 
+/**
+ * Durable queue identity retained on replay.
+ */
+entry: QueueEntryId, } | { "disposition": "interrupted_and_started", 
+/**
+ * Canonical start record of the turn that was interrupted.
+ */
+interrupted: EventSeq, };
+
+/**
  * Reply to `prompt.list`.
  */
 export type PromptList = { 
@@ -8252,6 +8477,40 @@ entries: Array<QueuedPrompt>,
  * Why it does not move on its own; absent while it does.
  */
 held?: QueueHold | null, };
+
+/**
+ * Accepted delivery preserves the exact queued entry or direct disposition.
+ */
+export type PromptReceipt = { 
+/**
+ * The caller's identity, echoed for optimistic row reconciliation.
+ */
+message: ClientMessageId, 
+/**
+ * Accepted means delivered or queued, not completed provider work.
+ */
+accepted: SubmissionAcceptedKind, };
+
+/**
+ * Exact actor-derived target metadata, separate from immutable acceptance.
+ */
+export type PromptReceiptBinding = { "kind": "unobserved" } | { "kind": "queued", 
+/**
+ * Original queue identity.
+ */
+entry: QueueEntryId, } | { "kind": "turn", 
+/**
+ * Original turn-start record, retained even after fast completion.
+ */
+started: EventSeq, } | { "kind": "withdrawn", 
+/**
+ * Exact entry whose no-send removal was committed.
+ */
+entry: QueueEntryId, } | { "kind": "command", 
+/**
+ * Actual persisted command echo.
+ */
+echo: EventSeq, };
 
 /**
  * A diff review sent with a prompt (Paseo's `review` attachment).
@@ -9531,7 +9790,7 @@ title: SessionTitle | null, };
 /**
  * A successful response of any method, as sent on the wire.
  */
-export type Reply = { "method": "node.info", "result": NodeInfo } | { "method": "harness.list", "result": Array<Harness> } | { "method": "session.list", "result": Array<SessionInfo> } | { "method": "session.get", "result": SessionInfo } | { "method": "session.create", "result": SessionInfo } | { "method": "session.side_open", "result": SessionInfo } | { "method": "session.side_prompt", "result": Delivered } | { "method": "session.side_reset", "result": SessionInfo } | { "method": "session.send", "result": Ack } | { "method": "session.kill", "result": Ack } | { "method": "session.read", "result": EventPage } | { "method": "session.subscribe", "result": Subscribed } | { "method": "session.unsubscribe", "result": Ack } | { "method": "node.stop", "result": Ack } | { "method": "device.invite", "result": Invitation } | { "method": "device.self", "result": DeviceSelf } | { "method": "device.list", "result": Array<DeviceInfo> } | { "method": "device.revoke", "result": Ack } | { "method": "profile.list", "result": Array<ProfileInfo> } | { "method": "profile.reload", "result": Array<ProfileInfo> } | { "method": "session.move_profile", "result": SessionInfo } | { "method": "fleet.manifest", "result": Manifest } | { "method": "fleet.blob", "result": BlobChunk } | { "method": "fleet.watch", "result": Generation } | { "method": "fleet.report", "result": Ack } | { "method": "fleet.join", "result": JoinedFleet } | { "method": "fleet.leave", "result": Ack } | { "method": "fleet.sync", "result": Ack } | { "method": "fleet.status", "result": FleetSyncStatus } | { "method": "fleet.published", "result": FleetPublished } | { "method": "fleet.members", "result": Array<FleetMember> } | { "method": "fleet.forward", "result": Forwarded } | { "method": "fleet.relay", "result": Forwarded } | { "method": "fleet.deliver", "result": Forwarded } | { "method": "fleet.grant", "result": Ack } | { "method": "fleet.callback", "result": Callback } | { "method": "fleet.peers", "result": Array<FleetNode> } | { "method": "fleet.nodes", "result": Array<FleetNode> } | { "method": "fleet.forget", "result": NodeForgotten } | { "method": "session.export", "result": TransferManifest } | { "method": "session.import", "result": SessionImported } | { "method": "memory.export", "result": TransferManifest } | { "method": "memory.import", "result": MemoryImported } | { "method": "transfer.read", "result": BlobChunk } | { "method": "transfer.close", "result": Ack } | { "method": "secret.set", "result": Ack } | { "method": "secret.list", "result": Array<SecretName> } | { "method": "secret.delete", "result": Ack } | { "method": "secret.copy", "result": Ack } | { "method": "lsp.workspace_symbols", "result": Page<Symbol> } | { "method": "lsp.document_symbols", "result": Page<Symbol> } | { "method": "lsp.definition", "result": Page<Location> } | { "method": "lsp.references", "result": Page<Location> } | { "method": "lsp.hover", "result": Hover } | { "method": "lsp.implementations", "result": Page<Location> } | { "method": "lsp.type_definition", "result": Page<Location> } | { "method": "lsp.incoming_calls", "result": Page<LspCall> } | { "method": "lsp.outgoing_calls", "result": Page<LspCall> } | { "method": "lsp.diagnostics", "result": Page<Diagnostic> } | { "method": "model.list", "result": Array<ModelRoute> } | { "method": "harness.options", "result": HarnessOptions } | { "method": "session.options", "result": Array<SessionOption> } | { "method": "session.set_option", "result": Array<SessionOption> } | { "method": "session.rename", "result": SessionInfo } | { "method": "session.prompt", "result": Delivered } | { "method": "session.queue", "result": QueueChanged } | { "method": "session.conversation", "result": Conversation } | { "method": "session.resume", "result": SessionInfo } | { "method": "session.mark", "result": SessionInfo } | { "method": "session.delete", "result": SessionDeleted } | { "method": "attachment.begin", "result": Upload } | { "method": "attachment.write", "result": Written } | { "method": "attachment.finish", "result": AttachmentRef } | { "method": "attachment.read", "result": BlobChunk } | { "method": "project.list", "result": ProjectList } | { "method": "project.get", "result": ProjectInfo } | { "method": "project.add", "result": ProjectInfo } | { "method": "project.clone", "result": ProjectInfo } | { "method": "project.init", "result": ProjectInfo } | { "method": "project.remove", "result": Ack } | { "method": "project.commands", "result": ProjectCommands } | { "method": "project.approve", "result": ProjectCommands } | { "method": "worktree.list", "result": WorktreeList } | { "method": "worktree.create", "result": CreateWorktreeOutcome } | { "method": "worktree.output", "result": SetupOutput } | { "method": "worktree.setup", "result": WorktreeInfo } | { "method": "worktree.remove", "result": RemoveWorktreeOutcome } | { "method": "worktree.snapshots", "result": SnapshotList } | { "method": "worktree.drop_snapshot", "result": Ack } | { "method": "git.status", "result": GitStatus } | { "method": "git.changes", "result": DiffSummary } | { "method": "git.diff", "result": FileDiff } | { "method": "git.show", "result": FileRead } | { "method": "git.branches", "result": BranchList } | { "method": "git.log", "result": CommitPage } | { "method": "git.stashes", "result": StashList } | { "method": "git.stage", "result": GitStatus } | { "method": "git.unstage", "result": GitStatus } | { "method": "git.discard", "result": GitStatus } | { "method": "git.commit", "result": CommitOutcome } | { "method": "git.fetch", "result": FetchOutcome } | { "method": "git.push", "result": PushOutcome } | { "method": "git.pull", "result": PullOutcome } | { "method": "git.switch", "result": SwitchOutcome } | { "method": "git.rename_branch", "result": RenameOutcome } | { "method": "git.stash", "result": StashOutcome } | { "method": "file.list", "result": DirListing } | { "method": "file.read", "result": FileRead } | { "method": "file.write", "result": FileVersion } | { "method": "file.create_dir", "result": Ack } | { "method": "file.rename", "result": Ack } | { "method": "file.delete", "result": Ack } | { "method": "file.find", "result": FoundFiles } | { "method": "file.grep", "result": GrepResult } | { "method": "forge.status", "result": ForgeStatus } | { "method": "pr.list", "result": PullRequestList } | { "method": "pr.get", "result": PullRequestView } | { "method": "pr.open", "result": OpenOutcome } | { "method": "pr.merge", "result": MergeOutcome } | { "method": "pr.feedback", "result": SessionPullRequest } | { "method": "terminal.create", "result": TerminalInfo } | { "method": "terminal.list", "result": TerminalList } | { "method": "terminal.get", "result": TerminalInfo } | { "method": "terminal.read", "result": EventPage } | { "method": "terminal.subscribe", "result": TerminalSubscribed } | { "method": "terminal.send", "result": Ack } | { "method": "terminal.rename", "result": TerminalInfo } | { "method": "terminal.kill", "result": Ack } | { "method": "terminal.close", "result": Ack } | { "method": "script.list", "result": ScriptList } | { "method": "script.run", "result": ScriptRunOutcome } | { "method": "script.restart", "result": ScriptRunOutcome } | { "method": "port.list", "result": PortList } | { "method": "agent.list", "result": Array<AgentInfo> } | { "method": "agent.add", "result": AgentInfo } | { "method": "agent.remove", "result": Ack } | { "method": "agent.status", "result": Array<AgentReadiness> } | { "method": "agent.catalogue", "result": Catalogue } | { "method": "agent.install", "result": InstallJob } | { "method": "agent.install_output", "result": InstallOutput } | { "method": "usage.query", "result": UsageReport } | { "method": "push.key", "result": PushKey } | { "method": "push.subscribe", "result": PushLease } | { "method": "push.unsubscribe", "result": Ack } | { "method": "push.presence", "result": Ack } | { "method": "inbox.list", "result": InboxPage } | { "method": "inbox.get", "result": InboxEntry | null } | { "method": "inbox.mark", "result": Ack } | { "method": "usage.limits", "result": UsageLimits } | { "method": "usage.lookup", "result": ExternalLookup } | { "method": "schedule.preview", "result": SchedulePreview } | { "method": "schedule.list", "result": ScheduleList } | { "method": "schedule.get", "result": ScheduleInfo } | { "method": "schedule.create", "result": ScheduleInfo } | { "method": "schedule.update", "result": ScheduleInfo } | { "method": "schedule.update_cadence", "result": ScheduleInfo } | { "method": "schedule.pause", "result": ScheduleInfo } | { "method": "schedule.resume", "result": ScheduleInfo } | { "method": "schedule.run", "result": ScheduleRun } | { "method": "schedule.delete", "result": Ack } | { "method": "schedule.runs", "result": RunList } | { "method": "prompt.list", "result": PromptList } | { "method": "prompt.create", "result": SavedPrompt } | { "method": "prompt.update", "result": SavedPrompt } | { "method": "prompt.delete", "result": Ack } | { "method": "session.search", "result": SearchPage } | { "method": "session.park", "result": SessionInfo } | { "method": "session.wake", "result": SessionInfo } | { "method": "node.settings", "result": NodeSettings } | { "method": "node.set_settings", "result": NodeSettings } | { "method": "node.append_system_prompt", "result": AppendSystemPrompt } | { "method": "session.fork", "result": SessionInfo } | { "method": "session.rewind", "result": SessionInfo } | { "method": "agent.history", "result": AgentHistoryPage } | { "method": "session.detach", "result": DetachedSession } | { "method": "workspace.registry", "result": RegistrySnapshot } | { "method": "workspace.list", "result": Array<ServedWorkspace> } | { "method": "workspace.get", "result": ServedWorkspace } | { "method": "workspace.rename", "result": WorkspaceDescriptor } | { "method": "workspace.pin", "result": WorkspaceDescriptor } | { "method": "workspace.release_automation", "result": WorkspaceDescriptor } | { "method": "git.compare", "result": GitCompared<DiffSummary> } | { "method": "git.compare_file", "result": GitCompared<FileDiff> } | { "method": "node.diagnostics", "result": DiagnosticReport } | { "method": "file.inspect", "result": InspectedDirectory } | { "method": "file.read_bytes", "result": FileBytePage } | { "method": "file.duplicate", "result": DuplicatedFileEntry } | { "method": "file.observe", "result": ObservedFile } | { "method": "file.suggest", "result": EntrySuggestions } | { "method": "skills.status", "result": SkillsSnapshot } | { "method": "skills.reconcile", "result": SkillsSnapshot } | { "method": "skills.uninstall", "result": SkillsSnapshot } | { "method": "skills.save_selection", "result": SkillsSaved } | { "method": "skills.import_selection", "result": SkillsImported } | { "method": "usage.reports", "result": UsageReports } | { "method": "usage.inspect", "result": UsageReportLookup } | { "method": "usage.source_lookup", "result": UsageSourceDescriptor } | { "method": "workspace.label.list", "result": CatalogList } | { "method": "workspace.label.assign", "result": WorkspaceLabelAssigned } | { "method": "workspace.label.update", "result": WorkspaceLabelUpdated } | { "method": "workspace.label.inspect_delete", "result": WorkspaceLabelDeleted } | { "method": "workspace.label.delete", "result": WorkspaceLabelDeleted } | { "method": "workspace.script.list", "result": WorkspaceScriptQueryResult } | { "method": "workspace.script.start", "result": WorkspaceScriptOutcome } | { "method": "workspace.script.stop", "result": WorkspaceScriptOutcome } | { "method": "workspace.script.restart", "result": WorkspaceScriptOutcome } | { "method": "workspace.service.env", "result": ServiceEnvPlan } | { "method": "service.settings", "result": ServicesAdminSettings } | { "method": "service.set_gateway", "result": ServiceSettingsOutcome } | { "method": "service.set_exposure", "result": ServiceSettingsOutcome } | { "method": "session.reload", "result": SessionInfo } | { "method": "folder.suggest", "result": FolderSuggestions } | { "method": "project.icon", "result": ProjectIcon } | { "method": "agent.diagnostic", "result": AgentDiagnostic } | { "method": "node.log", "result": NodeLog } | { "method": "project.create_directory", "result": ProjectInfo } | { "method": "forge.repos", "result": RepositoryList } | { "method": "plugin.list", "result": PluginList } | { "method": "plugin.logs", "result": PluginLogs } | { "method": "plugin.inspect", "result": PluginInspection } | { "method": "plugin.install", "result": PluginListItem } | { "method": "plugin.enable", "result": PluginListItem } | { "method": "plugin.disable", "result": PluginListItem } | { "method": "plugin.reload", "result": PluginListItem } | { "method": "plugin.remove", "result": Ack } | { "method": "plugin.watch", "result": PluginGeneration } | { "method": "notification.claim", "result": NotificationClaim } | { "method": "terminal.attention_clear", "result": TerminalAttention } | { "method": "terminal.activity", "result": TerminalAttention } | { "method": "inbox.attention", "result": Array<SessionAttention> } | { "method": "inbox.read", "result": Ack } | { "method": "pr.timeline", "result": PullTimeline } | { "method": "pr.check", "result": CheckDetails } | { "method": "plugin.catalog", "result": PluginCatalog } | { "method": "plugin.invoke", "result": PluginOutput } | { "method": "plugin.settings.read", "result": PluginSettingsRead } | { "method": "plugin.settings.write", "result": PluginSettingsWrite } | { "method": "plugin.settings.reset", "result": PluginSettingsWrite };
+export type Reply = { "method": "node.info", "result": NodeInfo } | { "method": "harness.list", "result": Array<Harness> } | { "method": "session.list", "result": Array<SessionInfo> } | { "method": "session.get", "result": SessionInfo } | { "method": "session.create", "result": SessionInfo } | { "method": "session.side_open", "result": SessionInfo } | { "method": "session.side_prompt", "result": Delivered } | { "method": "session.side_reset", "result": SessionInfo } | { "method": "session.send", "result": Ack } | { "method": "session.kill", "result": Ack } | { "method": "session.read", "result": EventPage } | { "method": "session.subscribe", "result": Subscribed } | { "method": "session.unsubscribe", "result": Ack } | { "method": "node.stop", "result": Ack } | { "method": "device.invite", "result": Invitation } | { "method": "device.self", "result": DeviceSelf } | { "method": "device.list", "result": Array<DeviceInfo> } | { "method": "device.revoke", "result": Ack } | { "method": "profile.list", "result": Array<ProfileInfo> } | { "method": "profile.reload", "result": Array<ProfileInfo> } | { "method": "session.move_profile", "result": SessionInfo } | { "method": "fleet.manifest", "result": Manifest } | { "method": "fleet.blob", "result": BlobChunk } | { "method": "fleet.watch", "result": Generation } | { "method": "fleet.report", "result": Ack } | { "method": "fleet.join", "result": JoinedFleet } | { "method": "fleet.leave", "result": Ack } | { "method": "fleet.sync", "result": Ack } | { "method": "fleet.status", "result": FleetSyncStatus } | { "method": "fleet.published", "result": FleetPublished } | { "method": "fleet.members", "result": Array<FleetMember> } | { "method": "fleet.forward", "result": Forwarded } | { "method": "fleet.relay", "result": Forwarded } | { "method": "fleet.deliver", "result": Forwarded } | { "method": "fleet.grant", "result": Ack } | { "method": "fleet.callback", "result": Callback } | { "method": "fleet.peers", "result": Array<FleetNode> } | { "method": "fleet.nodes", "result": Array<FleetNode> } | { "method": "fleet.forget", "result": NodeForgotten } | { "method": "session.export", "result": TransferManifest } | { "method": "session.import", "result": SessionImported } | { "method": "memory.export", "result": TransferManifest } | { "method": "memory.import", "result": MemoryImported } | { "method": "transfer.read", "result": BlobChunk } | { "method": "transfer.close", "result": Ack } | { "method": "secret.set", "result": Ack } | { "method": "secret.list", "result": Array<SecretName> } | { "method": "secret.delete", "result": Ack } | { "method": "secret.copy", "result": Ack } | { "method": "lsp.workspace_symbols", "result": Page<Symbol> } | { "method": "lsp.document_symbols", "result": Page<Symbol> } | { "method": "lsp.definition", "result": Page<Location> } | { "method": "lsp.references", "result": Page<Location> } | { "method": "lsp.hover", "result": Hover } | { "method": "lsp.implementations", "result": Page<Location> } | { "method": "lsp.type_definition", "result": Page<Location> } | { "method": "lsp.incoming_calls", "result": Page<LspCall> } | { "method": "lsp.outgoing_calls", "result": Page<LspCall> } | { "method": "lsp.diagnostics", "result": Page<Diagnostic> } | { "method": "model.list", "result": Array<ModelRoute> } | { "method": "harness.options", "result": HarnessOptions } | { "method": "session.options", "result": Array<SessionOption> } | { "method": "session.set_option", "result": Array<SessionOption> } | { "method": "session.rename", "result": SessionInfo } | { "method": "session.prompt", "result": Delivered } | { "method": "session.queue", "result": QueueChanged } | { "method": "session.conversation", "result": Conversation } | { "method": "session.resume", "result": SessionInfo } | { "method": "session.mark", "result": SessionInfo } | { "method": "session.delete", "result": SessionDeleted } | { "method": "attachment.begin", "result": Upload } | { "method": "attachment.write", "result": Written } | { "method": "attachment.finish", "result": AttachmentRef } | { "method": "attachment.read", "result": BlobChunk } | { "method": "project.list", "result": ProjectList } | { "method": "project.get", "result": ProjectInfo } | { "method": "project.add", "result": ProjectInfo } | { "method": "project.clone", "result": ProjectInfo } | { "method": "project.init", "result": ProjectInfo } | { "method": "project.remove", "result": Ack } | { "method": "project.commands", "result": ProjectCommands } | { "method": "project.approve", "result": ProjectCommands } | { "method": "worktree.list", "result": WorktreeList } | { "method": "worktree.create", "result": CreateWorktreeOutcome } | { "method": "worktree.output", "result": SetupOutput } | { "method": "worktree.setup", "result": WorktreeInfo } | { "method": "worktree.remove", "result": RemoveWorktreeOutcome } | { "method": "worktree.snapshots", "result": SnapshotList } | { "method": "worktree.drop_snapshot", "result": Ack } | { "method": "git.status", "result": GitStatus } | { "method": "git.changes", "result": DiffSummary } | { "method": "git.diff", "result": FileDiff } | { "method": "git.show", "result": FileRead } | { "method": "git.branches", "result": BranchList } | { "method": "git.log", "result": CommitPage } | { "method": "git.stashes", "result": StashList } | { "method": "git.stage", "result": GitStatus } | { "method": "git.unstage", "result": GitStatus } | { "method": "git.discard", "result": GitStatus } | { "method": "git.commit", "result": CommitOutcome } | { "method": "git.fetch", "result": FetchOutcome } | { "method": "git.push", "result": PushOutcome } | { "method": "git.pull", "result": PullOutcome } | { "method": "git.switch", "result": SwitchOutcome } | { "method": "git.rename_branch", "result": RenameOutcome } | { "method": "git.stash", "result": StashOutcome } | { "method": "file.list", "result": DirListing } | { "method": "file.read", "result": FileRead } | { "method": "file.write", "result": FileVersion } | { "method": "file.create_dir", "result": Ack } | { "method": "file.rename", "result": Ack } | { "method": "file.delete", "result": Ack } | { "method": "file.find", "result": FoundFiles } | { "method": "file.grep", "result": GrepResult } | { "method": "forge.status", "result": ForgeStatus } | { "method": "pr.list", "result": PullRequestList } | { "method": "pr.get", "result": PullRequestView } | { "method": "pr.open", "result": OpenOutcome } | { "method": "pr.merge", "result": MergeOutcome } | { "method": "pr.feedback", "result": SessionPullRequest } | { "method": "terminal.create", "result": TerminalInfo } | { "method": "terminal.list", "result": TerminalList } | { "method": "terminal.get", "result": TerminalInfo } | { "method": "terminal.read", "result": EventPage } | { "method": "terminal.subscribe", "result": TerminalSubscribed } | { "method": "terminal.send", "result": Ack } | { "method": "terminal.rename", "result": TerminalInfo } | { "method": "terminal.kill", "result": Ack } | { "method": "terminal.close", "result": Ack } | { "method": "script.list", "result": ScriptList } | { "method": "script.run", "result": ScriptRunOutcome } | { "method": "script.restart", "result": ScriptRunOutcome } | { "method": "port.list", "result": PortList } | { "method": "agent.list", "result": Array<AgentInfo> } | { "method": "agent.add", "result": AgentInfo } | { "method": "agent.remove", "result": Ack } | { "method": "agent.status", "result": Array<AgentReadiness> } | { "method": "agent.catalogue", "result": Catalogue } | { "method": "agent.install", "result": InstallJob } | { "method": "agent.install_output", "result": InstallOutput } | { "method": "usage.query", "result": UsageReport } | { "method": "push.key", "result": PushKey } | { "method": "push.subscribe", "result": PushLease } | { "method": "push.unsubscribe", "result": Ack } | { "method": "push.presence", "result": Ack } | { "method": "inbox.list", "result": InboxPage } | { "method": "inbox.get", "result": InboxEntry | null } | { "method": "inbox.mark", "result": Ack } | { "method": "usage.limits", "result": UsageLimits } | { "method": "usage.lookup", "result": ExternalLookup } | { "method": "schedule.preview", "result": SchedulePreview } | { "method": "schedule.list", "result": ScheduleList } | { "method": "schedule.get", "result": ScheduleInfo } | { "method": "schedule.create", "result": ScheduleInfo } | { "method": "schedule.update", "result": ScheduleInfo } | { "method": "schedule.update_cadence", "result": ScheduleInfo } | { "method": "schedule.pause", "result": ScheduleInfo } | { "method": "schedule.resume", "result": ScheduleInfo } | { "method": "schedule.run", "result": ScheduleRun } | { "method": "schedule.delete", "result": Ack } | { "method": "schedule.runs", "result": RunList } | { "method": "prompt.list", "result": PromptList } | { "method": "prompt.create", "result": SavedPrompt } | { "method": "prompt.update", "result": SavedPrompt } | { "method": "prompt.delete", "result": Ack } | { "method": "session.search", "result": SearchPage } | { "method": "session.park", "result": SessionInfo } | { "method": "session.wake", "result": SessionInfo } | { "method": "node.settings", "result": NodeSettings } | { "method": "node.set_settings", "result": NodeSettings } | { "method": "node.append_system_prompt", "result": AppendSystemPrompt } | { "method": "session.fork", "result": SessionInfo } | { "method": "session.rewind", "result": SessionInfo } | { "method": "agent.history", "result": AgentHistoryPage } | { "method": "session.detach", "result": DetachedSession } | { "method": "workspace.registry", "result": RegistrySnapshot } | { "method": "workspace.list", "result": Array<ServedWorkspace> } | { "method": "workspace.get", "result": ServedWorkspace } | { "method": "workspace.open_project", "result": WorkspaceDescriptor } | { "method": "workspace.restore", "result": Ack } | { "method": "workspace.session.create", "result": SessionInfo } | { "method": "workspace.rename", "result": WorkspaceDescriptor } | { "method": "workspace.pin", "result": WorkspaceDescriptor } | { "method": "workspace.release_automation", "result": WorkspaceDescriptor } | { "method": "git.compare", "result": GitCompared<DiffSummary> } | { "method": "git.compare_file", "result": GitCompared<FileDiff> } | { "method": "node.diagnostics", "result": DiagnosticReport } | { "method": "file.inspect", "result": InspectedDirectory } | { "method": "file.read_bytes", "result": FileBytePage } | { "method": "file.duplicate", "result": DuplicatedFileEntry } | { "method": "file.observe", "result": ObservedFile } | { "method": "file.suggest", "result": EntrySuggestions } | { "method": "skills.status", "result": SkillsSnapshot } | { "method": "skills.reconcile", "result": SkillsSnapshot } | { "method": "skills.uninstall", "result": SkillsSnapshot } | { "method": "skills.save_selection", "result": SkillsSaved } | { "method": "skills.import_selection", "result": SkillsImported } | { "method": "usage.reports", "result": UsageReports } | { "method": "usage.inspect", "result": UsageReportLookup } | { "method": "usage.source_lookup", "result": UsageSourceDescriptor } | { "method": "workspace.label.list", "result": CatalogList } | { "method": "workspace.label.assign", "result": WorkspaceLabelAssigned } | { "method": "workspace.label.update", "result": WorkspaceLabelUpdated } | { "method": "workspace.label.inspect_delete", "result": WorkspaceLabelDeleted } | { "method": "workspace.label.delete", "result": WorkspaceLabelDeleted } | { "method": "workspace.script.list", "result": WorkspaceScriptQueryResult } | { "method": "workspace.script.start", "result": WorkspaceScriptOutcome } | { "method": "workspace.script.stop", "result": WorkspaceScriptOutcome } | { "method": "workspace.script.restart", "result": WorkspaceScriptOutcome } | { "method": "workspace.service.env", "result": ServiceEnvPlan } | { "method": "service.settings", "result": ServicesAdminSettings } | { "method": "service.set_gateway", "result": ServiceSettingsOutcome } | { "method": "service.set_exposure", "result": ServiceSettingsOutcome } | { "method": "session.reload", "result": SessionInfo } | { "method": "folder.suggest", "result": FolderSuggestions } | { "method": "project.icon", "result": ProjectIcon } | { "method": "agent.diagnostic", "result": AgentDiagnostic } | { "method": "node.log", "result": NodeLog } | { "method": "project.create_directory", "result": ProjectInfo } | { "method": "forge.repos", "result": RepositoryList } | { "method": "plugin.list", "result": PluginList } | { "method": "plugin.logs", "result": PluginLogs } | { "method": "plugin.inspect", "result": PluginInspection } | { "method": "plugin.install", "result": PluginListItem } | { "method": "plugin.enable", "result": PluginListItem } | { "method": "plugin.disable", "result": PluginListItem } | { "method": "plugin.reload", "result": PluginListItem } | { "method": "plugin.remove", "result": Ack } | { "method": "plugin.watch", "result": PluginGeneration } | { "method": "notification.claim", "result": NotificationClaim } | { "method": "terminal.attention_clear", "result": TerminalAttention } | { "method": "terminal.activity", "result": TerminalAttention } | { "method": "inbox.attention", "result": Array<SessionAttention> } | { "method": "inbox.read", "result": Ack } | { "method": "pr.timeline", "result": PullTimeline } | { "method": "pr.check", "result": CheckDetails } | { "method": "plugin.catalog", "result": PluginCatalog } | { "method": "plugin.invoke", "result": PluginOutput } | { "method": "plugin.settings.read", "result": PluginSettingsRead } | { "method": "plugin.settings.write", "result": PluginSettingsWrite } | { "method": "plugin.settings.reset", "result": PluginSettingsWrite } | { "method": "session.submit_prompt", "result": SubmitPromptReply } | { "method": "session.observe_prompt_receipt", "result": ObservePromptReceiptReply } | { "method": "pr.watch", "result": WatchStarted } | { "method": "pr.unwatch", "result": WatchStopped } | { "method": "session.background_work", "result": BackgroundWork } | { "method": "session.background_stop", "result": WatchStopped };
 
 /**
  * A repository's description on its forge: one line (ADR 0088).
@@ -9806,6 +10065,23 @@ snapshot: ServiceSnapshotId,
  * Approval remains the existing complete command-set authorization.
  */
 definition: CommandsDigest, };
+
+/**
+ * Reactivate an archived workspace whose original backing is still usable.
+ */
+export type RestoreWorkspace = { 
+/**
+ * Original node ID from the archived record's registry.
+ */
+node: NodeId, 
+/**
+ * Exact workspace identity on that node.
+ */
+workspace: WorkspaceId, 
+/**
+ * Archived record revision the caller inspected.
+ */
+expected: RegistryRevision, };
 
 /**
  * `schedule.resume`: let a paused schedule run again, from now. Needs
@@ -10084,6 +10360,11 @@ error: RunError,
 session?: SessionId | null, } | { "outcome": "interrupted" } | { "outcome": "unknown" };
 
 /**
+ * One attributable, checked reply. Its contents are never in debug output.
+ */
+export type RunOutput = string;
+
+/**
  * `schedule.run`: run a schedule once now, outside its cadence. Needs
  * `operate`.
  */
@@ -10345,7 +10626,11 @@ outcome: RunOutcome,
 /**
  * Workspace cleanup is independent of the turn result.
  */
-archive?: RunArchive | null, };
+archive?: RunArchive | null, 
+/**
+ * This run's retained reply, on an authorized output-bearing history read.
+ */
+output?: RunOutput, };
 
 /**
  * Whether a schedule runs.
@@ -11440,7 +11725,12 @@ pull_request?: SessionPullRequest | null,
  * prompt. Absent while it runs, for an ended session, and from older
  * nodes.
  */
-parked?: Parked | null, };
+parked?: Parked | null, 
+/**
+ * The current activity and durable Inbox projection on a session read.
+ * Absent when the peer or read could not provide a matching snapshot.
+ */
+state_bucket?: AgentStateBucket | null, };
 
 /**
  * Something a client sends into a live session. Body of `session.send`.
@@ -12448,6 +12738,15 @@ root: WorkspaceRoot,
 paths: PathSet, };
 
 /**
+ * Watch a change request for the agent authenticated on this connection.
+ */
+export type StartChangeWatch = { 
+/**
+ * HTTPS provider link. The node binds it to the caller's authorized repository.
+ */
+url: ForgeUrl, };
+
+/**
  * Start still rechecks canonical membership, automation, approval and a lease.
  */
 export type StartWorkspaceScript = { 
@@ -12588,6 +12887,19 @@ worktree: FileState, };
 export type StatusTone = "neutral" | "success" | "warning" | "danger";
 
 /**
+ * Stop exactly the monitor instance previously shown in this chat.
+ */
+export type StopBackgroundWork = { 
+/**
+ * The chat the monitor belongs to.
+ */
+session: SessionId, 
+/**
+ * The exact registration, even if a later watch has the same URL.
+ */
+watch: ChangeWatchId, };
+
+/**
  * `node.stop` (protocol 3): stop the node, now or once idle. Used by
  * remote update; a client that negotiated protocol 2 never sends it.
  */
@@ -12596,6 +12908,15 @@ export type StopNode = {
  * When to stop.
  */
 when: StopWhen, };
+
+/**
+ * Cancel an explicit watch of the authenticated agent.
+ */
+export type StopOwnChangeWatch = { 
+/**
+ * A link for the exact same change request.
+ */
+url: ForgeUrl, };
 
 /**
  * Why a turn stopped.
@@ -12628,6 +12949,104 @@ export type StructuredSupport = { "state": "available" } | { "state": "unavailab
  * Human-readable reason.
  */
 reason: string, };
+
+/**
+ * A command acceptance never creates a model turn or increments busy counters.
+ */
+export type SubmissionAcceptedKind = { "kind": "prompt", 
+/**
+ * The serialized actor's result.
+ */
+disposition: PromptDisposition, } | { "kind": "command", 
+/**
+ * Localizable result; derives its kind without repeating the objective.
+ */
+status: NativeCommandStatus, 
+/**
+ * Sequence of the committed `CommandAccepted` event.
+ */
+echo: EventSeq, };
+
+/**
+ * The actor selects behavior atomically with its held foreground turn.
+ */
+export type SubmissionDelivery = "start" | "queue" | "steer" | "interrupt" | "steer_or_interrupt";
+
+/**
+ * A stable refusal guarantees that neither cancellation nor send occurred.
+ */
+export type SubmissionRefusal = { "reason": "session_ended" } | { "reason": "unavailable" } | { "reason": "turn_running" } | { "reason": "invalid_content" } | { "reason": "attachments_unavailable" } | { "reason": "queue_full" } | { "reason": "moving" } | { "reason": "native_command", 
+/**
+ * Closed reason without raw RPC, stderr or objective text.
+ */
+cause: NativeCommandRefusal, };
+
+/**
+ * A caller retains this identity across retries of the same validated request.
+ */
+export type SubmitPrompt = { 
+/**
+ * The authorized owning session, checked before receipt admission.
+ */
+session: SessionId, 
+/**
+ * Caller-created identity; it is not a transport request id.
+ */
+message: ClientMessageId, 
+/**
+ * Content is fingerprinted after ordinary input validation.
+ */
+content: Array<ContentBlock>, 
+/**
+ * Retries cannot change the requested delivery behavior under the same identity.
+ */
+delivery: SubmissionDelivery, 
+/**
+ * A producer-advertised native intent, validated against the same original text.
+ * It uses this same identity/fingerprint and requires Start routing.
+ */
+native_command?: NativeCommandIntent | null, };
+
+/**
+ * Replay protection distinguishes accepted delivery from conflict and uncertainty.
+ */
+export type SubmitPromptReply = { "status": "accepted", 
+/**
+ * The original accepted result, unchanged on replay.
+ */
+receipt: PromptReceipt, } | { "status": "not_admitted", 
+/**
+ * Identity remains available for a later explicitly submitted request.
+ */
+message: ClientMessageId, 
+/**
+ * Exact validation/current-run capability refusal.
+ */
+reason: SubmissionRefusal, } | { "status": "refused", 
+/**
+ * Caller identity whose exact request was refused.
+ */
+message: ClientMessageId, 
+/**
+ * Closed reason; no provider stderr, raw RPC error or objective output.
+ */
+reason: SubmissionRefusal, } | { "status": "key_conflict", 
+/**
+ * Identity whose fingerprint differs.
+ */
+message: ClientMessageId, } | { "status": "outcome_unknown", 
+/**
+ * Identity whose uncertain outcome remains protected.
+ */
+message: ClientMessageId, } | { "status": "capacity", 
+/**
+ * Identity was not admitted and has no retained receipt.
+ */
+message: ClientMessageId, 
+/**
+ * Which finite resource refused it.
+ */
+capacity: AdmissionCapacity, };
 
 /**
  * `session.subscribe`: stream a session's events from `from` onwards.
@@ -14410,6 +14829,40 @@ export type WatchPlugins = {
 after: PluginGeneration, };
 
 /**
+ * What the provider last verified at admission.
+ */
+export type WatchStarted = { 
+/**
+ * The canonical change request link.
+ */
+url: ForgeUrl, 
+/**
+ * State, head and review decision.
+ */
+pull: PullSummary, 
+/**
+ * Individual checks and their rollup.
+ */
+checks: Checks, 
+/**
+ * An open request with a complete baseline was kept.
+ */
+subscribed: boolean, 
+/**
+ * The bounded provider view is incomplete or a current refresh failed.
+ */
+stale: boolean, };
+
+/**
+ * A stop can find that the requested instance already ended.
+ */
+export type WatchStopped = { 
+/**
+ * This operation removed an existing watch.
+ */
+removed: boolean, };
+
+/**
  * An error returned in place of a response.
  */
 export type WireError = { 
@@ -15080,9 +15533,39 @@ export const ORIGIN_LINK_PROTOCOL = 42;
 export const PLUGIN_SETTINGS_PROTOCOL = 43;
 
 /**
+ * Workspace registry inspection of the selected node.
+ */
+export const PROJECT_WORKSPACE_REGISTRY_PROTOCOL = 25;
+
+/**
+ * Open an exact foreground workspace by its directory on the selected node.
+ */
+export const OPEN_PROJECT_WORKSPACE_PROTOCOL = 54;
+
+/**
+ * Start a chat on the observed registry workspace's backing.
+ */
+export const WORKSPACE_SESSION_PROTOCOL = 55;
+
+/**
+ * A person's restore of an exact retained managed checkout.
+ */
+export const WORKSPACE_RESTORE_PROTOCOL = 51;
+
+/**
  * An explicit Local or Worktree policy for a schedule's new session (ADR 0033).
  */
-export const SCHEDULE_ISOLATION_PROTOCOL = null;
+export const SCHEDULE_ISOLATION_PROTOCOL = 50;
+
+/**
+ * `expected_revision` on `session.queue` remove (ADR 0024).
+ */
+export const GUARDED_QUEUE_REMOVE_PROTOCOL = 52;
+
+/**
+ * Retained output on an authorized schedule history read (ADR 0033).
+ */
+export const SCHEDULE_RUN_OUTPUT_PROTOCOL = 53;
 
 /**
  * `schedule.update_cadence`, for editing a heartbeat while retaining its owner (ADR 0033).
@@ -15123,3 +15606,8 @@ export const APPEND_SYSTEM_PROMPT_PROTOCOL = 49;
  * The explicit startup recovery settings read and patch (ADR 0059).
  */
 export const RESTART_RECOVERY_PROTOCOL = 49;
+
+/**
+ * Agent PR/MR watches and the chat's Background work monitor list.
+ */
+export const CHANGE_REQUEST_WATCH_PROTOCOL = 57;
