@@ -94,14 +94,14 @@ final class MetalReference {
                 let request = self.directory.appendingPathComponent("\(phase).request")
                 guard FileManager.default.fileExists(atPath: request.path) else { return }
                 self.nextPhase += 1
-                self.render(layer: layer, phase: phase, red: red)
+                self.render(phase: phase, red: red)
             }
         }
     }
 
-    private func render(layer: CAMetalLayer, phase: String, red: Bool) {
+    private func render(phase: String, red: Bool) {
         record(["requested": true], phase: phase)
-        guard let drawable = layer.nextDrawable() else {
+        guard let drawable = (view.layer as? CAMetalLayer)?.nextDrawable() else {
             record(["failure": "drawable_unavailable"], phase: phase)
             return
         }
@@ -172,40 +172,43 @@ case "hardware":
     }
     FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: result))
 case "reference":
-    // This native control isolates window capture and Vision from GPUI/Metal.
-    guard arguments.count == 2 || arguments.count == 3 else { throw FixtureError.invalidCommand }
-    let pidFile = URL(fileURLWithPath: arguments[1])
-    let pid = ProcessInfo.processInfo.processIdentifier
-    try Data(String(pid).utf8).write(to: pidFile, options: .atomic)
-    let app = NSApplication.shared
-    app.setActivationPolicy(.regular)
-    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 260),
-                          styleMask: [.titled, .closable], backing: .buffered, defer: false)
-    window.title = "Native visual probe"
-    window.isReleasedWhenClosed = false
-    let content = NSView(frame: NSRect(x: 0, y: 0, width: 560, height: 260))
-    content.wantsLayer = true
-    content.layer?.backgroundColor = NSColor.white.cgColor
-    let label = NSTextField(labelWithString: "Vessel Capture Reference")
-    label.frame = NSRect(x: 24, y: 150, width: 512, height: 54)
-    label.textColor = .black
-    label.font = .systemFont(ofSize: 32, weight: .semibold)
-    content.addSubview(label)
-    let control = NSButton(title: "Reference Button", target: nil, action: nil)
-    control.frame = NSRect(x: 24, y: 56, width: 200, height: 50)
-    content.addSubview(control)
-    let metal = arguments.count == 3 ? MetalReference(directory: URL(fileURLWithPath: arguments[2])) : nil
-    if let metal { content.addSubview(metal.view) }
-    window.contentView = content
-    window.center()
-    DispatchQueue.main.async {
-        window.makeKeyAndOrderFront(nil)
-        app.activate()
-        metal?.start()
+    // This synchronous entry point is on the main thread. AppKit and its
+    // Metal backing layer share the main actor for the reference's lifetime.
+    try MainActor.assumeIsolated {
+        guard arguments.count == 2 || arguments.count == 3 else { throw FixtureError.invalidCommand }
+        let pidFile = URL(fileURLWithPath: arguments[1])
+        let pid = ProcessInfo.processInfo.processIdentifier
+        try Data(String(pid).utf8).write(to: pidFile, options: .atomic)
+        let app = NSApplication.shared
+        app.setActivationPolicy(.regular)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 260),
+                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.title = "Native visual probe"
+        window.isReleasedWhenClosed = false
+        let content = NSView(frame: NSRect(x: 0, y: 0, width: 560, height: 260))
+        content.wantsLayer = true
+        content.layer?.backgroundColor = NSColor.white.cgColor
+        let label = NSTextField(labelWithString: "Vessel Capture Reference")
+        label.frame = NSRect(x: 24, y: 150, width: 512, height: 54)
+        label.textColor = .black
+        label.font = .systemFont(ofSize: 32, weight: .semibold)
+        content.addSubview(label)
+        let control = NSButton(title: "Reference Button", target: nil, action: nil)
+        control.frame = NSRect(x: 24, y: 56, width: 200, height: 50)
+        content.addSubview(control)
+        let metal = arguments.count == 3 ? MetalReference(directory: URL(fileURLWithPath: arguments[2])) : nil
+        if let metal { content.addSubview(metal.view) }
+        window.contentView = content
+        window.center()
+        DispatchQueue.main.async {
+            window.makeKeyAndOrderFront(nil)
+            app.activate()
+            metal?.start()
+        }
+        // Keep the isolated control bounded even if its driver cannot discover it.
+        DispatchQueue.main.asyncAfter(deadline: .now() + (metal == nil ? 25.0 : 55.0)) { app.terminate(nil) }
+        withExtendedLifetime(metal) { app.run() }
     }
-    // Keep the isolated control bounded even if its driver cannot discover it.
-    DispatchQueue.main.asyncAfter(deadline: .now() + (metal == nil ? 25.0 : 55.0)) { app.terminate(nil) }
-    withExtendedLifetime(metal) { app.run() }
 case "foreground", "window", "application":
     let process: NSRunningApplication?
     if arguments.first == "window" {

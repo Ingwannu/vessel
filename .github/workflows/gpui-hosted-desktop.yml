@@ -87,8 +87,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          spikes/release/paseo-desktop/build-macos.sh 1.0.0 "$GITHUB_WORKSPACE/vessel-desktop/packages"
           swiftc spikes/release/paseo-desktop/native-gate/macos-visual.swift -o "$RUNNER_TEMP/vessel-macos-visual"
+          spikes/release/paseo-desktop/build-macos.sh 1.0.0 "$GITHUB_WORKSPACE/vessel-desktop/packages"
           manifest=$(shasum -a 256 "$GITHUB_WORKSPACE/vessel-desktop/packages/SHA256SUMS" | cut -d ' ' -f 1)
           echo "manifest_sha256=$manifest" >> "$GITHUB_OUTPUT"
       - name: Install, click and remove the macOS bundle

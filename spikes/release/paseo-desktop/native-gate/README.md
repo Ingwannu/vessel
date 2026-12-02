@@ -88,6 +88,8 @@ summary reports successful GPU completion, a drawable callback with a
 positive presentation time, and actual stable captured colors separately.
 This locates the gap beyond AppKit or within GPUI without changing any
 GPUI click or URI result.
+The reference owns its AppKit view and backing layer on the main actor.
+The hosted job compiles the visual helper before building the Rust bundle.
 
 The hosted macOS fixture can compare a window-only image with the same
 foreground window's rectangle on the main display after a stable window
