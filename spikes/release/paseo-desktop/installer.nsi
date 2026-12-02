@@ -1,6 +1,12 @@
 ; Per-user install with a separate directory and uninstall registration.
 ; A fixed directory keeps upgrades and removals scoped to this desktop.
-Target amd64-unicode
+!ifdef HOSTED_X86_STUB
+  ; The vendor portable compiler supplies x86 stubs. On the x64 runner,
+  ; the setup runs under WoW64 while installing the same x64 desktop.
+  Unicode true
+!else
+  Target amd64-unicode
+!endif
 SetCompressor /SOLID lzma
 RequestExecutionLevel user
 ManifestDPIAware true
@@ -26,6 +32,9 @@ InstallDir "$LOCALAPPDATA\Programs\Vessel GPUI"
 !insertmacro MUI_LANGUAGE "English"
 
 Function .onInit
+!ifdef HOSTED_X86_STUB
+  SetRegView 64
+!endif
   StrCpy $INSTDIR "$LOCALAPPDATA\Programs\Vessel GPUI"
 FunctionEnd
 
@@ -65,6 +74,9 @@ Section "Vessel GPUI"
 SectionEnd
 
 Section "Uninstall"
+!ifdef HOSTED_X86_STUB
+  SetRegView 64
+!endif
   SetShellVarContext current
   ; Retain the uninstall entry if Windows has the running desktop locked.
   ${If} ${FileExists} "$INSTDIR\${EXE}"

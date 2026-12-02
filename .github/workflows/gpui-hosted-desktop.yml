@@ -58,18 +58,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $archive = Join-Path $env:RUNNER_TEMP 'nsis-3.11.zip'
-          $directory = Join-Path $env:RUNNER_TEMP 'nsis'
-          $url = 'https://downloads.sourceforge.net/project/nsis/NSIS%203/3.11/nsis-3.11.zip'
-          Invoke-WebRequest -Uri $url -OutFile $archive
-          $expected = 'c7d27f780ddb6cffb4730138cd1591e841f4b7edb155856901cdf5f214394fa1'
-          if ((Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) {
-              throw 'The NSIS vendor archive checksum did not match.'
-          }
-          Expand-Archive -LiteralPath $archive -DestinationPath $directory
-          $compiler = @(Get-ChildItem $directory -Filter makensis.exe -File -Recurse)
-          if ($compiler.Count -ne 1) { throw 'Expected one compiler in the verified NSIS archive.' }
-          "VESSEL_NSIS=$($compiler[0].FullName)" >> $env:GITHUB_ENV
+          ./spikes/release/paseo-desktop/native-gate/fetch-nsis.ps1 -Destination $env:RUNNER_TEMP
       - name: Build the Windows native MSVC package
         if: runner.os == 'Windows'
         shell: bash

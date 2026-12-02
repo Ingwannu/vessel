@@ -8,7 +8,10 @@ desktop for that OS. Packages stay on the runner.
 
 The Windows recipe uses the runner's MSVC and Windows SDK, compiles the
 icon rasterizer from source, and verifies the vendor SHA-256 before running
-the pinned portable NSIS compiler. The macOS recipe packages the Apple
+the pinned portable NSIS compiler. It accepts the same vendor ZIP from
+either mirror or from the checksum-verified Chocolatey package payload.
+The vendor compiler's Unicode x86 installer stub runs on the x64 runner
+and uses the 64-bit registry view for the x64 GPUI executable. The macOS recipe packages the Apple
 Silicon app and verifies its bundle signature before installing it in
 the current user's Applications folder. The package recipes keep the
 existing Vessel Electron product and handler separate from Vessel GPUI.

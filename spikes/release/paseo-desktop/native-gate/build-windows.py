@@ -109,7 +109,8 @@ def main():
     env["VESSEL_BUILD_LABEL"] = LABEL
     binary, icons = compile_app(scratch, env)
     app, removal, setup = stage(binary, products, scratch, commit)
-    invoke([compiler, "/V2", f"/DLABEL={LABEL}", f"/DSTAGE={app}", f"/DICONS={icons}",
+    invoke([compiler, "/V2", "/DHOSTED_X86_STUB", f"/DLABEL={LABEL}", f"/DSTAGE={app}",
+            f"/DICONS={icons}",
             f"/DLICENSE_LIST={removal}", f"/DOUTFILE={setup}", HERE.parent / "installer.nsi"])
     sums = []
     for product in sorted(products.iterdir()):
