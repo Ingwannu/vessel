@@ -10,6 +10,29 @@ case "permissions":
     let permissions = ["screenCapture": CGPreflightScreenCaptureAccess(),
                        "pointerInput": CGPreflightPostEventAccess()]
     FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: permissions))
+case "foreground":
+    guard let app = NSWorkspace.shared.frontmostApplication,
+          let path = app.executableURL?.path else {
+        FileHandle.standardOutput.write(Data("null".utf8))
+        break
+    }
+    let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+                                           kCGNullWindowID) as? [[String: Any]] ?? []
+    var result: [String: Any] = ["pid": app.processIdentifier, "path": path,
+                                 "window": 0, "bounds": NSNull()]
+    for candidate in windows {
+        guard let owner = candidate[kCGWindowOwnerPID as String] as? NSNumber,
+              owner.int32Value == app.processIdentifier,
+              let layer = candidate[kCGWindowLayer as String] as? NSNumber, layer.intValue == 0,
+              let number = candidate[kCGWindowNumber as String] as? NSNumber,
+              let dimensions = candidate[kCGWindowBounds as String] as? [String: Double],
+              dimensions["Width", default: 0] > 150, dimensions["Height", default: 0] > 150
+        else { continue }
+        result["window"] = number
+        result["bounds"] = dimensions
+        break
+    }
+    FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: result))
 case "click":
     guard arguments.count == 3, let x = Double(arguments[1]), let y = Double(arguments[2])
     else { throw FixtureError.invalidCommand }

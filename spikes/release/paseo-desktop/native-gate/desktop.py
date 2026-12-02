@@ -42,7 +42,9 @@ class Window:
 
 
 class Windows:
-    def __init__(self):
+    def __init__(self, allow_elevated_diagnostics):
+        self.allow_elevated_diagnostics = allow_elevated_diagnostics
+        self.app_elevated = set()
         import ctypes
         from ctypes import wintypes
 
@@ -70,7 +72,9 @@ class Windows:
         session = wintypes.DWORD()
         require(self.kernel.ProcessIdToSessionId(os.getpid(), ctypes.byref(session))
                 and session.value != 0, "windows_interactive_user_session")
-        require(not ctypes.WinDLL("shell32").IsUserAnAdmin(), "windows_standard_user")
+        self.fixture_elevated = bool(ctypes.WinDLL("shell32").IsUserAnAdmin())
+        require(not self.fixture_elevated or self.allow_elevated_diagnostics,
+                "windows_standard_user")
         require(self.user.GetForegroundWindow(), "windows_unlocked_desktop")
         self.user.SetProcessDPIAware()
 
@@ -98,8 +102,11 @@ class Windows:
         try:
             elevation, size = types.DWORD(), types.DWORD()
             require(advapi.GetTokenInformation(token, 20, tc.byref(elevation),
-                                               tc.sizeof(elevation), tc.byref(size))
-                    and elevation.value == 0, "windows_app_requires_unelevated_token")
+                                               tc.sizeof(elevation), tc.byref(size)),
+                    "windows_app_token_read")
+            self.app_elevated.add(bool(elevation.value))
+            require(not elevation.value or self.allow_elevated_diagnostics,
+                    "windows_app_requires_unelevated_token")
         finally:
             self.kernel.CloseHandle(token)
 
@@ -271,9 +278,8 @@ class Mac:
         return json.loads(run([self.visual, "permissions"], capture=True))
 
     def foreground(self):
-        data = json.loads(run(["osascript", "-l", "JavaScript", HERE / "macos-window.js"],
-                              timeout=8, capture=True))
-        if not data["path"]:
+        data = json.loads(run([self.visual, "foreground"], timeout=8, capture=True))
+        if data is None:
             return None
         box = data["bounds"]
         rect = (box["X"], box["Y"], box["Width"], box["Height"]) if box else ()

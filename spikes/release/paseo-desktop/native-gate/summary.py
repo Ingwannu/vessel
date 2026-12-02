@@ -43,6 +43,14 @@ def main():
         if key in capabilities:
             status = "Available" if capabilities[key] is True else "Unavailable"
             lines.append(f"| {title} | {status} |")
+    if report.get("platform") == "win32":
+        for key, title in (("windowsFixtureElevated", "Windows fixture token"),
+                           ("windowsAppElevated", "Windows package token")):
+            if key in capabilities:
+                status = "Elevated" if capabilities[key] is True else "Unelevated"
+                lines.append(f"| {title} | {status} |")
+        standard = "Passed" if report.get("standardUserVerified") is True else "Unverified or failed"
+        lines.append(f"| Standard-user Windows verification | {standard} |")
     for key, title in (("failure", "Failed checkpoint"), ("launchFailure", "Failed launch checkpoint")):
         value = report.get(key)
         if isinstance(value, str) and re.fullmatch(r"[a-z_]{1,72}", value):
@@ -53,8 +61,10 @@ def main():
         value = report.get(key, "")
         if isinstance(value, str) and re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}", value):
             lines.append(f"- {label} `{value}`")
+    summary = "\n".join(lines) + "\n"
     with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as out:
-        out.write("\n".join(lines) + "\n")
+        out.write(summary)
+    print(summary, end="")
 
 
 if __name__ == "__main__":

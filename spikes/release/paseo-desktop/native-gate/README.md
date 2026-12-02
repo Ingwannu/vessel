@@ -27,7 +27,11 @@ must clear the fixture package and its installer-owned registrations.
 Windows requires the native x64 desktop and an unelevated fixture token.
 On an elevated hosted login, the launcher attempts Windows' Basic User
 restriction in the same login. The fixture independently checks the
-launcher's privilege and the installed application's token. The test
+launcher's privilege and the installed application's token. A successful
+exit must have the corresponding source-bound fixture receipt. If the
+restricted attempt cannot provide a receipt, an elevated diagnostic may
+report the witnessed lifecycle and tokens separately. That run fails the
+standard-user requirement and the job. The test
 accepts the hosted Windows Server desktop as evidence for that image.
 Windows OCR must be available in English. The macOS fixture requires
 a logged-in GUI session with screen capture and native pointer input

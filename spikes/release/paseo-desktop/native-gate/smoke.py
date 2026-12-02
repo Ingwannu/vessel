@@ -318,7 +318,8 @@ def dispatch(args):
     require(windows or sys.platform == "darwin", "unsupported_desktop")
     for key in ("VESSEL_APP_HOME", "VESSEL_APP_HOST", "VESSEL_GPUI_PORT"):
         require(key not in os.environ, "desktop_environment_not_clean")
-    desktop = Windows() if windows else Mac()
+    desktop = Windows(args.elevated_diagnostics) if windows else Mac()
+    require(windows or not args.elevated_diagnostics, "diagnostics_requires_windows")
     require(desktop.gone(), "gpui_installation_not_fresh")
     inputs = args.inputs.resolve()
     output = args.report.resolve()
@@ -375,9 +376,20 @@ def dispatch(args):
                 finally:
                     receipt["stages"] = gate.evidence
                     receipt["capabilities"] = gate.capabilities
+                    if windows:
+                        receipt["capabilities"]["windowsFixtureElevated"] = desktop.fixture_elevated
+                        if desktop.app_elevated:
+                            receipt["capabilities"]["windowsAppElevated"] = True in desktop.app_elevated
+                        receipt["standardUserVerified"] = (
+                            not args.elevated_diagnostics and not desktop.fixture_elevated
+                            and desktop.app_elevated == {False} and passed
+                        )
                     receipt["passed"] = (passed and receipt.get("removed") is True
-                                         and receipt.get("daemonCleaned") is True)
+                                         and receipt.get("daemonCleaned") is True
+                                         and (not windows or receipt["standardUserVerified"]))
                     output.write_text(json.dumps(receipt, indent=2) + "\n", encoding="ascii")
+    if args.elevated_diagnostics:
+        raise Failure("windows_standard_user_unverified_elevated_diagnostics")
     require(receipt["passed"], "package_evidence_incomplete")
     print("Native desktop package fixture passed.")
 
@@ -389,6 +401,7 @@ def main():
     parser.add_argument("--commit", required=True)
     parser.add_argument("--manifest-sha256", required=True)
     parser.add_argument("--suite", choices=["ordinary", "full"], default="full")
+    parser.add_argument("--elevated-diagnostics", action="store_true")
     args = parser.parse_args()
     try:
         dispatch(args)
