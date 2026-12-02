@@ -4,8 +4,10 @@
   ; The vendor portable compiler supplies x86 stubs. On the x64 runner,
   ; the setup runs under WoW64 while installing the same x64 desktop.
   Unicode true
+  !define SOURCE_SEP '\'
 !else
   Target amd64-unicode
+  !define SOURCE_SEP '/'
 !endif
 SetCompressor /SOLID lzma
 RequestExecutionLevel user
@@ -20,8 +22,8 @@ ManifestDPIAware true
 Name "${NAME} ${LABEL}"
 OutFile "${OUTFILE}"
 InstallDir "$LOCALAPPDATA\Programs\Vessel GPUI"
-!define MUI_ICON "${ICONS}/vessel.ico"
-!define MUI_UNICON "${ICONS}/vessel.ico"
+!define MUI_ICON "${ICONS}${SOURCE_SEP}vessel.ico"
+!define MUI_UNICON "${ICONS}${SOURCE_SEP}vessel.ico"
 
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
@@ -42,12 +44,12 @@ Section "Vessel GPUI"
   SetShellVarContext current
   SetOutPath "$INSTDIR"
   ClearErrors
-  File "${STAGE}/${EXE}"
-  File "${STAGE}/LICENSE.md"
-  File "${STAGE}/README.txt"
-  File "${STAGE}/build.txt"
+  File "${STAGE}${SOURCE_SEP}${EXE}"
+  File "${STAGE}${SOURCE_SEP}LICENSE.md"
+  File "${STAGE}${SOURCE_SEP}README.txt"
+  File "${STAGE}${SOURCE_SEP}build.txt"
   SetOutPath "$INSTDIR\licenses"
-  File "${STAGE}/licenses/*.txt"
+  File "${STAGE}${SOURCE_SEP}licenses${SOURCE_SEP}*.txt"
   SetOutPath "$INSTDIR"
   WriteUninstaller "$INSTDIR\uninstall.exe"
   ${If} ${Errors}
