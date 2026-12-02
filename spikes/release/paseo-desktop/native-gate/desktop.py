@@ -69,13 +69,12 @@ class Windows:
             wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD),
         ]
         self.kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+        self.kernel.GetCurrentProcess.restype = wintypes.HANDLE
         self.kernel.ProcessIdToSessionId.argtypes = [wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
         session = wintypes.DWORD()
         require(self.kernel.ProcessIdToSessionId(os.getpid(), ctypes.byref(session))
                 and session.value != 0, "windows_interactive_user_session")
-        self.fixture_elevated = bool(ctypes.WinDLL("shell32").IsUserAnAdmin())
-        require(not self.fixture_elevated or self.allow_elevated_diagnostics,
-                "windows_standard_user")
+        self.fixture_token = self.process_token(self.kernel.GetCurrentProcess())
         require(self.user.GetForegroundWindow(), "windows_unlocked_desktop")
         self.user.SetProcessDPIAware()
 
@@ -93,26 +92,46 @@ class Windows:
         self.binaries = set()
         self.children = {}
 
-    def window_elevated(self, window):
+    def window_token(self, window):
+        process = self.open_expected_process(window, "windows_app_token_process")
+        try:
+            return self.process_token(process)
+        finally:
+            self.kernel.CloseHandle(process)
+
+    def process_token(self, process):
         tc, types = self.ctypes, self.types
         advapi = tc.WinDLL("advapi32", use_last_error=True)
         advapi.OpenProcessToken.argtypes = [types.HANDLE, types.DWORD, tc.POINTER(types.HANDLE)]
         advapi.GetTokenInformation.argtypes = [
             types.HANDLE, tc.c_int, tc.c_void_p, types.DWORD, tc.POINTER(types.DWORD),
         ]
+        advapi.DuplicateToken.argtypes = [types.HANDLE, tc.c_int, tc.POINTER(types.HANDLE)]
+        advapi.CreateWellKnownSid.argtypes = [tc.c_int, tc.c_void_p, tc.c_void_p, tc.POINTER(types.DWORD)]
+        advapi.CheckTokenMembership.argtypes = [types.HANDLE, tc.c_void_p, tc.POINTER(types.BOOL)]
         token = types.HANDLE()
-        process = self.open_expected_process(window, "windows_app_token_process")
+        membership_token = types.HANDLE()
         try:
-            require(advapi.OpenProcessToken(process, 8, tc.byref(token)), "windows_app_token_query")
+            # TOKEN_QUERY | TOKEN_DUPLICATE. CheckTokenMembership needs an impersonation token.
+            require(advapi.OpenProcessToken(process, 0xA, tc.byref(token)), "windows_process_token_query")
             elevation, size = types.DWORD(), types.DWORD()
             require(advapi.GetTokenInformation(token, 20, tc.byref(elevation),
                                                tc.sizeof(elevation), tc.byref(size)),
-                    "windows_app_token_read")
-            return bool(elevation.value)
+                    "windows_token_elevation_read")
+            require(advapi.DuplicateToken(token, 2, tc.byref(membership_token)), "windows_token_duplicate")
+            sid_size = types.DWORD(68)
+            sid = tc.create_string_buffer(sid_size.value)
+            # WinBuiltinAdministratorsSid identifies the group on localized systems.
+            require(advapi.CreateWellKnownSid(26, None, sid, tc.byref(sid_size)), "windows_admin_sid")
+            member = types.BOOL()
+            require(advapi.CheckTokenMembership(membership_token, sid, tc.byref(member)),
+                    "windows_token_membership_read")
+            return {"elevated": bool(elevation.value), "adminMember": bool(member.value)}
         finally:
+            if membership_token:
+                self.kernel.CloseHandle(membership_token)
             if token:
                 self.kernel.CloseHandle(token)
-            self.kernel.CloseHandle(process)
 
     def foreground(self):
         tc, types = self.ctypes, self.types

@@ -51,7 +51,7 @@ function Invoke-ShortcutFixture([bool]$Elevated) {
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $principal = [Security.Principal.WindowsPrincipal]::new($identity)
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-    Write-Host 'Windows launcher token is unelevated.'
+    Write-Host 'Windows launcher Administrators membership is inactive.'
     & $python @arguments
     $directVerified = $LASTEXITCODE -eq 0 -and (Test-OrdinaryReceipt $report 'direct')
     $shortcutVerified = Invoke-ShortcutFixture $false
@@ -60,7 +60,10 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
     }
     exit 0
 }
-Write-Host 'Windows launcher token is elevated.'
+Write-Host 'Windows launcher Administrators membership is active.'
+# Exercise the real hosted desktop first. A restricted child's inability to
+# clean an endpoint must not suppress the administrator click diagnostics.
+$shortcutVerified = Invoke-ShortcutFixture $true
 
 # Try an unelevated token in the current desktop login. The child and
 # its receipt must both explicitly report success.
@@ -95,9 +98,6 @@ if (Test-Path -LiteralPath $trace) {
         Where-Object { $_ -match '^Native desktop package fixture failed: [A-Za-z_]{1,80}$' } |
         Select-Object -First 1 | Write-Host
 }
-# The hosted Explorer route has its own installation, daemon and report.
-# The Python preflight requires that the preceding fixture left a clean profile.
-$shortcutVerified = Invoke-ShortcutFixture $true
 if (-not $directVerified -or -not $shortcutVerified) {
     throw 'The Windows direct and shortcut fixtures did not both pass.'
 }

@@ -42,6 +42,13 @@ child. Both the installed and portable app tokens must be unelevated.
 The separate Start menu test launches the actual shortcut through Windows
 Shell and records the token assigned by that shell. It gives the shell a
 fresh install and daemon and reports its own GUI and cleanup witnesses.
+On a hosted administrator login, the Start menu test runs first so a
+restricted fixture cannot block the administrator click diagnostic. Both
+routes use the same process token query for the fixture and app and report
+elevation and enabled Administrators membership separately. Windows cleanup
+verifies the isolated endpoint can be bound and listened to exclusively.
+A connection timeout alone leaves listener release unverified. A route that
+encounters an existing installation or home records the failed preflight.
 The two source-bound receipts distinguish the direct standard-user gate
 from any elevated shell run. The test accepts the hosted Windows Server
 desktop as evidence for that image.

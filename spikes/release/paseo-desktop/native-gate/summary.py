@@ -106,6 +106,9 @@ def main():
     listener = report.get("listenerState")
     if listener in ("refused", "listening", "timeout", "socket_error"):
         lines.append(f"| Listener probe at cleanup | `{listener}` |")
+    exclusive = report.get("listenerBind")
+    if exclusive in ("bound", "address_in_use", "access_denied", "socket_error"):
+        lines.append(f"| Winsock exclusive bind at cleanup | `{exclusive}` |")
     capabilities = report.get("capabilities", {})
     for key, title in (("screenCapture", "macOS screen capture"), ("pointerInput", "macOS native pointer input")):
         if key in capabilities:
@@ -121,12 +124,14 @@ def main():
     if route in ("direct", "shortcut"):
         bound = "Passed" if "windows_shortcut_target_verified" in stages else "Unverified"
         lines.append(f"| Start menu target matches the manifest-verified installed executable | {bound} |")
-        for key, title in (("windowsFixtureElevated", "Windows fixture token"),
-                           ("windowsAppElevated", "Windows package token"),
-                           ("windowsPortableElevated", "Windows portable executable token")):
-            if key in capabilities:
-                status = "Elevated" if capabilities[key] is True else "Unelevated"
-                lines.append(f"| {title} | {status} |")
+        for key, title in (("windowsFixtureToken", "Windows fixture"), ("windowsAppToken", "Windows package"),
+                           ("windowsPortableToken", "Windows portable executable")):
+            token = capabilities.get(key)
+            if isinstance(token, dict) and type(token.get("elevated")) is bool and type(token.get("adminMember")) is bool:
+                elevation = "Elevated" if token["elevated"] else "Unelevated"
+                membership = "Active" if token["adminMember"] else "Inactive"
+                lines.append(f"| {title} TokenElevation | {elevation} |")
+                lines.append(f"| {title} Administrators membership | {membership} |")
         if route == "direct":
             standard = "Passed" if report.get("standardUserVerified") is True else "Unverified or failed"
             lines.append(f"| Standard-user Windows verification | {standard} |")

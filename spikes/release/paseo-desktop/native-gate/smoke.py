@@ -124,6 +124,7 @@ class Daemon:
         self.launch_attempted = False
         self.log = scratch / "daemon-private.log"
         self.listener_state = None
+        self.listener_bind = None
 
     def start(self):
         require(run(["git", "-C", self.checkout, "rev-parse", "HEAD"], capture=True)
@@ -187,13 +188,16 @@ class Daemon:
                         os.killpg(self.proc.pid, signal.SIGKILL)
                     self.proc.wait(timeout=10)
         require(not (self.home / "paseo.pid").exists(), "daemon_fixture_lock_remains")
-        wait_for(self.listener_closed, "daemon_fixture_listener_remains", 6)
+        wait_for(self.listener_closed, "daemon_fixture_listener_unverified", 14)
         if self.home.is_dir() and not self.home.is_symlink():
             shutil.rmtree(self.home)
         return True
 
     def listener_closed(self):
         self.listener_state = listener_state()
+        if sys.platform == "win32":
+            self.listener_bind = exclusive_listener_state()
+            return self.listener_bind == "bound" and self.listener_state != "listening"
         return self.listener_state == "refused"
 
 
@@ -211,6 +215,23 @@ def listener_state():
                 return "refused"
             return "socket_error"
     return "listening"
+
+
+def exclusive_listener_state():
+    # An isolated Windows login can time out on connect without a listener.
+    # Reacquiring the exact endpoint independently verifies it can be reused.
+    try:
+        with socket.socket() as probe:
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            probe.bind(("127.0.0.1", PORT))
+            probe.listen(1)
+    except OSError as error:
+        if error.errno == errno.EADDRINUSE or getattr(error, "winerror", None) == 10048:
+            return "address_in_use"
+        if error.errno == errno.EACCES or getattr(error, "winerror", None) == 10013:
+            return "access_denied"
+        return "socket_error"
+    return "bound"
 
 
 def daemon_observations(log, sdk_client_ids, launch_ms, cleanup_ms):
@@ -290,14 +311,14 @@ class Gate:
             "pid": window.pid, "window": window.handle,
         }
         if isinstance(self.desktop, Windows):
-            self.verify_windows_token(window, "windowsAppElevated")
+            self.verify_windows_token(window, "windowsAppToken")
         return window
 
     def verify_windows_token(self, window, key):
-        elevated = diagnosed("windows_app_token_unverified", self.desktop.window_elevated, window)
-        self.capabilities[key] = elevated
-        require(not elevated or self.desktop.allow_elevated_diagnostics,
-                "windows_app_requires_unelevated_token")
+        token = diagnosed("windows_app_token_unverified", self.desktop.window_token, window)
+        self.capabilities[key] = token
+        require(not token["adminMember"] or self.desktop.allow_elevated_diagnostics,
+                "windows_app_has_administrator_membership")
 
     def observe(self, executable, marker, stage, *, click=False, absent_before_click=None,
                 fixture_server=None, expected_pid=None, token_key=None):
@@ -451,7 +472,7 @@ class Gate:
         if portable is not None and self.windows_route == "direct":
             pid = diagnosed("windows_portable_direct_launch", self.desktop.launch_direct, portable)
             self.close(self.observe(portable, PROJECT_MARKER, "portable_authenticated_launch",
-                                    expected_pid=pid, token_key="windowsPortableElevated"))
+                                    expected_pid=pid, token_key="windowsPortableToken"))
         if self.suite == "ordinary":
             return
         cold, warm = fixture["routes"]
@@ -530,10 +551,8 @@ def dispatch(args):
     for key in ("VESSEL_APP_HOME", "VESSEL_APP_HOST", "VESSEL_GPUI_PORT", "VESSEL_GPUI_ENDPOINT",
                 "VESSEL_GPUI_SERVER_ID", "VESSEL_GPUI_PASSWORD_FILE"):
         require(key not in os.environ, "desktop_environment_not_clean")
-    desktop = Windows(args.elevated_diagnostics) if windows else Mac()
     require(not args.elevated_diagnostics or (windows and args.windows_launch == "shortcut"),
             "elevated_diagnostics_requires_shortcut")
-    require(desktop.gone(), "gpui_installation_not_fresh")
     inputs = args.inputs.resolve()
     output = args.report.resolve()
     require(not output.exists(), "receipt_path_exists")
@@ -547,9 +566,25 @@ def dispatch(args):
     }
     if windows:
         receipt["windowsRoute"] = args.windows_launch
+    try:
+        desktop = Windows(args.elevated_diagnostics) if windows else Mac()
+        if windows:
+            receipt["capabilities"] = {"windowsFixtureToken": desktop.fixture_token}
+            require(desktop.fixture_token["adminMember"] == args.elevated_diagnostics,
+                    "windows_fixture_group_requirement")
+        require(desktop.gone(), "gpui_installation_not_fresh")
+    except Failure as error:
+        receipt["failure"] = str(error)
+        output.write_text(json.dumps(receipt, indent=2) + "\n", encoding="ascii")
+        raise
     with tempfile.TemporaryDirectory(prefix="vessel-native-desktop-") as work:
         scratch = Path(work)
-        daemon = Daemon(inputs / "vessel-fork", scratch)
+        try:
+            daemon = Daemon(inputs / "vessel-fork", scratch)
+        except Failure as error:
+            receipt["failure"] = str(error)
+            output.write_text(json.dumps(receipt, indent=2) + "\n", encoding="ascii")
+            raise
         gate = Gate(desktop, scratch, args.suite, args.windows_launch)
         installed = False
         passed = False
@@ -594,6 +629,7 @@ def dispatch(args):
                 receipt["capabilities"] = gate.capabilities
                 receipt["ordinaryVisual"] = gate.ordinary_visual
                 receipt["listenerState"] = daemon.listener_state
+                receipt["listenerBind"] = daemon.listener_bind
                 if launch_ms is not None:
                     receipt["daemonObservation"] = daemon_observations(
                         daemon.log, fixture["sdkClientIds"], launch_ms, cleanup_ms)
@@ -601,13 +637,14 @@ def dispatch(args):
                                               and receipt.get("daemonCleaned") is True
                                               and receipt.get("desktopClosed") is True)
                 if windows:
-                    receipt["capabilities"]["windowsFixtureElevated"] = desktop.fixture_elevated
+                    gate.capabilities["windowsFixtureToken"] = desktop.fixture_token
                     receipt["standardUserVerified"] = (
-                        args.windows_launch == "direct" and not desktop.fixture_elevated
-                        and gate.capabilities.get("windowsAppElevated") is False
-                        and gate.capabilities.get("windowsPortableElevated") is False
-                        and receipt["lifecyclePassed"]
+                        args.windows_launch == "direct" and receipt["lifecyclePassed"]
+                        and all(gate.capabilities.get(key) == {"elevated": False, "adminMember": False}
+                                for key in ("windowsFixtureToken", "windowsAppToken", "windowsPortableToken"))
                     )
+                    if args.windows_launch == "direct" and receipt["lifecyclePassed"] and not receipt["standardUserVerified"]:
+                        receipt["failure"] = "windows_direct_standard_user_unverified"
                 receipt["passed"] = (receipt["lifecyclePassed"]
                                      and (not windows or receipt["standardUserVerified"]))
                 output.write_text(json.dumps(receipt, indent=2) + "\n", encoding="ascii")
